@@ -33,11 +33,41 @@
                         <StackPanel Orientation="Horizontal" />
                     </ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Margin" Value="0,0,2,0" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Frame" Background="Transparent" CornerRadius="6" Padding="12,4,6,4">
+                                        <Grid>
+                                            <ContentPresenter VerticalAlignment="Center" />
+                                            <Border x:Name="Marker" Height="3" Width="24" CornerRadius="1.5" Margin="0,0,0,-4"
+                                                    VerticalAlignment="Bottom" HorizontalAlignment="Center" Visibility="Collapsed"
+                                                    Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                            <Setter TargetName="Marker" Property="Visibility" Value="Visible" />
+                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate DataType="{x:Type viewModels:TextCompareViewModel}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding Title}" MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <controls:IconButton Glyph="&#xE711;" Label="Close (Ctrl+W)" Margin="8,0,0,0" Padding="4" FontSize="10"
+                            <controls:IconButton Glyph="&#xE711;" Label="Close (Ctrl+W)" Margin="6,0,0,0" Padding="6" FontSize="10"
                                                  Command="{Binding DataContext.CloseTabCommand, ElementName=TabStrip}"
                                                  CommandParameter="{Binding}" />
                         </StackPanel>

@@ -42,16 +42,30 @@ public static class InlineDiff
                 continue;
             }
 
-            var (leftPart, rightPart) = CompareEnds(left, right,
-                l < leftEnd ? leftTokens[l].Span.Start : 0, l < leftEnd ? leftTokens[leftEnd - 1].Span.End : 0,
-                r < rightEnd ? rightTokens[r].Span.Start : 0, r < rightEnd ? rightTokens[rightEnd - 1].Span.End : 0);
-            leftSpans.AddRange(leftPart);
-            rightSpans.AddRange(rightPart);
+            var leftRange = GetRange(leftTokens, l, leftEnd);
+            var rightRange = GetRange(rightTokens, r, rightEnd);
+            if (leftEnd - l == 1 && rightEnd - r == 1)
+            {
+                // One word became another, so mark only the letters that differ. With more words involved,
+                // shared letters at the ends are a coincidence.
+                var (leftPart, rightPart) = CompareEnds(left, right, leftRange.Start, leftRange.End, rightRange.Start, rightRange.End);
+                leftSpans.AddRange(leftPart);
+                rightSpans.AddRange(rightPart);
+            }
+            else
+            {
+                if (leftRange.Length > 0) leftSpans.Add(leftRange);
+                if (rightRange.Length > 0) rightSpans.Add(rightRange);
+            }
+
             (l, r) = (leftEnd, rightEnd);
         }
 
         return (leftSpans, rightSpans);
     }
+
+    private static TextSpan GetRange(List<(ulong Id, TextSpan Span)> tokens, int first, int end) =>
+        first == end ? default : new TextSpan(tokens[first].Span.Start, tokens[end - 1].Span.End - tokens[first].Span.Start);
 
     /// <summary>Strips the characters that both ranges start and end with.</summary>
     private static (IReadOnlyList<TextSpan>, IReadOnlyList<TextSpan>) CompareEnds(

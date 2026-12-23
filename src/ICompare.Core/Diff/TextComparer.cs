@@ -45,6 +45,7 @@ public static class TextComparer
         var hunks = SequenceDiffer.Diff(leftHashes, rightHashes, cancellationToken);
         progress?.Report(0.9);
         HunkSlider.Slide(hunks, leftHashes, rightHashes, left, right, cancellationToken);
+        hunks = HunkSlider.Split(hunks, leftHashes, rightHashes, left, right, cancellationToken);
         hunks = LineVerifier.SplitFalseMatches(left, right, hunks, options, raw, cancellationToken);
         progress?.Report(0.95);
         var alignments = LineAligner.Align(left, right, hunks, cancellationToken);

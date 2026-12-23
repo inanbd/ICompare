@@ -1,42 +1,28 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace ICompare.App.Controls;
 
-/// <summary>A toolbar button that shows an icon and uses its label as tooltip and accessible name.</summary>
+/// <summary>A flat toolbar button. Its label is the tooltip and the accessible name. Styled in App.xaml.</summary>
 public sealed class IconButton : Button
 {
     public static readonly DependencyProperty GlyphProperty = DependencyProperty.Register(
-        nameof(Glyph), typeof(string), typeof(IconButton), new PropertyMetadata("", (d, e) => ((IconButton)d)._icon.Text = (string)e.NewValue));
+        nameof(Glyph), typeof(string), typeof(IconButton), new PropertyMetadata(""));
 
     public static readonly DependencyProperty LabelProperty = DependencyProperty.Register(
         nameof(Label), typeof(string), typeof(IconButton), new PropertyMetadata("", OnLabelChanged));
 
-    private readonly TextBlock _icon = new() { FontSize = 15 };
-
     static IconButton() => ToolTipService.ShowOnDisabledProperty.OverrideMetadata(typeof(IconButton), new FrameworkPropertyMetadata(true));
 
-    public IconButton()
-    {
-        // Subclasses do not pick up the theme's Button style by themselves.
-        SetResourceReference(StyleProperty, typeof(Button));
-        _icon.SetResourceReference(TextBlock.FontFamilyProperty, "IconFont");
-        Content = _icon;
-        Padding = new Thickness(8, 6, 8, 6);
-        Margin = new Thickness(0, 0, 4, 0);
-        BorderBrush = Brushes.Transparent;
-        Background = Brushes.Transparent;
-        Focusable = true;
-    }
-
+    /// <summary>The icon, as a character of the Segoe icon fonts. Content can add text after it.</summary>
     public string Glyph
     {
         get => (string)GetValue(GlyphProperty);
         set => SetValue(GlyphProperty, value);
     }
 
+    /// <summary>What the button does, optionally with its shortcut in brackets.</summary>
     public string Label
     {
         get => (string)GetValue(LabelProperty);

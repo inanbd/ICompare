@@ -140,6 +140,22 @@ public class TextComparerTests
     }
 
     [Fact]
+    public void SeparatesAnEditedLineFromTheFunctionRemovedNextToIt()
+    {
+        string first = "int a()\n{\n    return first + 1;\n}\n\n";
+        string removed = "int b()\n{\n    call();\n}\n\n";
+        string last = "decimal c()\n{\n    return third;\n}\n";
+        string firstEdited = first.Replace("+ 1", "+ 2"), lastEdited = last.Replace("c()", "c(int x)");
+
+        // After the edited line, and before it, in both directions.
+        Assert.Equal([new DiffHunk(2, 1, 2, 1), new DiffHunk(5, 5, 5, 0)], Compare(first + removed + last, firstEdited + last).Hunks.ToArray());
+        Assert.Equal([new DiffHunk(2, 1, 2, 1), new DiffHunk(5, 0, 5, 5)], Compare(first + last, firstEdited + removed + last).Hunks.ToArray());
+
+        string header = "x\n}\n\n";
+        Assert.Equal([new DiffHunk(2, 5, 2, 0), new DiffHunk(8, 1, 3, 1)], Compare(header + removed + last, header + lastEdited).Hunks.ToArray());
+    }
+
+    [Fact]
     public void RandomDocumentsProduceConsistentRowsAndCopies()
     {
         var random = new Random(7);
@@ -152,6 +168,7 @@ public class TextComparerTests
             var rightDocument = Document(right);
             var diff = TextComparer.Compare(leftDocument, rightDocument, options);
             AssertRowsCoverEveryLine(diff, leftDocument, rightDocument);
+            for (int i = 1; i < diff.Hunks.Length; i++) Assert.True(diff.Hunks[i].LeftStart > diff.Hunks[i - 1].LeftEnd, "Hunks must not touch.");
 
             // Applying the hunks to the right must reproduce the left file.
             var copied = rightDocument.ReplaceLines(
@@ -164,7 +181,7 @@ public class TextComparerTests
         }
 
         string RandomText() => string.Concat(Enumerable.Range(0, random.Next(12))
-            .Select(_ => "line " + (char)('a' + random.Next(5)) + endings[random.Next(3)])) + (random.Next(2) == 0 ? "end" : "");
+            .Select(_ => (random.Next(3) == 0 ? "}" : "some longer line " + (char)('a' + random.Next(5))) + endings[random.Next(3)])) + (random.Next(2) == 0 ? "end" : "");
 
         static string Unify(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
     }

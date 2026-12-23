@@ -28,8 +28,8 @@
             <Border Style="{StaticResource Divider}" />
             <controls:IconButton Glyph="&#xE72B;" Label="Copy difference to left (Alt+Left)" Command="{Binding CopyToLeftCommand}" />
             <controls:IconButton Glyph="&#xE72A;" Label="Copy difference to right (Alt+Right)" Command="{Binding CopyToRightCommand}" />
-            <controls:IconButton Glyph="&#xE892;" Label="Copy all differences to left" Command="{Binding CopyAllToLeftCommand}" />
-            <controls:IconButton Glyph="&#xE893;" Label="Copy all differences to right" Command="{Binding CopyAllToRightCommand}" />
+            <controls:IconButton Glyph="&#xE72B;" Content="All" Label="Copy all differences to left" Command="{Binding CopyAllToLeftCommand}" />
+            <controls:IconButton Glyph="&#xE72A;" Content="All" Label="Copy all differences to right" Command="{Binding CopyAllToRightCommand}" />
             <Border Style="{StaticResource Divider}" />
             <controls:IconButton Glyph="&#xE7A7;" Label="Undo (Ctrl+Z)" Command="{Binding UndoCommand}" />
             <controls:IconButton Glyph="&#xE7A6;" Label="Redo (Ctrl+Y)" Command="{Binding RedoCommand}" />
@@ -57,16 +57,16 @@
                 <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE74E;" Label="Save left file" Margin="4,0,0,0" Command="{Binding SaveLeftCommand}"
                                      Visibility="{Binding IsLeftModified, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock DockPanel.Dock="Right" Text="{Binding LeftFormat}" Style="{StaticResource FormatText}" />
-                <TextBox Text="{Binding LeftPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Left file"
-                         KeyDown="OnPathKeyDown" AllowDrop="False" VerticalContentAlignment="Center" />
+                <TextBox Text="{Binding LeftPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Left file" ToolTip="{Binding LeftPath}"
+                         KeyDown="OnPathKeyDown" TextChanged="OnPathChanged" SizeChanged="OnPathResized" AllowDrop="False" VerticalContentAlignment="Center" />
             </DockPanel>
             <DockPanel Grid.Column="2">
                 <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE838;" Label="Choose right file" Margin="4,0,0,0" Command="{Binding BrowseRightCommand}" />
                 <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE74E;" Label="Save right file" Margin="4,0,0,0" Command="{Binding SaveRightCommand}"
                                      Visibility="{Binding IsRightModified, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock DockPanel.Dock="Right" Text="{Binding RightFormat}" Style="{StaticResource FormatText}" />
-                <TextBox Text="{Binding RightPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Right file"
-                         KeyDown="OnPathKeyDown" AllowDrop="False" VerticalContentAlignment="Center" />
+                <TextBox Text="{Binding RightPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Right file" ToolTip="{Binding RightPath}"
+                         KeyDown="OnPathKeyDown" TextChanged="OnPathChanged" SizeChanged="OnPathResized" AllowDrop="False" VerticalContentAlignment="Center" />
             </DockPanel>
         </Grid>
 
@@ -135,7 +135,7 @@
                 <TextBlock Text="Compare two text files" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
                 <TextBlock Text="Drop two files here, or choose them above." Margin="0,8,0,16" TextAlignment="Center" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <Button Content="Compare" HorizontalAlignment="Center" MinWidth="120" Command="{Binding CompareCommand}" />
+                <Button Content="Compare" Style="{DynamicResource AccentButtonStyle}" HorizontalAlignment="Center" MinWidth="120" Command="{Binding CompareCommand}" />
             </StackPanel>
 
             <!-- Progress -->

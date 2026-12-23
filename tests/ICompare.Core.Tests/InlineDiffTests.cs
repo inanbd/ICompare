@@ -8,6 +8,7 @@ public class InlineDiffTests
     [InlineData("int count = 0;", "int total = 0;", "int [count] = 0;", "int [total] = 0;")]
     [InlineData("the color red", "the colour red", "the color red", "the colo[u]r red")]
     [InlineData("a b c d", "a c d", "a [b ]c d", "a c d")]
+    [InlineData("price * item.Count;", "price * item.Size - item.Discount;", "price * item.[Count];", "price * item.[Size - item.Discount];")]
     [InlineData("alpha beta", "12345 6789", "[alpha beta]", "[12345 6789]")]
     [InlineData("same words here 😀", "same words here 😁", "same words here [😀]", "same words here [😁]")]
     [InlineData("", "text", "", "[text]")]

@@ -17,6 +17,9 @@ public sealed class DiffMap : DiffElement
         set => SetValue(ViewportRowsProperty, value);
     }
 
+    /// <summary>Pixels per row. A file that fits on screen is not stretched, so its marks sit next to their rows.</summary>
+    private double Scale => ActualHeight / Math.Max(Session!.Rows.RowCount, ViewportRows);
+
     protected override void OnRender(DrawingContext drawing)
     {
         var colors = DiffColors.For(this);
@@ -25,7 +28,7 @@ public sealed class DiffMap : DiffElement
 
         // Work per pixel and not per difference, because there can be millions of them.
         var rows = session.Rows;
-        double scale = ActualHeight / rows.RowCount;
+        double scale = Scale;
         for (double y = 0; y < ActualHeight;)
         {
             int hunk = rows.FindHunkAfter((long)Math.Floor(y / scale) - 1);
@@ -60,7 +63,7 @@ public sealed class DiffMap : DiffElement
     private void GoTo(MouseEventArgs e)
     {
         if (Session is null || ActualHeight < 1) return;
-        double row = e.GetPosition(this).Y / ActualHeight * Session.Rows.RowCount - ViewportRows / 2;
+        double row = e.GetPosition(this).Y / Scale - ViewportRows / 2;
         TopRow = Math.Clamp(row, 0, Math.Max(0, Session.Rows.RowCount - ViewportRows));
     }
 }
