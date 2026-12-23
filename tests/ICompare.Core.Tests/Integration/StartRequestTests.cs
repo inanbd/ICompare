@@ -38,8 +38,20 @@ public class StartRequestTests
         Assert.Equal(new StartRequest(StartAction.ShowHelp), StartRequest.Parse(["--help"]));
     }
 
+    [Fact]
+    public void UnderstandsMerges()
+    {
+        var request = new StartRequest(StartAction.Merge, Full("l"), Full("r"), Base: Full("b"));
+        Assert.Equal(request, StartRequest.Parse(["--merge", "l", "b", "r"]));
+        Assert.Equal(request with { Output = Full("sub/o") }, StartRequest.Parse(["--merge", "l", "b", "r", "sub/o"]));
+        Assert.Equal(request with { Base = "" }, StartRequest.Parse(["--merge", "l", "", "r"]));
+        Assert.Equal(NoFile.Path, StartRequest.Parse(["--merge", "l", "nul", "r"]).Base);
+    }
+
     [Theory]
     [InlineData("a", "b", "c")]
+    [InlineData("--merge", "a", "b")]
+    [InlineData("--merge", "a", "b", "c", "d", "e")]
     [InlineData("--add")]
     [InlineData("--add", "a", "b")]
     [InlineData("--enable", "word")]

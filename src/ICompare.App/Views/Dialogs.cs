@@ -98,7 +98,7 @@ internal sealed class Dialogs : IDialogs
     public void ShowSettings()
     {
         string executable = Environment.ProcessPath!;
-        var settings = new SettingsViewModel(this, new ExplorerMenu(executable), new GitDiffTool(executable));
+        var settings = new SettingsViewModel(this, new ExplorerMenu(executable), new GitTool(executable));
         new SettingsWindow { DataContext = settings, Owner = Application.Current.MainWindow }.ShowDialog();
     }
 }

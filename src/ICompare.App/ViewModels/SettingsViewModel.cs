@@ -7,7 +7,7 @@ using ICompare.Core.Integration;
 namespace ICompare.App.ViewModels;
 
 /// <summary>Turns the connections to Explorer and Git on and off. Every change takes effect at once.</summary>
-public sealed partial class SettingsViewModel(IDialogs dialogs, ExplorerMenu explorer, GitDiffTool git) : ObservableObject
+public sealed partial class SettingsViewModel(IDialogs dialogs, ExplorerMenu explorer, GitTool git) : ObservableObject
 {
     // True while the properties are set to what is really the case, and not by the user.
     private bool _isShowing;
@@ -113,9 +113,12 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, ExplorerMenu exp
         {
             null => problem!,
             { IsInstalled: false } => "Git was not found on this computer.",
-            { UsesOtherCopy: true } => "Git starts a copy of ICompare in another folder. Turn this on to use this one.",
-            { IsEnabled: false, Tool: { } tool } => $"Git uses “{tool}” now. It will be used again when you turn this off.",
-            _ => "“git difftool” shows one changed file after the other, and “git difftool -d” shows all of them in a folder comparison.",
+            { UsesOtherCopy: true } => "Git is set up for another version or folder of ICompare. Turn this on to use this one.",
+            { IsEnabled: false, DiffTool: { } diff, MergeTool: { } merge } when diff != merge =>
+                $"Git uses “{diff}” and “{merge}” now. They will be used again when you turn this off.",
+            { IsEnabled: false } when (status.DiffTool ?? status.MergeTool) is { } tool => $"Git uses “{tool}” now. It will be used again when you turn this off.",
+            _ => "“git difftool” shows one changed file after the other, and “git difftool -d” shows all of them in a folder comparison. "
+                + "When a merge has conflicts, “git mergetool” opens each file that needs a decision.",
         };
     }
 }

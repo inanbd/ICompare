@@ -19,7 +19,7 @@ public partial class PathBox : UserControl
         nameof(Caption), typeof(string), typeof(PathBox));
 
     public static readonly DependencyProperty BrowseLabelProperty = DependencyProperty.Register(
-        nameof(BrowseLabel), typeof(string), typeof(PathBox));
+        nameof(BrowseLabel), typeof(string), typeof(PathBox), new PropertyMetadata(""));
 
     public static readonly DependencyProperty BrowseCommandProperty = DependencyProperty.Register(
         nameof(BrowseCommand), typeof(ICommand), typeof(PathBox));
@@ -63,9 +63,9 @@ public partial class PathBox : UserControl
     }
 
     /// <summary>What the button does.</summary>
-    public string? BrowseLabel
+    public string BrowseLabel
     {
-        get => (string?)GetValue(BrowseLabelProperty);
+        get => (string)GetValue(BrowseLabelProperty);
         set => SetValue(BrowseLabelProperty, value);
     }
 

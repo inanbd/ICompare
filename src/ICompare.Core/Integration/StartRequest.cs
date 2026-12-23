@@ -7,6 +7,9 @@ public enum StartAction
     /// <summary>Open a window with up to two paths. The program ends when the window is closed, which Git waits for.</summary>
     Open,
 
+    /// <summary>Open a window that merges two versions of a file. The exit code tells whether the result is finished.</summary>
+    Merge,
+
     /// <summary>Compare a path with the next one that is added. Explorer starts the program once for every selected item.</summary>
     Add,
 
@@ -27,21 +30,29 @@ public enum StartAction
 /// <param name="Left">The first path, always absolute, or empty.</param>
 /// <param name="ReadsContents">Compare folders by the contents of all files, and not by size and date.</param>
 /// <param name="Error">What is wrong with the command line, together with <see cref="StartAction.ShowHelp"/>.</param>
-public sealed record StartRequest(StartAction Action, string Left = "", string Right = "", bool ReadsContents = false, string? Error = null)
+/// <param name="Base">The file that both sides of a merge started from, or empty.</param>
+/// <param name="Output">Where to save a merge, or empty.</param>
+public sealed record StartRequest(
+    StartAction Action, string Left = "", string Right = "", bool ReadsContents = false, string? Error = null, string Base = "", string Output = "")
 {
     public const string AddOption = "--add";
     public const string SelectLeftOption = "--select-left";
     public const string CompareToLeftOption = "--compare-to-left";
     public const string ContentsOption = "--contents";
+    public const string MergeOption = "--merge";
 
     public const string Help = """
         ICompare.exe [--contents] [left] [right]
             Compare two files or two folders. The program ends when the window is closed.
             --contents reads all files in folders instead of relying on size and date.
 
+        ICompare.exe --merge left base right [result]
+            Merge two versions of a file that both started from the base, which can be "". The program ends with
+            code 0 if the result was saved without open conflicts, and with 1 otherwise.
+
         ICompare.exe --enable explorer|git
         ICompare.exe --disable explorer|git
-            Add ICompare to Explorer's right-click menu, or use it for "git difftool".
+            Add ICompare to Explorer's right-click menu, or use it for "git difftool" and "git mergetool".
 
         ICompare.exe --select-left path
         ICompare.exe --compare-to-left path
@@ -66,6 +77,13 @@ public sealed record StartRequest(StartAction Action, string Left = "", string R
         string option = args[0];
         if (option == ContentsOption) return ParsePaths([.. args.Skip(1)], true);
         if (option == "--help") return new StartRequest(StartAction.ShowHelp);
+        if (option == MergeOption)
+        {
+            return args.Count is 4 or 5
+                ? new StartRequest(StartAction.Merge, GetFullPath(args[1]), GetFullPath(args[3]), Base: GetFullPath(args[2]), Output: GetFullPath(args.ElementAtOrDefault(4)))
+                : Fail($"'{MergeOption}' needs the left file, the base, the right file and optionally the result.");
+        }
+
         if (args.Count != 2) return Fail($"'{option}' is unknown, or needs exactly one value.");
         return (option, args[1]) switch
         {

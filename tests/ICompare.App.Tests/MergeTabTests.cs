@@ -6,6 +6,7 @@ using ICompare.App.Controls;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
+using ICompare.Core.Integration;
 using ICompare.Core.Merge;
 
 namespace ICompare.App.Tests;
@@ -129,7 +130,7 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal("Result: changed on the right, merged automatically", tab.ResultCaption);
 
         Assert.True(await SaveAsync(tab));
-        Assert.True(tab.IsMerged);
+        Assert.True(tab.IsMerged(Output));
         Assert.False(tab.HasUnsavedChanges);
         Assert.Equal(
             RightCode.Replace("0.19m", "0.21m").Replace("item.Count", "item.Quantity").Replace("N2} EUR", "0.00} €"), File.ReadAllText(Output));
@@ -145,6 +146,38 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
     }
 
     [Fact]
+    public Task TellsGitWhetherTheMergeIsFinished() => ShowAsync(async (_, viewModel) =>
+    {
+        string left = Write("f_LOCAL_1.txt", "1\r\nleft\r\n"), middle = Write("f_BASE_1.txt", "1\r\n2\r\n"), right = Write("f_REMOTE_1.txt", "1\r\nright\r\n");
+        string merged = Write("f.txt", "Git's own attempt, with markers");
+        Assert.True(viewModel.IsFinished);
+        viewModel.Start(StartRequest.Parse(["--merge", left, middle, right, merged]));
+        var tab = Assert.IsType<MergeViewModel>(Assert.Single(viewModel.Tabs));
+        await WpfFixture.WaitUntilAsync(() => tab is { HasSession: true, IsBusy: false });
+        Assert.Equal(("Merge: f.txt", "1 conflict to decide"), (tab.Title, tab.SummaryText));
+
+        // Nothing was done yet, so there is nothing to ask when the window is closed, but Git has to know.
+        Assert.True(await tab.ConfirmCloseAsync());
+        Assert.False(viewModel.IsFinished);
+
+        await tab.SaveCommand.ExecuteAsync(null);
+        Assert.Contains("markers", Assert.Single(Dialogs.Questions));
+        Assert.False(viewModel.IsFinished);
+
+        // A copy somewhere else does not help Git.
+        tab.TakeRightCommand.Execute(null);
+        tab.OutputPath = Path.Combine(Folder, "copy.txt");
+        await tab.SaveCommand.ExecuteAsync(null);
+        Assert.False(viewModel.IsFinished);
+
+        tab.OutputPath = merged;
+        await tab.SaveCommand.ExecuteAsync(null);
+        Assert.True(viewModel.IsFinished);
+        Assert.Equal("1\r\nright\r\n", File.ReadAllText(merged));
+        Assert.Empty(Dialogs.Errors);
+    });
+
+    [Fact]
     public Task AsksBeforeSavingOpenConflicts() => WithMerge(LeftCode, BaseCode, RightCode, async (_, tab, _) =>
     {
         Dialogs.Confirms = false;
@@ -154,14 +187,14 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
 
         Dialogs.Confirms = true;
         await tab.SaveCommand.ExecuteAsync(null);
-        Assert.False(tab.IsMerged);
+        Assert.False(tab.IsMerged(Output));
         Assert.Contains("<<<<<<< PriceCalculator.mine.cs\r\n", File.ReadAllText(Output));
 
         tab.TakeRightForOpenCommand.Execute(null);
         Assert.True(tab.HasUnsavedChanges);
         Assert.False(tab.TakeRightForOpenCommand.CanExecute(null));
         await tab.SaveCommand.ExecuteAsync(null);
-        Assert.True(tab.IsMerged);
+        Assert.True(tab.IsMerged(Output));
         Assert.Equal(RightCode.Replace("0.19m", "0.21m"), File.ReadAllText(Output));
     });
 
@@ -177,7 +210,7 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
         tab.OutputPath = "";
         await tab.SaveCommand.ExecuteAsync(null);
         Assert.Equal("", tab.OutputPath);
-        Assert.False(tab.IsMerged);
+        Assert.False(tab.IsMerged(Output));
 
         // An existing file is only replaced if the user agrees.
         Dialogs.Questions.Clear();
@@ -190,7 +223,7 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
         Dialogs.Confirms = true;
         await tab.SaveCommand.ExecuteAsync(null);
         Assert.Equal("right\r\n2\r\nleft\r\n", File.ReadAllText(Dialogs.SaveFile));
-        Assert.Equal((Dialogs.SaveFile, true, false), (tab.OutputPath, tab.IsMerged, tab.HasUnsavedChanges));
+        Assert.Equal((Dialogs.SaveFile, true, false), (tab.OutputPath, tab.IsMerged(Dialogs.SaveFile), tab.HasUnsavedChanges));
         Assert.True(await tab.ConfirmCloseAsync());
     });
 

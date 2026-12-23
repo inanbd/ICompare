@@ -21,7 +21,7 @@ internal static class Program
         try
         {
             var menu = new ExplorerMenu(Environment.ProcessPath!);
-            var git = new GitDiffTool(Environment.ProcessPath!);
+            var git = new GitTool(Environment.ProcessPath!);
             switch (request.Action)
             {
                 case StartAction.EnableExplorer: menu.Enable(); return 0;
@@ -32,7 +32,8 @@ internal static class Program
                 case StartAction.CompareToLeft: request = new StartRequest(StartAction.Open, menu.LeftPath ?? "", request.Left); break;
 
                 // The caller may be waiting for this window to close, so nothing else goes into it.
-                case StartAction.Open when request.Left.Length + request.Right.Length > 0: return Run(request, null);
+                case StartAction.Open when request.Left.Length + request.Right.Length > 0:
+                case StartAction.Merge: return Run(request, null);
 
                 case StartAction.ShowHelp:
                     string text = request.Error is null ? StartRequest.Help : $"{request.Error}\n\n{StartRequest.Help}";

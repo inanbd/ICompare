@@ -19,6 +19,7 @@ public partial class App : Application
         MainWindow = new MainWindow { DataContext = viewModel };
         MainWindow.Show();
         viewModel.Start(request);
+        Exit += (_, e) => e.ApplicationExitCode = viewModel.IsFinished ? 0 : 1;
         if (channel is not null) Receive(channel, viewModel);
     }
 

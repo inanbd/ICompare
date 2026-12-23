@@ -19,7 +19,7 @@
         <StackPanel>
             <CheckBox x:Name="ExplorerBox" Content="Add ICompare to Explorer's right-click menu" IsChecked="{Binding IsInExplorer}" />
             <TextBlock Text="{Binding ExplorerText}" Style="{StaticResource Explanation}" />
-            <CheckBox x:Name="GitBox" Content="Use ICompare for “git difftool”"
+            <CheckBox x:Name="GitBox" Content="Use ICompare for “git difftool” and “git mergetool”"
                       IsChecked="{Binding IsGitTool}" IsEnabled="{Binding CanUseGit}" />
             <TextBlock Text="{Binding GitText}" Style="{StaticResource Explanation}" />
             <TextBlock Text="If you move ICompare.exe to another folder, come back here and turn these on again."

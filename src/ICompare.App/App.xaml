@@ -23,30 +23,16 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
 
-        <!-- What tabs with text have around the element that draws it, which is the content -->
+        <!-- What tabs with text have around the element that draws it, which is the content. Screen readers do not
+             see text blocks that are part of a template, so these are in controls of their own. -->
         <Style x:Key="TextFrame" TargetType="ContentControl">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContentControl">
                         <DockPanel>
-                            <!-- Files changed by another program -->
-                            <Border DockPanel.Dock="Top" Padding="12,6" Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
-                                    Visibility="{Binding IsOutdated, Converter={StaticResource BoolToVisibility}}">
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="Reload" Command="{Binding CompareCommand}" />
-                                    <TextBlock Text="A file was changed by another program. What you see may be out of date." VerticalAlignment="Center" TextWrapping="Wrap" />
-                                </DockPanel>
-                            </Border>
-
-                            <!-- Status bar -->
-                            <DockPanel DockPanel.Dock="Bottom" Margin="12,6">
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding PositionText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <TextBlock DockPanel.Dock="Left" Text="{Binding SummaryText}" AutomationProperties.LiveSetting="Polite" />
-                                <TextBlock Text="{Binding Notice}" Margin="24,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Assertive"
-                                           Foreground="{DynamicResource SystemFillColorCautionBrush}" />
-                            </DockPanel>
-
+                            <views:OutdatedBar DockPanel.Dock="Top" />
+                            <views:TextStatusBar DockPanel.Dock="Bottom" />
                             <Grid>
                                 <Grid Visibility="{Binding HasSession, Converter={StaticResource BoolToVisibility}}">
                                     <Grid.ColumnDefinitions>

@@ -186,7 +186,7 @@ public sealed class IntegrationTests : WindowTests, IDisposable
         // The real Git, with a settings file of its own.
         string? original = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
         Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", Write("git-settings", "[diff]\n\ttool = vimdiff\n"));
-        var settings = new SettingsViewModel(Dialogs, _menu, new GitDiffTool(Executable));
+        var settings = new SettingsViewModel(Dialogs, _menu, new GitTool(Executable));
         var window = new SettingsWindow { DataContext = settings, ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light };
         window.Show();
         try

@@ -11,6 +11,7 @@ namespace ICompare.App.ViewModels;
 /// <summary>One tab that merges two versions of a file.</summary>
 public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs) : TextTabViewModel(dialogs, tabs)
 {
+    private readonly HashSet<string> _mergedFiles = new(StringComparer.OrdinalIgnoreCase);
     private bool _wasSaved;
 
     /// <summary>The file that both sides started from. May be empty if there is none.</summary>
@@ -22,9 +23,6 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs) : TextT
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(Title), nameof(HasUnsavedChanges))]
     public partial string OutputPath { get; set; } = "";
-
-    /// <summary>True once the result was saved with every conflict decided. Git asks for this when the window is closed.</summary>
-    public bool IsMerged { get; private set; }
 
     public MergeSession? Session => (MergeSession?)Editor?.Session;
 
@@ -99,6 +97,9 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs) : TextT
             return $"Result: {what}{how}";
         }
     }
+
+    /// <summary>True once the result was saved in this file, or in any if the path is empty, with every conflict decided.</summary>
+    public bool IsMerged(string path) => path.Length == 0 ? _mergedFiles.Count > 0 : _mergedFiles.Contains(path);
 
     // The window's shortcuts call the commands of all tabs by the same names.
     public IRelayCommand CopyToLeftCommand => TakeLeftCommand;
@@ -268,9 +269,10 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs) : TextT
 
         if (!await SaveAsync((format, overwrite, cancellationToken) => session.SaveAsync(isNew ? path : null, format, overwrite, cancellationToken))) return false;
         _wasSaved = true;
-        IsMerged = session.IsMerged;
+        if (session.IsMerged) _mergedFiles.Add(path);
+        else _mergedFiles.Remove(path);
         OnSessionChanged();
-        ShowNotice(IsMerged ? "The merged file is saved" : "Saved with conflict markers");
+        ShowNotice(session.IsMerged ? "The merged file is saved" : "Saved with conflict markers");
         return true;
     }
 

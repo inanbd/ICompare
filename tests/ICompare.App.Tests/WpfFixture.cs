@@ -14,6 +14,7 @@ public sealed class WpfFixture : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly Thread _thread;
+    private Exception? _failure;
 
     public WpfFixture()
     {
@@ -24,6 +25,13 @@ public sealed class WpfFixture : IDisposable
             {
                 var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.InitializeComponent();
+
+                // Without this, one failure would end the thread, and all other tests would wait for it forever.
+                app.DispatcherUnhandledException += (_, e) =>
+                {
+                    _failure ??= e.Exception;
+                    e.Handled = true;
+                };
                 app.Dispatcher.BeginInvoke(() => ready.SetResult(app.Dispatcher));
                 app.Run();
             }
@@ -37,7 +45,20 @@ public sealed class WpfFixture : IDisposable
         _dispatcher = ready.Task.GetAwaiter().GetResult();
     }
 
-    public Task RunAsync(Func<Task> test) => _dispatcher.InvokeAsync(test).Task.Unwrap();
+    public async Task RunAsync(Func<Task> test)
+    {
+        _failure = null;
+        try
+        {
+            await _dispatcher.InvokeAsync(test).Task.Unwrap();
+        }
+        catch (Exception e) when (_failure is not null)
+        {
+            throw new AggregateException(_failure, e);
+        }
+
+        if (_failure is not null) throw new AggregateException(_failure);
+    }
 
     /// <summary>Waits until bindings, layout and drawing are done.</summary>
     public static async Task SettleAsync()

@@ -52,6 +52,15 @@ function Close-Window($Process) {
     if (-not $Process.WaitForExit(15000)) { throw 'The window did not close.' }
 }
 
+function Invoke-Button($Process, [string] $Name) {
+    $window = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+    $hasName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $isButton = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $button = $window.FindFirst('Descendants', [Windows.Automation.AndCondition]::new($hasName, $isButton))
+    if (-not $button) { throw "There is no button '$Name'." }
+    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
 # The verbs that Explorer shows for an item.
 function Get-Verbs([string] $Path) {
     $folder = (New-Object -ComObject Shell.Application).Namespace((Split-Path $Path))
@@ -132,6 +141,36 @@ try {
     $null = $git.Handle
     Close-Window (Wait-Window "left${between}right", '1 different, 1 only on the left, 1 only on the right')
     Assert ($git.WaitForExit(15000) -and $git.ExitCode -eq 0) 'git difftool -d has ended without an error'
+
+    # Both branches change the second line, and only one of them the last.
+    'one', 'two', 'three', 'four' | Set-Content 'changed file.txt'
+    git commit --quiet --all -m 'Base'
+    git switch --quiet --create other
+    'one', 'theirs', 'three', 'four' | Set-Content 'changed file.txt'
+    git commit --quiet --all -m 'Theirs'
+    git switch --quiet -
+    'one', 'ours', 'three', 'five' | Set-Content 'changed file.txt'
+    git commit --quiet --all -m 'Ours'
+    git merge --quiet other
+    Assert ($LASTEXITCODE -eq 1 -and (git diff --name-only --diff-filter=U)) 'the merge has a conflict'
+
+    # A window that is closed without a decision leaves the conflict to the user.
+    $git = Start-Process git -ArgumentList 'mergetool' -PassThru -NoNewWindow
+    $null = $git.Handle
+    Close-Window (Wait-Window 'Merge: changed file.txt', '1 conflict to decide')
+    Assert ($git.WaitForExit(15000) -and $git.ExitCode -eq 1) 'git mergetool knows that nothing was decided'
+    Assert (git diff --name-only --diff-filter=U) 'the file still has a conflict'
+
+    $git = Start-Process git -ArgumentList 'mergetool' -PassThru -NoNewWindow
+    $null = $git.Handle
+    $window = Wait-Window 'Merge: changed file.txt', '1 conflict to decide'
+    Invoke-Button $window 'Take the right version'
+    $null = Wait-Window 'The conflict is decided'
+    Invoke-Button $window 'Save the result'
+    Close-Window (Wait-Window 'The merged file is saved')
+    Assert ($git.WaitForExit(15000) -and $git.ExitCode -eq 0) 'git mergetool has ended without an error'
+    Assert (-not (git diff --name-only --diff-filter=U)) 'Git sees no conflict any more'
+    Assert (((Get-Content 'changed file.txt') -join ' ') -eq 'one theirs three five') 'the file has the changes of both branches'
     Pop-Location
 
     Invoke-App '--disable', 'git'

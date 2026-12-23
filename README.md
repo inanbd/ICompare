@@ -2,8 +2,8 @@
 
 A free, open-source file comparison tool for Windows, built to stay fast on very large files.
 
-> **Status:** early development. Text and folder comparison work; 3-way merge and the specialised
-> viewers are planned.
+> **Status:** early development. Text comparison, folder comparison and 3-way merge work; viewers for
+> pictures, tables and binary files are planned.
 
 ## What works today
 
@@ -32,6 +32,15 @@ replaced or deleted, and left alone if it changed after the comparison. Deleted 
 Replaced files do not, and drives without a Recycle Bin delete for good; the preview warns about both.
 Links are compared by their target and never followed.
 
+### 3-way merge
+
+- Two versions of a file and the base they started from are shown next to each other, with the result below in the same rows
+- Changes that fit together are merged at once; only real conflicts are left for you, the same ones that Git finds
+- Take the left, base or right version of any change, or both one after the other, or type in the result
+- Red is still to decide, green was merged automatically, yellow is what you decided
+- Undo and redo, search, and all file sizes and encodings as in text comparisons
+- A result with open conflicts can be saved too, with the same conflict markers that Git uses
+
 ### Explorer and Git
 
 Both are off until you turn them on in the settings (the gear at the top right), and turning them off undoes
@@ -41,8 +50,12 @@ the changes. They are set up only for you, so no administrator rights are needed
   *Select left side to compare* on one, and then *Compare with …* on another. Everything opens as tabs in one
   window. On Windows 11 the entries are under *Show more options*.
 - **Git:** `git difftool` shows one changed file after the other, and `git difftool -d` shows all of them in a
-  folder comparison. Git asks before each file; `git difftool -y` skips that. If you used another tool before,
-  Git goes back to it when you turn this off.
+  folder comparison. Git asks before each file; `git difftool -y` skips that.
+- **Git conflicts:** after a merge, rebase or pull with conflicts, run `git mergetool`. Decide the conflicts, save, and
+  close the window; Git then opens the next file. If you close it without deciding everything, the file stays in
+  conflict. Git keeps the file with its markers as `*.orig`, unless you set `mergetool.keepBackup` to `false`.
+
+If you used other tools before, Git goes back to them when you turn this off.
 
 If you move `ICompare.exe`, turn both on again.
 
@@ -52,8 +65,10 @@ If you move `ICompare.exe`, turn both on again.
 
 | Key | Action |
 | --- | --- |
-| F7 / F8 | Previous / next difference |
+| F7 / F8 | Previous / next difference, or conflict that is still to decide |
+| Shift+F7 / Shift+F8 | In merges: previous / next change of any kind |
 | Alt+Left / Alt+Right | Copy difference, or selected files, to the left / right |
+| Alt+Left / Alt+Down / Alt+Right | In merges: take the left / base / right version |
 | Enter / Del | In folders: open / delete the selected item |
 | Left / Right | In folders: close / open a folder |
 | Ctrl+S | Save changed files |
@@ -71,17 +86,18 @@ From the command line:
 ICompare.exe left.txt right.txt
 ICompare.exe left-folder right-folder
 ICompare.exe --contents left-folder right-folder
+ICompare.exe --merge left.txt base.txt right.txt result.txt
 ICompare.exe --enable explorer
 ICompare.exe --disable git
 ```
 
-`--contents` reads all files in the folders instead of relying on size and date. `--help` lists all options.
+`--contents` reads all files in the folders instead of relying on size and date. `--merge` ends with code 0 if the
+result was saved without open conflicts, and with 1 otherwise. `--help` lists all options.
 
 ## Roadmap
 
-1. 3-way merge, usable as Git mergetool
-2. Viewers for binary files, images and CSV/Excel tables
-3. ZIP and 7z archives as folders
+1. Viewers for binary files, images and CSV/Excel tables
+2. ZIP and 7z archives as folders
 
 ## Building
 

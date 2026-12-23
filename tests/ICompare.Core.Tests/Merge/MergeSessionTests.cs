@@ -52,7 +52,10 @@ public sealed class MergeSessionTests : IDisposable
 
     private string Git(params string[] arguments)
     {
-        using var process = Process.Start(new ProcessStartInfo("git", arguments) { WorkingDirectory = _folder, RedirectStandardOutput = true })!;
+        // Other tests change the settings of Git at the same time, so do not use them here.
+        var start = new ProcessStartInfo("git", arguments) { WorkingDirectory = _folder, RedirectStandardOutput = true };
+        start.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(_folder, "no-settings");
+        using var process = Process.Start(start)!;
         string output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
         return output;

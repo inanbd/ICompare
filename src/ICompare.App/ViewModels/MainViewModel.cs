@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core.Folders;
 using ICompare.Core.Integration;
+using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
@@ -25,6 +26,9 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 
     // Which tab a tab was opened from, to go back there when it is closed.
     private readonly ConditionalWeakTable<ComparisonViewModel, ComparisonViewModel> _openers = [];
+
+    // The merge that the program was started for, and where its result belongs.
+    private (MergeViewModel Tab, string Output)? _requestedMerge;
 
     // The tab that waits for a second item, and since when.
     private (ComparisonViewModel Tab, string Path, long Time)? _added;
@@ -47,12 +51,19 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         if (newValue is not null) newValue.IsSelected = true;
     }
 
+    /// <summary>False if the program was started for a merge that is not saved, or saved with open conflicts.</summary>
+    public bool IsFinished => _requestedMerge is not { } merge || merge.Tab.IsMerged(merge.Output);
+
     /// <summary>Does what the command line asks for, as far as it concerns the window.</summary>
     public void Start(StartRequest request)
     {
         if (request.Action == StartAction.Add)
         {
             Add(request.Left);
+        }
+        else if (request.Action == StartAction.Merge)
+        {
+            Merge(request);
         }
         else if (request.Action == StartAction.Open && request.Left.Length + request.Right.Length > 0)
         {
@@ -81,6 +92,16 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 
         Open(path, "");
         _added = (SelectedTab!, path, Stopwatch.GetTimestamp());
+    }
+
+    private void Merge(StartRequest request)
+    {
+        if (SelectedTab is not { IsEmpty: true }) AddTab();
+        var tab = SelectedTab as MergeViewModel ?? (MergeViewModel)Replace(SelectedTab!, TabKind.Merge)!;
+        (tab.LeftPath, tab.RightPath, tab.OutputPath) = (request.Left, request.Right, request.Output);
+        if (!NoFile.Is(request.Base)) tab.BasePath = request.Base;
+        _requestedMerge = (tab, request.Output);
+        if (tab.CompareCommand.CanExecute(null)) tab.CompareCommand.Execute(null);
     }
 
     /// <summary>Starts a comparison in the current tab if it is empty, or else in a new one.</summary>
