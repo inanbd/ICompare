@@ -175,6 +175,7 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         {
             var surface = Find<DiffSurface>(window);
             Assert.Equal(50, tab.SelectedRow);
+            Assert.InRange(tab.SelectedRow, surface.TopRow + 1, surface.TopRow + surface.ViewportRows - 2);
             tab.NextCommand.Execute(null);
             await WpfFixture.SettleAsync();
             Assert.Equal(90_000, tab.SelectedRow);
@@ -297,7 +298,7 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
     public Task FindsText() => WithWindow(LeftCode, RightCode, async (window, tab) =>
     {
         var findBox = Find<TextBox>(window, box => box.Name == "FindBox");
-        tab.Editor!.GoToRow(0);
+        tab.Editor!.SetCaret(CompareSide.Left, 0, 0, extend: false);
         tab.OpenSearchCommand.Execute(null);
         Assert.Same(findBox, FocusManager.GetFocusedElement(window));
 

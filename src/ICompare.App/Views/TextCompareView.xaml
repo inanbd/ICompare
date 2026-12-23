@@ -44,13 +44,16 @@
             <controls:IconButton Glyph="&#xE721;" Label="Find (Ctrl+F)" Command="{Binding OpenSearchCommand}" />
             <controls:IconButton Glyph="&#xE8AB;" Label="Swap sides" Command="{Binding SwapCommand}" />
             <controls:IconButton Glyph="&#xE72C;" Label="Compare again (F5)" Command="{Binding CompareCommand}" />
-            <Border Style="{StaticResource Divider}" />
-            <ComboBox ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}"
-                      SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Whitespace}"
-                      MinWidth="220" Margin="0,0,12,0" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
-            <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" Margin="0,0,12,0" VerticalAlignment="Center" />
-            <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" Margin="0,0,12,0" VerticalAlignment="Center" />
-            <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
+
+            <!-- One group, so that a narrow window moves all of it to a second row -->
+            <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
+                <ComboBox ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}"
+                          SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Whitespace}"
+                          MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
+                <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
+            </StackPanel>
         </WrapPanel>
 
         <!-- File paths -->

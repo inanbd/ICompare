@@ -22,7 +22,7 @@ internal sealed class DiffColors
         LeftOnlyMark = Brush(0xC9, 0x3B, 0x3B),
         RightOnlyMark = Brush(0x2E, 0x8B, 0x3D),
         Accent = Brush(0x00, 0x5F, 0xB8),
-        Selection = Brush(0x00, 0x5F, 0xB8, 0x48),
+        Selection = Brush(0xAD, 0xD6, 0xFF),
         CurrentRow = Brush(0x00, 0x5F, 0xB8, 0x12),
         Match = Brush(0xD9, 0xC2, 0xFF),
     };
@@ -42,7 +42,7 @@ internal sealed class DiffColors
         LeftOnlyMark = Brush(0xF0, 0x7B, 0x7B),
         RightOnlyMark = Brush(0x6C, 0xCB, 0x7B),
         Accent = Brush(0x60, 0xCD, 0xFF),
-        Selection = Brush(0x60, 0xCD, 0xFF, 0x50),
+        Selection = Brush(0x26, 0x4F, 0x78),
         CurrentRow = Brush(0x60, 0xCD, 0xFF, 0x14),
         Match = Brush(0x5F, 0x45, 0x94),
     };
@@ -60,6 +60,8 @@ internal sealed class DiffColors
     public required Brush LeftOnlyMark { get; init; }
     public required Brush RightOnlyMark { get; init; }
     public required Brush Accent { get; init; }
+
+    /// <summary>Opaque, because blue over the yellow of changed text would turn green.</summary>
     public required Brush Selection { get; init; }
     public required Brush CurrentRow { get; init; }
 

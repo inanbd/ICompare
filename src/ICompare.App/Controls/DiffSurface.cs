@@ -84,6 +84,7 @@ public sealed class DiffSurface : DiffElement
     private double _rowHeight;
     private double _wheelRemainder;
     private (long Row, int Index) _dragged;
+    private bool _scrollWhenSized;
 
     public DiffSurface()
     {
@@ -219,6 +220,9 @@ public sealed class DiffSurface : DiffElement
     {
         base.OnRenderSizeChanged(sizeInfo);
         UpdateScrollRange();
+        if (!_scrollWhenSized) return;
+        _scrollWhenSized = false;
+        ScrollToCaret();
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -500,6 +504,12 @@ public sealed class DiffSurface : DiffElement
     private void ScrollToCaret()
     {
         if (Editor is not { } editor || _rows is null || editor.Row >= RowCount) return;
+        if (ActualHeight == 0)
+        {
+            // The first comparison is ready before the element is shown for the first time.
+            _scrollWhenSized = true;
+            return;
+        }
 
         // Scroll line by line when moving with the arrow keys, but show some context after a jump.
         long row = editor.Row;
