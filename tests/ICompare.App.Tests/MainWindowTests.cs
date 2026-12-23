@@ -1,6 +1,8 @@
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ICompare.App.Controls;
@@ -8,6 +10,7 @@ using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
 using ICompare.Core.Diff;
+using ICompare.Core.Editing;
 
 namespace ICompare.App.Tests;
 
@@ -107,12 +110,12 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         }
     });
 
-    private static T Find<T>(DependencyObject root) where T : DependencyObject
+    private static T Find<T>(DependencyObject root, Func<T, bool>? condition = null) where T : DependencyObject
     {
         var queue = new Queue<DependencyObject>([root]);
         while (queue.TryDequeue(out var current))
         {
-            if (current is T found) return found;
+            if (current is T found && condition?.Invoke(found) != false) return found;
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(current); i++) queue.Enqueue(VisualTreeHelper.GetChild(current, i));
         }
 
@@ -214,13 +217,174 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         Assert.Equal("é 漢\r\n", File.ReadAllText(tab.RightPath));
     });
 
-    [Fact]
-    public Task CopiesSelectedLinesToTheClipboard() => WithWindow("a\r\nb\r\nc", "a\r\nX\r\nc", (_, tab) =>
+    private static void Type(DiffSurface surface, string text) =>
+        TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, surface, text));
+
+    private static void Press(UIElement element, Key key) => element.RaiseEvent(
+        new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(element)!, 0, key) { RoutedEvent = Keyboard.KeyDownEvent });
+
+    /// <summary>A point just inside the left edge of a character.</summary>
+    private static Point At(DiffSurface surface, CompareSide side, int line, int index)
     {
-        tab.CopyText(CompareSide.Right, 1, 2);
-        Assert.Equal("X\r\nc\r\n", _dialogs.Clipboard);
-        return Task.CompletedTask;
+        var area = surface.GetCharacterArea(side, line, index);
+        return new Point(area.X + area.Width * 0.2, area.Y + area.Height / 2);
+    }
+
+    [Fact]
+    public Task TypesInTheText() => WithWindow("one\r\ntwo\r\n", "one\r\n2\r\n", async (window, tab) =>
+    {
+        var surface = Find<DiffSurface>(window);
+        Assert.True(surface.Press(At(surface, CompareSide.Right, 1, 0), 1, false));
+        Assert.Equal((CompareSide.Right, new TextPosition(1, 0)), (tab.Editor!.Side, tab.Editor.Selection.Caret));
+
+        Press(surface, Key.Delete);
+        foreach (string text in new[] { "t", "w", "o" }) Type(surface, text);
+        Assert.Equal("two", tab.Session!.Right.GetLineText(1));
+        Assert.Equal("No differences left", tab.SummaryText);
+        Assert.True(tab.IsRightModified);
+
+        Press(surface, Key.Enter);
+        Press(surface, Key.Tab);
+        Type(surface, "ü");
+        Assert.Equal("    ü", tab.Session.Right.GetLineText(2));
+        Assert.Equal("1 difference", tab.SummaryText);
+        Press(surface, Key.Back);
+        Press(surface, Key.Home);
+        Type(surface, "\u0001");
+        Assert.Equal("    ", tab.Session.Right.GetLineText(2));
+
+        await WpfFixture.WaitUntilAsync(() => !tab.Session.IsApproximate);
+        while (tab.UndoCommand.CanExecute(null)) await tab.UndoCommand.ExecuteAsync(null);
+        Assert.False(tab.HasUnsavedChanges);
+        Assert.Empty(_dialogs.Errors);
     });
+
+    [Fact]
+    public Task SelectsWithTheMouse() => WithWindow("\tint x = 10;\r\n漢字 and text\r\n", "other\r\n", async (window, tab) =>
+    {
+        var surface = Find<DiffSurface>(window);
+        foreach (var (line, index) in new[] { (0, 1), (0, 5), (1, 0), (1, 1), (1, 2), (1, 6) })
+        {
+            surface.Press(At(surface, CompareSide.Left, line, index), 1, false);
+            Assert.Equal(new TextPosition(line, index), tab.Editor!.Selection.Caret);
+        }
+
+        surface.Press(At(surface, CompareSide.Left, 1, 4), 2, false);
+        Assert.Equal("and", tab.Editor!.GetSelectedText());
+        surface.Press(At(surface, CompareSide.Left, 0, 1), 1, false);
+        surface.DragTo(At(surface, CompareSide.Left, 1, 2));
+        ApplicationCommands.Copy.Execute(null, surface);
+        Assert.Equal("int x = 10;\r\n漢字", _dialogs.Clipboard);
+        await WpfFixture.SettleAsync();
+        WpfFixture.Capture(window, "selection");
+
+        surface.ContextMenu.PlacementTarget = surface;
+        surface.ContextMenu.IsOpen = true;
+        await WpfFixture.SettleAsync();
+        var cut = Assert.IsType<MenuItem>(surface.ContextMenu.Items[0]);
+        Assert.Same(surface, cut.CommandTarget);
+        surface.ContextMenu.IsOpen = false;
+
+        ApplicationCommands.Cut.Execute(null, surface);
+        Assert.Equal("\t and text", tab.Session!.Left.GetLineText(0));
+        ApplicationCommands.SelectAll.Execute(null, surface);
+        ApplicationCommands.Paste.Execute(null, surface);
+        Assert.Equal((2, "漢字"), (tab.Session.Left.LineCount, tab.Session.Left.GetLineText(1)));
+        Assert.Empty(_dialogs.Errors);
+    });
+
+    [Fact]
+    public Task FindsText() => WithWindow(LeftCode, RightCode, async (window, tab) =>
+    {
+        var findBox = Find<TextBox>(window, box => box.Name == "FindBox");
+        tab.Editor!.GoToRow(0);
+        tab.OpenSearchCommand.Execute(null);
+        Assert.Same(findBox, FocusManager.GetFocusedElement(window));
+
+        findBox.Text = "sum";
+        await WpfFixture.WaitUntilAsync(() => tab.LeftMatches is not null && tab.RightMatches is not null);
+        Assert.Equal("1 of 6 on the left, 5 on the right", tab.SearchStatus);
+        Assert.Equal("sum", tab.Editor.GetSelectedText());
+        Press(findBox, Key.Enter);
+        Assert.StartsWith("2 of 6", tab.SearchStatus);
+        await WpfFixture.SettleAsync();
+        WpfFixture.Capture(window, "search");
+
+        await tab.FindPreviousCommand.ExecuteAsync(null);
+        await tab.FindPreviousCommand.ExecuteAsync(null);
+        Assert.StartsWith("6 of 6", tab.SearchStatus);
+        Assert.Contains("continued", tab.Notice);
+
+        // Text that only the other side has.
+        tab.SearchText = "Quantity";
+        await WpfFixture.WaitUntilAsync(() => tab.Editor.Side == CompareSide.Right);
+        Assert.Equal("0 on the left, 1 of 1 on the right", tab.SearchStatus);
+
+        // The matches follow edits.
+        tab.Editor.Paste("Amount");
+        await WpfFixture.WaitUntilAsync(() => tab.SearchStatus == "No matches");
+
+        tab.SearchRegex = true;
+        tab.SearchText = "(";
+        await WpfFixture.WaitUntilAsync(() => tab.SearchStatus.Contains("not a valid"));
+        Press(findBox, Key.Escape);
+        Assert.False(tab.IsSearchOpen);
+        Assert.Same(Find<DiffSurface>(window), FocusManager.GetFocusedElement(window));
+    });
+
+    [Fact]
+    public Task ShowsOnlyDifferences()
+    {
+        string left = string.Concat(Enumerable.Range(0, 5000).Select(i => $"line {i}\r\n"));
+        string right = left.Replace("line 50\r", "line fifty\r").Replace("line 60\r\n", "").Replace("line 4000\r", "line 4000 and more\r");
+        return WithWindow(left, right, async (window, tab) =>
+        {
+            var surface = Find<DiffSurface>(window);
+            tab.ShowOnlyDifferences = true;
+
+            // Three differences with three lines around each, and four rows for what is hidden.
+            Assert.Equal(3 * 7 + 4, tab.Session!.Rows.RowCount);
+            tab.NextCommand.Execute(null);
+            Assert.Equal(1, tab.Session.Rows[tab.SelectedRow].Hunk);
+            await WpfFixture.SettleAsync();
+            WpfFixture.Capture(window, "only-differences");
+
+            // The same differences are found again with F5, and the view stays the same.
+            long row = tab.SelectedRow;
+            await tab.CompareCommand.ExecuteAsync(null);
+            Assert.Equal((25, row), (tab.Session.Rows.RowCount, tab.SelectedRow));
+
+            // Typing next to hidden lines is refused with an explanation.
+            surface.Press(At(surface, CompareSide.Left, 47, 0), 1, false);
+            Press(surface, Key.Back);
+            Assert.Contains("hidden", tab.Notice);
+            Assert.False(tab.HasUnsavedChanges);
+
+            var area = surface.GetCharacterArea(CompareSide.Left, 47, 0);
+            surface.Press(new Point(area.X, area.Y - area.Height / 2), 2, false);
+            Assert.False(tab.ShowOnlyDifferences);
+            Assert.Equal(0, tab.SelectedRow);
+        });
+    }
+
+    [Fact]
+    public Task ABackgroundComparisonDoesNotMoveTheView()
+    {
+        string text = string.Concat(Enumerable.Range(0, 5000).Select(i => $"line {i % 7}\r\n"));
+        return WithWindow(text, text, async (window, tab) =>
+        {
+            var surface = Find<DiffSurface>(window);
+            tab.Editor!.GoToRow(100);
+            await WpfFixture.SettleAsync();
+            Assert.InRange(100, surface.TopRow, surface.TopRow + surface.ViewportRows);
+            tab.Editor.Paste("line 0\nline 1\n");
+            surface.TopRow = 3000;
+            string shown = tab.Session!.Left.GetLineText(tab.Session.Rows[3000].LeftLine);
+            await WpfFixture.WaitUntilAsync(() => !tab.Session.IsApproximate);
+            Assert.InRange(surface.TopRow, 2990, 3010);
+            Assert.Equal(shown, tab.Session.Left.GetLineText(tab.Session.Rows[(long)surface.TopRow].LeftLine));
+        });
+    }
 
     [Fact]
     public Task ReportsMissingFiles() => WithWindow(null, null, async (_, tab) =>

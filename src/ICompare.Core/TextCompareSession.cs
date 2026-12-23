@@ -18,6 +18,10 @@ public sealed class TextCompareSession : IDisposable
 {
     private const int MaxUndoSteps = 1000;
 
+    /// <summary>Results with more differences than this are kept only for the latest steps.</summary>
+    private const int LargeDiff = 10_000;
+    private const int MaxLargeDiffs = 20;
+
     /// <summary>Lines shown around each difference when equal lines are hidden.</summary>
     private const int ContextLines = 3;
 
@@ -25,10 +29,11 @@ public sealed class TextCompareSession : IDisposable
     private sealed record State(TextDocument Left, TextDocument Right, TextDiff Diff, CompareOptions Options, bool IsApproximate);
 
     /// <summary>A state to go back to, with the cursor as it was then.</summary>
-    private sealed record Step(State State, TextSelection Selection);
+    /// <param name="HasDiff">False if the differences were dropped to save memory and have to be found again.</param>
+    private sealed record Step(State State, TextSelection Selection, bool HasDiff = true);
 
     private readonly List<Step> _undo = [];
-    private readonly Stack<Step> _redo = new();
+    private readonly List<Step> _redo = [];
     private readonly TextSource[] _sources;
     private readonly string[] _paths;
     private readonly FileStamp?[] _stamps;
@@ -172,8 +177,8 @@ public sealed class TextCompareSession : IDisposable
     {
         if (!CanUndo) return;
         var step = _undo[^1];
-        var state = await WithCurrentOptionsAsync(step.State, cancellationToken);
-        _redo.Push(new Step(_state, Selection));
+        var state = await LoadAsync(step, cancellationToken);
+        Push(_redo, new Step(_state, Selection));
         _undo.RemoveAt(_undo.Count - 1);
         Restore(state, step.Selection);
     }
@@ -181,10 +186,10 @@ public sealed class TextCompareSession : IDisposable
     public async Task RedoAsync(CancellationToken cancellationToken = default)
     {
         if (!CanRedo) return;
-        var step = _redo.Peek();
-        var state = await WithCurrentOptionsAsync(step.State, cancellationToken);
-        _undo.Add(new Step(_state, Selection));
-        _redo.Pop();
+        var step = _redo[^1];
+        var state = await LoadAsync(step, cancellationToken);
+        Push(_undo, new Step(_state, Selection));
+        _redo.RemoveAt(_redo.Count - 1);
         Restore(state, step.Selection);
     }
 
@@ -263,10 +268,22 @@ public sealed class TextCompareSession : IDisposable
 
     private void PushUndo(TextSelection selection)
     {
-        _undo.Add(new Step(_state, selection));
-        if (_undo.Count > MaxUndoSteps) _undo.RemoveAt(0);
+        Push(_undo, new Step(_state, selection));
         _redo.Clear();
         _lastEdit = null;
+    }
+
+    private static void Push(List<Step> steps, Step step)
+    {
+        steps.Add(step);
+        if (steps.Count > MaxUndoSteps) steps.RemoveAt(0);
+
+        // Every step has its own list of differences, which can take up megabytes.
+        int index = steps.Count - 1 - MaxLargeDiffs;
+        if (index >= 0 && steps[index] is { HasDiff: true, State.Diff.Hunks.Length: > LargeDiff } old)
+        {
+            steps[index] = old with { State = old.State with { Diff = new TextDiff([], [], isIdentical: false) }, HasDiff = false };
+        }
     }
 
     private void Restore(State state, TextSelection selection)
@@ -324,10 +341,11 @@ public sealed class TextCompareSession : IDisposable
         return line < previous.RightEnd ? null : line - previous.RightEnd + previous.LeftEnd;
     }
 
-    private Task<State> WithCurrentOptionsAsync(State state, CancellationToken cancellationToken) =>
-        state.Options == Options
-            ? Task.FromResult(state)
-            : CompareAsync(state.Left, state.Right, Options, null, cancellationToken);
+    /// <summary>The state of a step, compared with the options that are in effect now.</summary>
+    private Task<State> LoadAsync(Step step, CancellationToken cancellationToken) =>
+        step.HasDiff && step.State.Options == Options
+            ? Task.FromResult(step.State)
+            : CompareAsync(step.State.Left, step.State.Right, Options, null, cancellationToken);
 
     private static Task<State> CompareAsync(
         TextDocument left, TextDocument right, CompareOptions options, IProgress<double>? progress, CancellationToken cancellationToken) =>

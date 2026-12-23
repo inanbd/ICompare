@@ -20,4 +20,8 @@
     <ProjectReference Include="..\ICompare.Core\ICompare.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="ICompare.App.Tests" />
+  </ItemGroup>
+
 </Project>

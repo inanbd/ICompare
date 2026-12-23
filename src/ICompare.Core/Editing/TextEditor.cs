@@ -213,9 +213,10 @@ public sealed class TextEditor
     public void InsertNewLine()
     {
         var start = Selection.Start;
-        string before = GetText(Side, start.Line)[..start.Column];
-        string indentation = before[..(before.Length - before.AsSpan().TrimStart().Length)];
-        Replace(Selection, "\n" + indentation, EditKind.Other);
+        string text = GetText(Side, start.Line);
+        var before = text.AsSpan(0, Math.Min(start.Column, text.Length));
+        var indentation = before[..(before.Length - before.TrimStart().Length)];
+        Replace(Selection, $"\n{indentation}", EditKind.Other);
     }
 
     /// <summary>Inserts a tab or spaces, whichever the lines above use.</summary>
@@ -255,18 +256,26 @@ public sealed class TextEditor
 
     private void Replace(TextSelection range, string text, EditKind kind)
     {
-        if (GetObstacle(range) is { } reason)
+        if (GetObstacle(range, text) is { } reason)
         {
             if (reason.Length > 0) Refused?.Invoke(this, reason);
             return;
         }
 
         _preferredColumn = null;
-        Session.ReplaceText(range, text, kind);
+        try
+        {
+            Session.ReplaceText(range, text, kind);
+        }
+        catch (IOException e)
+        {
+            // Large files are read when needed, and the drive can be gone by then.
+            Refused?.Invoke(this, e.Message);
+        }
     }
 
     /// <summary>Why the range cannot be edited, or null if it can. Empty if there is nothing to explain.</summary>
-    private string? GetObstacle(TextSelection range)
+    private string? GetObstacle(TextSelection range, string text)
     {
         if (IsLocked) return "";
         if (Document.Primary.Bytes.Length > MaxFileSize)
@@ -274,12 +283,16 @@ public sealed class TextEditor
             return "Files over 100 MB cannot be typed in. You can still copy differences.";
         }
 
-        if (Document.GetLineLength(range.Start.Line) > DisplayRows.MaxLineBytes || Document.GetLineLength(range.End.Line) > DisplayRows.MaxLineBytes)
+        // Replacing whole lines does not touch the line that the range ends in front of.
+        var (first, last) = (range.Start.Line, range.End.Line);
+        if (last > first && range.Start.Column == 0 && range.End.Column == 0 && (text.Length == 0 || text.EndsWith('\n'))) last--;
+
+        if (Document.GetLineLength(first) > DisplayRows.MaxLineBytes || Document.GetLineLength(last) > DisplayRows.MaxLineBytes)
         {
             return "This line is too long to be edited here.";
         }
 
-        return Session.Rows.IsAnyHidden(range.Side, range.Start.Line, range.End.Line)
+        return Session.Rows.IsAnyHidden(range.Side, first, last)
             ? "This would change lines that are hidden. Show all lines first."
             : null;
     }

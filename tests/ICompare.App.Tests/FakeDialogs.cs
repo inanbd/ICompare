@@ -8,7 +8,7 @@ internal sealed class FakeDialogs : IDialogs
     public List<string> Questions { get; } = [];
     public bool Confirms { get; set; } = true;
     public SaveChoice SaveChoice { get; set; } = SaveChoice.Discard;
-    public string? Clipboard { get; private set; }
+    public string? Clipboard { get; set; }
 
     public string? PickFile(string? currentPath) => null;
 
@@ -27,4 +27,6 @@ internal sealed class FakeDialogs : IDialogs
     public void ShowError(string message) => Errors.Add(message);
 
     public void SetClipboardText(string text) => Clipboard = text;
+
+    public string? GetClipboardText() => Clipboard;
 }

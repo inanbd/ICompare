@@ -1,9 +1,9 @@
 using System.IO;
-using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Diff;
+using ICompare.Core.Editing;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -11,9 +11,12 @@ namespace ICompare.App.ViewModels;
 /// <summary>One tab that compares two text files.</summary>
 public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableObject, IDisposable
 {
-    private const long MaxClipboardBytes = 64 * 1024 * 1024;
+    private static readonly TimeSpan RefineDelay = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan NoticeDuration = TimeSpan.FromSeconds(6);
 
     private CancellationTokenSource? _running;
+    private CancellationTokenSource? _refining;
+    private CancellationTokenSource? _notice;
     private bool _applyingOptions;
 
     [ObservableProperty]
@@ -30,11 +33,16 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
     [NotifyPropertyChangedFor(nameof(HasSession))]
     public partial TextCompareSession? Session { get; private set; }
 
-    /// <summary>The row with the cursor. Selecting a row in the code scrolls it into view.</summary>
+    /// <summary>The cursor and everything that edits text. Null without a session.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PositionText))]
-    [NotifyCanExecuteChangedFor(nameof(CopyToLeftCommand), nameof(CopyToRightCommand), nameof(NextCommand), nameof(PreviousCommand))]
-    public partial long SelectedRow { get; set; }
+    public partial TextEditor? Editor { get; private set; }
+
+    /// <summary>The current row. Setting it scrolls the row into view.</summary>
+    public long SelectedRow
+    {
+        get => Editor?.Row ?? 0;
+        set => Editor?.GoToRow(value);
+    }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(
@@ -58,6 +66,14 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
 
     [ObservableProperty]
     public partial WhitespaceMode Whitespace { get; set; }
+
+    /// <summary>Hides equal lines, except for a few around each difference.</summary>
+    [ObservableProperty]
+    public partial bool ShowOnlyDifferences { get; set; }
+
+    /// <summary>A short message in the status bar that goes away by itself.</summary>
+    [ObservableProperty]
+    public partial string Notice { get; private set; } = "";
 
     /// <summary>True if this is the visible tab. Set by <see cref="MainViewModel"/>.</summary>
     [ObservableProperty]
@@ -118,7 +134,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
             if (Session is null || CurrentRow is not { } row) return "";
             string left = row.LeftLine < 0 ? "–" : $"{row.LeftLine + 1:N0}";
             string right = row.RightLine < 0 ? "–" : $"{row.RightLine + 1:N0}";
-            string lines = $"Line {left} | {right}";
+            string lines = $"Line {left} | {right}   Column {Editor!.Selection.Caret.Column + 1:N0}";
             return row.Hunk < 0 ? lines : $"Difference {row.Hunk + 1:N0} of {Session.Diff.Hunks.Length:N0}   {lines}";
         }
     }
@@ -130,6 +146,9 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
     public void Dispose()
     {
         _running?.Cancel();
+        _refining?.Cancel();
+        _searching?.Cancel();
+        _notice?.Cancel();
         Session?.Dispose();
     }
 
@@ -157,15 +176,31 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
             bool sameFiles = Session is not null
                 && Session.GetPath(CompareSide.Left) == session.GetPath(CompareSide.Left)
                 && Session.GetPath(CompareSide.Right) == session.GetPath(CompareSide.Right);
-            long row = sameFiles ? Math.Min(SelectedRow, session.Rows.RowCount - 1) : 0;
+            // The editor has to hear about changes first, because the handlers below use its current row.
+            var editor = new TextEditor(session);
+            if (sameFiles)
+            {
+                var (side, caret) = (Session!.Selection.Side, Session.Selection.Caret);
+                editor.Select(side, Math.Min(caret.Line, session.GetDocument(side).LineCount - 1), 0, 0);
+            }
+            else if (session.Diff.Hunks.Length > 0)
+            {
+                editor.GoToRow(session.Rows.GetHunkRow(0));
+            }
 
+            session.ShowsOnlyDifferences = ShowOnlyDifferences;
+            _refining?.Cancel();
+            _searching?.Cancel();
             Session?.Dispose();
+            editor.Moved += (_, _) => OnCursorMoved();
+            editor.Refused += (_, reason) => ShowNotice(reason);
             session.Changed += (_, _) => OnSessionChanged();
             LeftPath = session.GetPath(CompareSide.Left);
             RightPath = session.GetPath(CompareSide.Right);
             Session = session;
+            Editor = editor;
             IsOutdated = false;
-            SelectedRow = !sameFiles && session.Diff.Hunks.Length > 0 ? session.Rows.GetHunkRow(0) : row;
+            OnCursorMoved();
             OnSessionChanged();
         });
     }
@@ -253,7 +288,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         while (true)
         {
             Exception? problem = null;
-            bool finished = await RunAsync(async (_, cancellationToken) =>
+            bool finished = await RunAsync(locksEditor: false, operation: async (_, cancellationToken) =>
             {
                 try
                 {
@@ -309,36 +344,52 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         }
     }
 
-    /// <summary>Copies the selected rows of one side to the clipboard.</summary>
-    public void CopyText(CompareSide side, long firstRow, long lastRow)
+    /// <summary>Copies the selection, or the current line if nothing is selected.</summary>
+    public bool CopySelection()
     {
-        if (Session is null) return;
-        var document = Session.GetDocument(side);
-        var text = new StringBuilder();
-        long bytes = 0;
+        if (Editor is null) return false;
         try
         {
-            for (long row = firstRow; row <= lastRow; row++)
+            if (Editor.GetSelectedText() is { } text)
             {
-                int line = side == CompareSide.Left ? Session.Rows[row].LeftLine : Session.Rows[row].RightLine;
-                if (line < 0) continue;
-                bytes += document.GetLineLength(line);
-                if (bytes > MaxClipboardBytes)
-                {
-                    dialogs.ShowError("The selection is too large to copy.");
-                    return;
-                }
-
-                text.Append(document.GetLineText(line)).Append(Environment.NewLine);
+                if (text.Length > 0) dialogs.SetClipboardText(text);
+                return true;
             }
+
+            ShowNotice("The selection is too large to copy.");
         }
         catch (IOException e)
         {
             dialogs.ShowError(e.Message);
-            return;
         }
 
-        if (text.Length > 0) dialogs.SetClipboardText(text.ToString());
+        return false;
+    }
+
+    public void CutSelection()
+    {
+        if (Editor is null || Editor.IsLocked || !CopySelection()) return;
+        if (Editor.Selection.IsEmpty) Editor.SelectLine();
+        Editor.Delete(1, byWord: false);
+    }
+
+    public void Paste()
+    {
+        if (dialogs.GetClipboardText() is { Length: > 0 } text) Editor?.Paste(text);
+    }
+
+    /// <summary>Shows all lines again, starting from a row that stands for hidden ones.</summary>
+    public void ShowHiddenLines(long row)
+    {
+        if (Session is null || Session.Rows[row].Kind != RowKind.Hidden) return;
+        int line = row == 0 ? 0 : Session.Rows[row - 1].LeftLine + 1;
+        ShowOnlyDifferences = false;
+        SelectedRow = Session.Rows.GetRow(CompareSide.Left, line);
+    }
+
+    partial void OnShowOnlyDifferencesChanged(bool value)
+    {
+        if (Session is not null) Session.ShowsOnlyDifferences = value;
     }
 
     partial void OnIgnoreCaseChanged(bool value) => ApplyOptions();
@@ -367,8 +418,6 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
                     IgnoreLineEndings = session.Options.IgnoreLineEndings;
                     return;
                 }
-
-                SelectedRow = Math.Min(SelectedRow, session.Rows.RowCount - 1);
             }
         }
         finally
@@ -378,13 +427,15 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
     }
 
     /// <summary>Runs one operation at a time and reports errors. Returns true if it succeeded.</summary>
-    private async Task<bool> RunAsync(Func<IProgress<double>, CancellationToken, Task> operation)
+    /// <param name="locksEditor">Block typing meanwhile. Saving does not need it, because it works on a snapshot.</param>
+    private async Task<bool> RunAsync(Func<IProgress<double>, CancellationToken, Task> operation, bool locksEditor = true)
     {
         if (IsBusy) return false;
         using var running = new CancellationTokenSource();
         _running = running;
         Progress = 0;
         IsBusy = true;
+        if (Editor is not null) Editor.IsLocked = locksEditor;
         ShowProgressAfterDelay(running.Token);
         try
         {
@@ -405,6 +456,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         {
             _running = null;
             IsBusy = false;
+            if (Editor is not null) Editor.IsLocked = false;
             ShowsProgress = false;
             if (Session is not null && Session.Options != GetOptions()) ApplyOptions();
         }
@@ -416,9 +468,58 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         if (_running is { } running && running.Token == cancellationToken) ShowsProgress = IsBusy;
     }
 
+    /// <summary>Compares the whole files again once the user stops typing.</summary>
+    private async void RefineAfterPause(TextCompareSession session)
+    {
+        _refining?.Cancel();
+        var refining = _refining = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(RefineDelay, refining.Token);
+            await session.RefineAsync(refining.Token);
+        }
+        catch (Exception) when (refining.IsCancellationRequested)
+        {
+            // Superseded by a newer edit, or the tab was closed.
+        }
+        catch (IOException e)
+        {
+            // The differences on screen are still correct, so this is not worth interrupting the user.
+            ShowNotice(e.Message);
+        }
+    }
+
+    private async void ShowNotice(string text)
+    {
+        _notice?.Cancel();
+        var notice = _notice = new CancellationTokenSource();
+        Notice = text;
+        try
+        {
+            await Task.Delay(NoticeDuration, notice.Token);
+            Notice = "";
+        }
+        catch (OperationCanceledException)
+        {
+            // Replaced by a newer message.
+        }
+    }
+
+    private void OnCursorMoved()
+    {
+        OnPropertyChanged(nameof(SelectedRow));
+        OnPropertyChanged(nameof(PositionText));
+        OnPropertyChanged(nameof(SearchStatus));
+        foreach (var command in new IRelayCommand[] { NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand })
+        {
+            command.NotifyCanExecuteChanged();
+        }
+    }
+
     private void OnSessionChanged()
     {
-        if (Session is not null) SelectedRow = Math.Min(SelectedRow, Session.Rows.RowCount - 1);
+        if (Session is { IsApproximate: true }) RefineAfterPause(Session);
+        if (Session is not null && !MatchesAreCurrent) _search = SearchAsync(goToMatch: false);
         foreach (string property in new[]
         {
             nameof(HasUnsavedChanges), nameof(IsLeftModified), nameof(IsRightModified), nameof(LeftFormat), nameof(RightFormat),

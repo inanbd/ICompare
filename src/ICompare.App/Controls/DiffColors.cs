@@ -22,7 +22,9 @@ internal sealed class DiffColors
         LeftOnlyMark = Brush(0xC9, 0x3B, 0x3B),
         RightOnlyMark = Brush(0x2E, 0x8B, 0x3D),
         Accent = Brush(0x00, 0x5F, 0xB8),
-        Selection = Brush(0x00, 0x5F, 0xB8, 0x30),
+        Selection = Brush(0x00, 0x5F, 0xB8, 0x48),
+        CurrentRow = Brush(0x00, 0x5F, 0xB8, 0x12),
+        Match = Brush(0xD9, 0xC2, 0xFF),
     };
 
     private static readonly DiffColors Dark = new()
@@ -40,7 +42,9 @@ internal sealed class DiffColors
         LeftOnlyMark = Brush(0xF0, 0x7B, 0x7B),
         RightOnlyMark = Brush(0x6C, 0xCB, 0x7B),
         Accent = Brush(0x60, 0xCD, 0xFF),
-        Selection = Brush(0x60, 0xCD, 0xFF, 0x30),
+        Selection = Brush(0x60, 0xCD, 0xFF, 0x50),
+        CurrentRow = Brush(0x60, 0xCD, 0xFF, 0x14),
+        Match = Brush(0x5F, 0x45, 0x94),
     };
 
     public required Brush Background { get; init; }
@@ -57,6 +61,10 @@ internal sealed class DiffColors
     public required Brush RightOnlyMark { get; init; }
     public required Brush Accent { get; init; }
     public required Brush Selection { get; init; }
+    public required Brush CurrentRow { get; init; }
+
+    /// <summary>Marks text that was searched for.</summary>
+    public required Brush Match { get; init; }
 
     /// <summary>Picks the set that suits the element's current theme, judged by its text colour.</summary>
     public static DiffColors For(FrameworkElement element)

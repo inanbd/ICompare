@@ -19,6 +19,9 @@
         <KeyBinding Gesture="Ctrl+Z" Command="{Binding SelectedTab.UndoCommand}" />
         <KeyBinding Gesture="Ctrl+Y" Command="{Binding SelectedTab.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+S" Command="{Binding SelectedTab.SaveCommand}" />
+        <KeyBinding Gesture="Ctrl+F" Command="{Binding SelectedTab.OpenSearchCommand}" />
+        <KeyBinding Gesture="F3" Command="{Binding SelectedTab.FindNextCommand}" />
+        <KeyBinding Gesture="Shift+F3" Command="{Binding SelectedTab.FindPreviousCommand}" />
     </Window.InputBindings>
 
     <DockPanel>

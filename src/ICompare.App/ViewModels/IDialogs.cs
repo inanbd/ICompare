@@ -19,4 +19,6 @@ public interface IDialogs
     void ShowError(string message);
 
     void SetClipboardText(string text);
+
+    string? GetClipboardText();
 }

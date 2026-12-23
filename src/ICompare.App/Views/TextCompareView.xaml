@@ -6,12 +6,18 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
              mc:Ignorable="d"
-             d:DataContext="{d:DesignInstance viewModels:TextCompareViewModel}">
+             d:DataContext="{d:DesignInstance viewModels:TextCompareViewModel}"
+             DataContextChanged="OnDataContextChanged" KeyDown="OnViewKeyDown">
     <UserControl.Resources>
         <Style x:Key="Divider" TargetType="Border">
             <Setter Property="Width" Value="1" />
             <Setter Property="Margin" Value="4,6,8,6" />
             <Setter Property="Background" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="SearchOption" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinWidth" Value="36" />
         </Style>
         <Style x:Key="FormatText" TargetType="TextBlock">
             <Setter Property="Margin" Value="8,0,4,0" />
@@ -22,7 +28,7 @@
 
     <DockPanel>
         <!-- Toolbar -->
-        <WrapPanel DockPanel.Dock="Top" Margin="8,6">
+        <WrapPanel DockPanel.Dock="Top" Margin="8,6" ButtonBase.Click="OnToolbarClick">
             <controls:IconButton Glyph="&#xE74A;" Label="Previous difference (F7)" Command="{Binding PreviousCommand}" />
             <controls:IconButton Glyph="&#xE74B;" Label="Next difference (F8)" Command="{Binding NextCommand}" />
             <Border Style="{StaticResource Divider}" />
@@ -35,6 +41,7 @@
             <controls:IconButton Glyph="&#xE7A6;" Label="Redo (Ctrl+Y)" Command="{Binding RedoCommand}" />
             <controls:IconButton Glyph="&#xE74E;" Label="Save changes (Ctrl+S)" Command="{Binding SaveCommand}" />
             <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE721;" Label="Find (Ctrl+F)" Command="{Binding OpenSearchCommand}" />
             <controls:IconButton Glyph="&#xE8AB;" Label="Swap sides" Command="{Binding SwapCommand}" />
             <controls:IconButton Glyph="&#xE72C;" Label="Compare again (F5)" Command="{Binding CompareCommand}" />
             <Border Style="{StaticResource Divider}" />
@@ -42,7 +49,8 @@
                       SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Whitespace}"
                       MinWidth="220" Margin="0,0,12,0" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
             <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" Margin="0,0,12,0" VerticalAlignment="Center" />
-            <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" VerticalAlignment="Center" />
+            <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" Margin="0,0,12,0" VerticalAlignment="Center" />
+            <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
         </WrapPanel>
 
         <!-- File paths -->
@@ -70,6 +78,25 @@
             </DockPanel>
         </Grid>
 
+        <!-- Find bar -->
+        <Border DockPanel.Dock="Top" Margin="8,0,8,6" Visibility="{Binding IsSearchOpen, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE711;" Label="Close (Esc)" FontSize="12" Command="{Binding CloseSearchCommand}" Click="OnSearchClosed" />
+                <TextBox x:Name="FindBox" Width="300" Margin="0,0,8,0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Find" ToolTip="Text to find on both sides" KeyDown="OnFindKeyDown" VerticalContentAlignment="Center" />
+                <ToggleButton Content="Aa" ToolTip="Match case" AutomationProperties.Name="Match case"
+                              IsChecked="{Binding SearchMatchCase}" Style="{StaticResource SearchOption}" />
+                <ToggleButton Content="“ ”" ToolTip="Whole words only" AutomationProperties.Name="Whole words only"
+                              IsChecked="{Binding SearchWholeWord}" Style="{StaticResource SearchOption}" />
+                <ToggleButton Content=".*" ToolTip="Regular expression" AutomationProperties.Name="Regular expression"
+                              IsChecked="{Binding SearchRegex}" Style="{StaticResource SearchOption}" />
+                <controls:IconButton Glyph="&#xE74A;" Label="Previous match (Shift+F3)" Margin="4,0,2,0" Command="{Binding FindPreviousCommand}" />
+                <controls:IconButton Glyph="&#xE74B;" Label="Next match (F3)" Command="{Binding FindNextCommand}" />
+                <TextBlock Text="{Binding SearchStatus}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </Border>
+
         <!-- Files changed by another program -->
         <Border DockPanel.Dock="Top" Padding="12,6" Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
                 Visibility="{Binding IsOutdated, Converter={StaticResource BoolToVisibility}}">
@@ -82,7 +109,9 @@
         <!-- Status bar -->
         <DockPanel DockPanel.Dock="Bottom" Margin="12,6">
             <TextBlock DockPanel.Dock="Right" Text="{Binding PositionText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            <TextBlock Text="{Binding SummaryText}" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock DockPanel.Dock="Left" Text="{Binding SummaryText}" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="{Binding Notice}" Margin="24,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Assertive"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
         </DockPanel>
 
         <Grid>
@@ -100,12 +129,22 @@
                 <controls:DiffMap Session="{Binding Session}" TopRow="{Binding TopRow, ElementName=Surface}"
                                   ViewportRows="{Binding ViewportRows, ElementName=Surface}" />
 
-                <controls:DiffSurface x:Name="Surface" Grid.Column="1" Session="{Binding Session}" SelectedRow="{Binding SelectedRow}"
+                <controls:DiffSurface x:Name="Surface" Grid.Column="1" Session="{Binding Session}" Editor="{Binding Editor}"
+                                      LeftMatches="{Binding LeftMatches}" RightMatches="{Binding RightMatches}"
                                       CopyToLeftCommand="{Binding CopyToLeftCommand}" CopyToRightCommand="{Binding CopyToRightCommand}"
-                                      CopyTextRequested="OnCopyTextRequested">
+                                      HiddenLinesRequested="OnHiddenLinesRequested">
+                    <controls:DiffSurface.CommandBindings>
+                        <CommandBinding Command="Cut" Executed="OnCut" />
+                        <CommandBinding Command="Copy" Executed="OnCopy" />
+                        <CommandBinding Command="Paste" Executed="OnPaste" />
+                        <CommandBinding Command="SelectAll" Executed="OnSelectAll" />
+                    </controls:DiffSurface.CommandBindings>
                     <controls:DiffSurface.ContextMenu>
                         <ContextMenu>
-                            <MenuItem Header="Copy lines" InputGestureText="Ctrl+C" Click="OnCopyLinesClick" />
+                            <MenuItem Command="Cut" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            <MenuItem Command="Copy" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            <MenuItem Command="Paste" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            <MenuItem Command="SelectAll" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                             <Separator />
                             <MenuItem Header="Copy difference to left" InputGestureText="Alt+Left" Command="{Binding CopyToLeftCommand}" />
                             <MenuItem Header="Copy difference to right" InputGestureText="Alt+Right" Command="{Binding CopyToRightCommand}" />

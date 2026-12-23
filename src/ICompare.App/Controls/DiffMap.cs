@@ -45,7 +45,7 @@ public sealed class DiffMap : DiffElement
 
         double viewTop = TopRow * scale;
         double viewHeight = Math.Max(4, Math.Min(ViewportRows, rows.RowCount) * scale);
-        drawing.DrawRectangle(colors.Selection, new Pen(colors.Accent, 1),
+        drawing.DrawRectangle(colors.CurrentRow, new Pen(colors.Accent, 1),
             new Rect(0.5, Math.Min(viewTop, ActualHeight - viewHeight) + 0.5, Math.Max(0, ActualWidth - 1), Math.Max(0, viewHeight - 1)));
     }
 

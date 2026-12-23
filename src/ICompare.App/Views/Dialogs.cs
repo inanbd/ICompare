@@ -9,6 +9,7 @@ namespace ICompare.App.Views;
 internal sealed class Dialogs : IDialogs
 {
     private const string Title = "ICompare";
+    private const string ClipboardBusy = "The clipboard is in use by another program. Try again.";
 
     public string? PickFile(string? currentPath)
     {
@@ -47,7 +48,20 @@ internal sealed class Dialogs : IDialogs
         }
         catch (ExternalException)
         {
-            ShowError("The clipboard is in use by another program. Try again.");
+            ShowError(ClipboardBusy);
+        }
+    }
+
+    public string? GetClipboardText()
+    {
+        try
+        {
+            return Clipboard.ContainsText() ? Clipboard.GetText() : null;
+        }
+        catch (ExternalException)
+        {
+            ShowError(ClipboardBusy);
+            return null;
         }
     }
 }

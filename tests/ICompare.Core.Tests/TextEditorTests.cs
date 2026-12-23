@@ -310,6 +310,14 @@ public sealed class TextEditorTests : IDisposable
         Assert.Equal(2, _refusals.Count);
         Assert.False(editor.Session.IsModified(CompareSide.Right));
 
+        // Line 53 is the last one before hidden lines. Deleting it as a whole does not change those.
+        Click(editor, CompareSide.Right, 53, 0);
+        editor.SelectLine();
+        editor.Delete(1, false);
+        Assert.Equal(text.Replace("line 50\n", "changed\n").Replace("line 53\n", ""), GetText(editor.Session.Right));
+        await editor.Session.UndoAsync();
+        Assert.Equal(2, _refusals.Count);
+
         // The cursor steps over hidden lines instead of vanishing in them.
         Click(editor, CompareSide.Right, 47, 0);
         editor.MoveHorizontally(-1, false, false);
@@ -333,6 +341,55 @@ public sealed class TextEditorTests : IDisposable
         editor.Type("a");
         Assert.Single(_refusals);
         Assert.False(editor.Session.CanUndo);
+    }
+
+    [Fact]
+    public async Task ReportsReadErrorsInsteadOfFailing()
+    {
+        // Files of this size stay on disk, so they can become unreadable at any time.
+        string text = string.Concat(Enumerable.Repeat(new string('z', 99) + "\n", 170_000));
+        var editor = await Open(text, "x");
+        using (var file = new FileStream(editor.Session.GetPath(CompareSide.Left), FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        {
+            file.SetLength(10);
+        }
+
+        Click(editor, CompareSide.Left, 100_000, 5);
+        editor.Type("a");
+        editor.InsertNewLine();
+        editor.MoveHorizontally(1, true, false);
+        Assert.NotEmpty(_refusals);
+        Assert.False(editor.Session.CanUndo);
+    }
+
+    [Fact]
+    public async Task UndoesManyStepsInFilesWithManyDifferences()
+    {
+        const int differences = 12_000;
+        var editor = await Open(string.Concat(Enumerable.Range(0, differences).Select(i => $"left {i}\nsame\n")),
+            string.Concat(Enumerable.Range(0, differences).Select(i => $"right {i}\nsame\n")));
+        var expected = new Stack<string>();
+        Click(editor, CompareSide.Right, 1, 0);
+        for (int i = 0; i < 30; i++)
+        {
+            expected.Push(editor.Session.Right.GetLineText(1));
+            editor.Paste("x ");
+        }
+
+        // Older steps are compared again, which can group lines differently but must always be correct.
+        string last = editor.Session.Right.GetLineText(1);
+        while (expected.TryPop(out string? line))
+        {
+            await editor.Session.UndoAsync();
+            Assert.Equal(line, editor.Session.Right.GetLineText(1));
+            TextCompareSessionTests.AssertHunksDescribeDocuments(editor.Session);
+        }
+
+        Assert.False(editor.Session.CanUndo);
+        Assert.Equal(differences, editor.Session.Diff.Hunks.Length);
+        while (editor.Session.CanRedo) await editor.Session.RedoAsync();
+        Assert.Equal(last, editor.Session.Right.GetLineText(1));
+        TextCompareSessionTests.AssertHunksDescribeDocuments(editor.Session);
     }
 
     [Fact]
