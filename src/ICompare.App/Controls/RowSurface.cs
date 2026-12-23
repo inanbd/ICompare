@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ICompare.App.Controls;
 
@@ -22,16 +23,35 @@ public abstract class RowSurface : FrameworkElement
             FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault,
             null, (element, value) => Math.Clamp(Math.Floor((double)value), 0, ((RowSurface)element).MaxTopRow)));
 
+    public static readonly DependencyProperty HorizontalOffsetProperty = DependencyProperty.Register(
+        nameof(HorizontalOffset), typeof(double), typeof(RowSurface),
+        new FrameworkPropertyMetadata(0.0,
+            FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault,
+            null, (_, value) => Math.Max(0, Math.Floor((double)value))));
+
     private static readonly DependencyPropertyKey ViewportRowsKey = DependencyProperty.RegisterReadOnly(
         nameof(ViewportRows), typeof(double), typeof(RowSurface), new PropertyMetadata(0.0));
 
     private static readonly DependencyPropertyKey MaxTopRowKey = DependencyProperty.RegisterReadOnly(
         nameof(MaxTopRow), typeof(double), typeof(RowSurface), new PropertyMetadata(0.0));
 
+    private static readonly DependencyPropertyKey ViewportColumnsKey = DependencyProperty.RegisterReadOnly(
+        nameof(ViewportColumns), typeof(double), typeof(RowSurface), new PropertyMetadata(0.0));
+
+    private static readonly DependencyPropertyKey MaxHorizontalOffsetKey = DependencyProperty.RegisterReadOnly(
+        nameof(MaxHorizontalOffset), typeof(double), typeof(RowSurface), new PropertyMetadata(0.0));
+
+    private static readonly DependencyPropertyKey OverviewKey = DependencyProperty.RegisterReadOnly(
+        nameof(Overview), typeof(Overview), typeof(RowSurface), new PropertyMetadata(null));
+
     public static readonly DependencyProperty ViewportRowsProperty = ViewportRowsKey.DependencyProperty;
     public static readonly DependencyProperty MaxTopRowProperty = MaxTopRowKey.DependencyProperty;
+    public static readonly DependencyProperty ViewportColumnsProperty = ViewportColumnsKey.DependencyProperty;
+    public static readonly DependencyProperty MaxHorizontalOffsetProperty = MaxHorizontalOffsetKey.DependencyProperty;
+    public static readonly DependencyProperty OverviewProperty = OverviewKey.DependencyProperty;
 
     private readonly Typeface _typeface;
+    private readonly DispatcherTimer _dragTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private double _wheelRemainder;
     private bool _scrollWhenSized;
 
@@ -43,6 +63,10 @@ public abstract class RowSurface : FrameworkElement
         ClipToBounds = true;
         DiffColors.RedrawOnChange(this);
         MeasureFont();
+
+        // Goes on scrolling while the mouse is held still outside of the rows.
+        _dragTimer.Tick += (_, _) => DragTo(Mouse.GetPosition(this));
+        Unloaded += (_, _) => _dragTimer.Stop();
     }
 
     /// <summary>The first visible row. Always a whole number.</summary>
@@ -56,6 +80,27 @@ public abstract class RowSurface : FrameworkElement
     public double ViewportRows => (double)GetValue(ViewportRowsProperty);
 
     public double MaxTopRow => (double)GetValue(MaxTopRowProperty);
+
+    /// <summary>Columns scrolled to the right.</summary>
+    public double HorizontalOffset
+    {
+        get => (double)GetValue(HorizontalOffsetProperty);
+        set => SetValue(HorizontalOffsetProperty, value);
+    }
+
+    public double ViewportColumns => (double)GetValue(ViewportColumnsProperty);
+
+    public double MaxHorizontalOffset => (double)GetValue(MaxHorizontalOffsetProperty);
+
+    /// <summary>False if rows always fit, so that there is no need for a scroll bar.</summary>
+    public virtual bool HasHorizontalScrollBar => true;
+
+    /// <summary>Where the differences are, for the strip next to the rows. Null if there is nothing to show.</summary>
+    public Overview? Overview
+    {
+        get => (Overview?)GetValue(OverviewProperty);
+        protected set => SetValue(OverviewKey, value);
+    }
 
     protected abstract long RowCount { get; }
 
@@ -108,6 +153,14 @@ public abstract class RowSurface : FrameworkElement
         CoerceValue(TopRowProperty);
     }
 
+    /// <param name="viewport">How many columns are visible.</param>
+    /// <param name="columns">How many there are.</param>
+    protected void SetColumns(double viewport, double columns)
+    {
+        SetValue(ViewportColumnsKey, viewport);
+        SetValue(MaxHorizontalOffsetKey, Math.Max(0, columns - viewport));
+    }
+
     /// <summary>Scrolls the current row into view. Returns false if this has to wait until the element is shown.</summary>
     protected virtual bool ScrollToCurrent()
     {
@@ -146,6 +199,49 @@ public abstract class RowSurface : FrameworkElement
         drawing.DrawText(icon, new Point(centerX - icon.Width / 2, y + (RowHeight - icon.Height) / 2));
     }
 
+    /// <summary>Draws a row that stands for others.</summary>
+    /// <param name="text">What it stands for, like "20 equal lines".</param>
+    protected void DrawHiddenRow(DrawingContext drawing, DiffColors colors, string text, Rect area)
+    {
+        const double padding = 8;
+        drawing.DrawRectangle(colors.Gutter, null, area);
+        var line = Format($"⋯  {text}  (double-click to show all)", colors.LineNumber);
+        line.MaxTextWidth = Math.Max(1, area.Width - 2 * padding);
+        line.MaxLineCount = 1;
+        line.Trimming = TextTrimming.CharacterEllipsis;
+        drawing.DrawText(line, new Point(area.X + Math.Max(padding, (area.Width - line.Width) / 2), area.Y + (RowHeight - line.Height) / 2));
+    }
+
+    /// <summary>Calls <see cref="DragTo"/> until the mouse button is released, also while the mouse is outside.</summary>
+    protected void StartDragging()
+    {
+        CaptureMouse();
+        _dragTimer.Start();
+    }
+
+    /// <summary>Extends the selection to the mouse. Also called while it does not move.</summary>
+    protected internal virtual void DragTo(Point position)
+    {
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_dragTimer.IsEnabled) DragTo(e.GetPosition(this));
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (_dragTimer.IsEnabled) ReleaseMouseCapture();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        _dragTimer.Stop();
+    }
+
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
@@ -160,7 +256,5 @@ public abstract class RowSurface : FrameworkElement
         else TopRow += whole;
     }
 
-    protected virtual void ScrollHorizontally(double columns)
-    {
-    }
+    private void ScrollHorizontally(double columns) => HorizontalOffset = Math.Clamp(HorizontalOffset + columns, 0, MaxHorizontalOffset);
 }

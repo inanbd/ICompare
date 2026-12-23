@@ -360,7 +360,7 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
         viewModel.AddTabCommand.Execute(null);
         Assert.Equal(TabKind.Merge, viewModel.SelectedTab.Kind);
         viewModel.Open(left, middle);
-        Assert.Equal((TabKind.Files, 3), (viewModel.SelectedTab.Kind, viewModel.Tabs.Count));
+        Assert.Equal((TabKind.Text, 3), (viewModel.SelectedTab.Kind, viewModel.Tabs.Count));
         await WpfFixture.WaitUntilAsync(() => !viewModel.SelectedTab.IsBusy);
     });
 }

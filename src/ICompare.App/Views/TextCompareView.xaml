@@ -29,9 +29,10 @@
 
             <!-- One group, so that a narrow window moves all of it to a second row -->
             <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
+                <views:ViewPicker />
                 <ComboBox ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}"
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Whitespace}"
-                          MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
+                          MinWidth="200" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
                 <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" Margin="0,0,12,0" VerticalAlignment="Center" />
                 <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" Margin="0,0,12,0" VerticalAlignment="Center" />
                 <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
@@ -57,7 +58,7 @@
 
         <views:FindBar x:Name="FindBar" DockPanel.Dock="Top" Margin="8,0,8,6" DataContext="{Binding Search}" />
 
-        <ContentControl Style="{StaticResource TextFrame}">
+        <ContentControl Style="{StaticResource RowFrame}">
             <controls:DiffSurface x:Name="Surface" Editor="{Binding Editor}" Matches="{Binding Search.Matches}"
                                   CopyToLeftCommand="{Binding CopyToLeftCommand}" CopyToRightCommand="{Binding CopyToRightCommand}">
                 <controls:DiffSurface.ContextMenu>

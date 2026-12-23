@@ -290,7 +290,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
     public Task ChangesTheKindOfATab() => ShowAsync(async (window, viewModel) =>
     {
         WriteProject();
-        Assert.Equal(TabKind.Files, viewModel.SelectedTab!.Kind);
+        Assert.Equal(TabKind.Text, viewModel.SelectedTab!.Kind);
         var folders = Find<RadioButton>(window, button => Equals(button.Content, "Folders"));
         folders.Command.Execute(folders.CommandParameter);
         await WpfFixture.SettleAsync();

@@ -19,12 +19,12 @@
     <StackPanel>
         <TextBlock Text="What do you want to compare?" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,8">
-            <RadioButton Content="Text files" Margin="0,0,24,0" Command="{Binding ChangeKindCommand}" CommandParameter="{x:Static viewModels:TabKind.Files}"
-                         IsChecked="{Binding Kind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Files}}" />
+            <RadioButton Content="Files" Margin="0,0,24,0" Command="{Binding ChangeKindCommand}" CommandParameter="{x:Static viewModels:TabKind.Text}"
+                         IsChecked="{Binding StartKind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Text}}" />
             <RadioButton Content="Folders" Margin="0,0,24,0" Command="{Binding ChangeKindCommand}" CommandParameter="{x:Static viewModels:TabKind.Folders}"
-                         IsChecked="{Binding Kind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Folders}}" />
+                         IsChecked="{Binding StartKind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Folders}}" />
             <RadioButton Content="3-way merge" Command="{Binding ChangeKindCommand}" CommandParameter="{x:Static viewModels:TabKind.Merge}"
-                         IsChecked="{Binding Kind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Merge}}" />
+                         IsChecked="{Binding StartKind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Merge}}" />
         </StackPanel>
         <TextBlock Text="{Binding StartHint}" Margin="0,0,0,16" TextAlignment="Center" TextWrapping="Wrap"
                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />

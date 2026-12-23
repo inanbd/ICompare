@@ -23,16 +23,16 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
 
-        <!-- What tabs with text have around the element that draws it, which is the content. Screen readers do not
+        <!-- What tabs with rows have around the element that draws them, which is the content. Screen readers do not
              see text blocks that are part of a template, so these are in controls of their own. -->
-        <Style x:Key="TextFrame" TargetType="ContentControl">
+        <Style x:Key="RowFrame" TargetType="ContentControl">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContentControl">
                         <DockPanel>
                             <views:OutdatedBar DockPanel.Dock="Top" />
-                            <views:TextStatusBar DockPanel.Dock="Bottom" />
+                            <views:StatusBar DockPanel.Dock="Bottom" />
                             <Grid>
                                 <Grid Visibility="{Binding HasSession, Converter={StaticResource BoolToVisibility}}">
                                     <Grid.ColumnDefinitions>
@@ -45,7 +45,8 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
-                                    <controls:DiffMap Editor="{Binding Editor}" TopRow="{Binding Content.TopRow, RelativeSource={RelativeSource TemplatedParent}}"
+                                    <controls:DiffMap Source="{Binding Content.Overview, RelativeSource={RelativeSource TemplatedParent}}"
+                                                      TopRow="{Binding Content.TopRow, RelativeSource={RelativeSource TemplatedParent}}"
                                                       ViewportRows="{Binding Content.ViewportRows, RelativeSource={RelativeSource TemplatedParent}}" />
                                     <ContentPresenter Grid.Column="1" />
                                     <ScrollBar Grid.Column="2" Orientation="Vertical" SmallChange="1"
@@ -54,6 +55,7 @@
                                                ViewportSize="{Binding Content.ViewportRows, RelativeSource={RelativeSource TemplatedParent}}"
                                                LargeChange="{Binding Content.ViewportRows, RelativeSource={RelativeSource TemplatedParent}}" />
                                     <ScrollBar Grid.Column="1" Grid.Row="1" Orientation="Horizontal" SmallChange="4"
+                                               Visibility="{Binding Content.HasHorizontalScrollBar, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVisibility}}"
                                                Value="{Binding Content.HorizontalOffset, RelativeSource={RelativeSource TemplatedParent}}"
                                                Maximum="{Binding Content.MaxHorizontalOffset, RelativeSource={RelativeSource TemplatedParent}}"
                                                ViewportSize="{Binding Content.ViewportColumns, RelativeSource={RelativeSource TemplatedParent}}"

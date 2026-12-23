@@ -1,18 +1,15 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using ICompare.Core;
-using ICompare.Core.Editing;
-using ICompare.Core.Merge;
 
 namespace ICompare.App.Controls;
 
 /// <summary>A narrow strip that shows where in the file the differences are. Click or drag to go there.</summary>
 public sealed class DiffMap : FrameworkElement
 {
-    public static readonly DependencyProperty EditorProperty = DependencyProperty.Register(
-        nameof(Editor), typeof(TextEditor), typeof(DiffMap),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnEditorChanged));
+    public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(
+        nameof(Source), typeof(Overview), typeof(DiffMap),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnSourceChanged));
 
     public static readonly DependencyProperty TopRowProperty = DependencyProperty.Register(
         nameof(TopRow), typeof(double), typeof(DiffMap),
@@ -24,13 +21,13 @@ public sealed class DiffMap : FrameworkElement
 
     public DiffMap() => DiffColors.RedrawOnChange(this);
 
-    public TextEditor? Editor
+    public Overview? Source
     {
-        get => (TextEditor?)GetValue(EditorProperty);
-        set => SetValue(EditorProperty, value);
+        get => (Overview?)GetValue(SourceProperty);
+        set => SetValue(SourceProperty, value);
     }
 
-    /// <summary>The first row that is visible in the text.</summary>
+    /// <summary>The first row that is visible next to the strip.</summary>
     public double TopRow
     {
         get => (double)GetValue(TopRowProperty);
@@ -43,28 +40,25 @@ public sealed class DiffMap : FrameworkElement
         set => SetValue(ViewportRowsProperty, value);
     }
 
-    private ITextSession? Session => Editor?.Session;
-
     /// <summary>Pixels per row. A file that fits on screen is not stretched, so its marks sit next to their rows.</summary>
-    private double Scale => ActualHeight / Math.Max(Session!.Rows.RowCount, ViewportRows);
+    private double Scale => ActualHeight / Math.Max(Source!.RowCount, ViewportRows);
 
-    private static void OnEditorChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
+    private static void OnSourceChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
     {
         var map = (DiffMap)element;
-        if (e.OldValue is TextEditor old) old.Session.Changed -= map.OnSessionChanged;
-        if (e.NewValue is TextEditor current) current.Session.Changed += map.OnSessionChanged;
+        if (e.OldValue is Overview old) old.Changed -= map.OnRowsChanged;
+        if (e.NewValue is Overview current) current.Changed += map.OnRowsChanged;
     }
 
-    private void OnSessionChanged(object? sender, EventArgs e) => InvalidateVisual();
+    private void OnRowsChanged(object? sender, EventArgs e) => InvalidateVisual();
 
     protected override void OnRender(DrawingContext drawing)
     {
         var colors = DiffColors.For(this);
         drawing.DrawRectangle(colors.Gutter, null, new Rect(RenderSize));
-        if (Session is not { } session || ActualHeight < 1) return;
+        if (Source is not { } rows || ActualHeight < 1) return;
 
         // Work per pixel and not per difference, because there can be millions of them.
-        var rows = session.Rows;
         double scale = Scale;
         int drawn = -1;
         for (double y = 0; y < ActualHeight;)
@@ -77,13 +71,10 @@ public sealed class DiffMap : FrameworkElement
         }
 
         // Conflicts matter most, so other changes must not hide them.
-        if (session is MergeSession { OpenCount: > 0 } merge)
+        double end = 0;
+        foreach (int hunk in rows.UrgentHunks)
         {
-            double end = 0;
-            for (int i = 0; i < merge.Hunks.Length; i++)
-            {
-                if (merge.Hunks[i].IsOpen && (rows.GetHunkRow(i) + rows.GetHunkRowCount(i)) * scale >= end) end = Draw(i, end);
-            }
+            if ((rows.GetHunkRow(hunk) + rows.GetHunkRowCount(hunk)) * scale >= end) end = Draw(hunk, end);
         }
 
         double viewTop = TopRow * scale;
@@ -96,7 +87,7 @@ public sealed class DiffMap : FrameworkElement
         {
             double top = Math.Max(minimum, Math.Floor(rows.GetHunkRow(hunk) * scale));
             double height = Math.Max(2, Math.Ceiling(rows.GetHunkRowCount(hunk) * scale));
-            drawing.DrawRectangle(colors.GetMark(session, hunk), null, new Rect(3, top, Math.Max(0, ActualWidth - 6), height));
+            drawing.DrawRectangle(rows.GetMark(colors, hunk), null, new Rect(3, top, Math.Max(0, ActualWidth - 6), height));
             return top + height;
         }
     }
@@ -117,8 +108,8 @@ public sealed class DiffMap : FrameworkElement
 
     private void GoTo(MouseEventArgs e)
     {
-        if (Session is null || ActualHeight < 1) return;
+        if (Source is null || ActualHeight < 1) return;
         double row = e.GetPosition(this).Y / Scale - ViewportRows / 2;
-        TopRow = Math.Clamp(row, 0, Math.Max(0, Session.Rows.RowCount - ViewportRows));
+        TopRow = Math.Clamp(row, 0, Math.Max(0, Source.RowCount - ViewportRows));
     }
 }

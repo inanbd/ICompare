@@ -1,0 +1,15 @@
+<UserControl x:Class="ICompare.App.Views.ViewPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:FileTabViewModel}"
+             Focusable="False" VerticalAlignment="Center">
+    <StackPanel Orientation="Horizontal">
+        <TextBlock Text="Show as" Margin="0,0,6,0" VerticalAlignment="Center" />
+        <ComboBox ItemsSource="{x:Static viewModels:ComparisonViewModel.FileViews}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                  SelectedValue="{Binding FileView}" MinWidth="90" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="Show as" />
+    </StackPanel>
+</UserControl>

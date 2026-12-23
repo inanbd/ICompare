@@ -5,7 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
              mc:Ignorable="d"
-             d:DataContext="{d:DesignInstance viewModels:TextTabViewModel}"
+             d:DataContext="{d:DesignInstance viewModels:FileTabViewModel}"
              Focusable="False" Visibility="{Binding IsOutdated, Converter={StaticResource BoolToVisibility}}">
     <Border Padding="12,6" Background="{DynamicResource SystemFillColorCautionBackgroundBrush}">
         <DockPanel>

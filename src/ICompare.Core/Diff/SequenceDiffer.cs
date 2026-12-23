@@ -19,24 +19,28 @@ internal sealed class SequenceDiffer
     private readonly bool[] _rightChanged;
     private readonly CancellationToken _cancellationToken;
     private readonly int _samplingThreshold;
+    private readonly long _budget;
     private readonly Stack<Gap> _work = new();
 
     private readonly record struct Gap(int LeftStart, int LeftEnd, int RightStart, int RightEnd, int Depth);
 
-    private SequenceDiffer(ulong[] left, ulong[] right, int samplingThreshold, CancellationToken cancellationToken)
+    private SequenceDiffer(ulong[] left, ulong[] right, int samplingThreshold, long budget, CancellationToken cancellationToken)
     {
         _left = left;
         _right = right;
         _leftChanged = new bool[left.Length];
         _rightChanged = new bool[right.Length];
         _samplingThreshold = samplingThreshold;
+        _budget = budget;
         _cancellationToken = cancellationToken;
     }
 
+    /// <param name="budget">Limits the search for the shortest result where nothing on both sides is unique.</param>
     public static List<DiffHunk> Diff(
-        ulong[] left, ulong[] right, CancellationToken cancellationToken = default, int samplingThreshold = SamplingThreshold)
+        ulong[] left, ulong[] right, CancellationToken cancellationToken = default, int samplingThreshold = SamplingThreshold,
+        long budget = MyersDiff.DefaultBudget)
     {
-        var differ = new SequenceDiffer(left, right, samplingThreshold, cancellationToken);
+        var differ = new SequenceDiffer(left, right, samplingThreshold, budget, cancellationToken);
         differ._work.Push(new Gap(0, left.Length, 0, right.Length, 0));
         while (differ._work.TryPop(out var gap)) differ.Process(gap);
         return differ.CollectHunks();
@@ -124,7 +128,7 @@ internal sealed class SequenceDiffer
         }
 
         var (smallChanged, largeChanged) = MyersDiff.Diff(
-            smallKept.Select(i => small.Values[i]).ToArray(), largeKept.Select(i => large.Values[i]).ToArray(), _cancellationToken);
+            smallKept.Select(i => small.Values[i]).ToArray(), largeKept.Select(i => large.Values[i]).ToArray(), _cancellationToken, _budget);
         for (int i = 0; i < smallChanged.Length; i++) small.Changed[smallKept[i]] = smallChanged[i];
         for (int i = 0; i < largeChanged.Length; i++) large.Changed[largeKept[i]] = largeChanged[i];
     }

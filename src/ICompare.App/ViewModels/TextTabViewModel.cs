@@ -8,7 +8,7 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>What the tabs that show text have in common: a cursor, the clipboard, searching and saving.</summary>
-public abstract partial class TextTabViewModel : ComparisonViewModel
+public abstract partial class TextTabViewModel : FileTabViewModel
 {
     protected TextTabViewModel(IDialogs dialogs, ITabs tabs)
         : base(dialogs, tabs) => Search = new SearchViewModel(ShowNotice);
@@ -17,14 +17,6 @@ public abstract partial class TextTabViewModel : ComparisonViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSession))]
     public partial TextEditor? Editor { get; private set; }
-
-    /// <summary>Hides equal lines, except for a few around each difference.</summary>
-    [ObservableProperty]
-    public partial bool ShowOnlyDifferences { get; set; }
-
-    /// <summary>True if a file changed on disk since it was opened.</summary>
-    [ObservableProperty]
-    public partial bool IsOutdated { get; private set; }
 
     public SearchViewModel Search { get; }
 
@@ -36,12 +28,6 @@ public abstract partial class TextTabViewModel : ComparisonViewModel
         get => Editor?.Row ?? 0;
         set => Editor?.GoToRow(value);
     }
-
-    /// <summary>What the comparison found, in a few words.</summary>
-    public abstract string SummaryText { get; }
-
-    /// <summary>Where the cursor is.</summary>
-    public abstract string PositionText { get; }
 
     protected DiffRow? CurrentRow => Editor is not null && SelectedRow < Editor.Session.Rows.RowCount ? Editor.Session.Rows[SelectedRow] : null;
 
@@ -64,28 +50,10 @@ public abstract partial class TextTabViewModel : ComparisonViewModel
         editor.Session.Changed += (_, _) => OnSessionChanged();
         Editor = editor;
         Search.Attach(editor);
-        IsOutdated = false;
+        OnOpened();
         OnCursorMoved();
         OnSessionChanged();
     }
-
-    /// <summary>Notices edits made by other programs. Called when the window becomes active.</summary>
-    public override async Task CheckForExternalChangesAsync()
-    {
-        if (Editor is not { } editor || IsBusy) return;
-        try
-        {
-            bool outdated = await Task.Run(IsChangedOnDisk);
-            if (ReferenceEquals(editor, Editor) && !IsBusy) IsOutdated = outdated;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            IsOutdated = true;
-        }
-    }
-
-    /// <summary>Looks for changes made by other programs. Runs in the background.</summary>
-    protected abstract bool IsChangedOnDisk();
 
     /// <summary>Copies the selection, or the current line if nothing is selected.</summary>
     public bool CopySelection()
@@ -203,9 +171,4 @@ public abstract partial class TextTabViewModel : ComparisonViewModel
 
         UpdateCommands();
     }
-
-    /// <summary>Called when the user wants to see more or fewer lines.</summary>
-    protected abstract void OnShowOnlyDifferencesChanged();
-
-    partial void OnShowOnlyDifferencesChanged(bool value) => OnShowOnlyDifferencesChanged();
 }

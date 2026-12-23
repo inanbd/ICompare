@@ -35,7 +35,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
         new(WhitespaceMode.IgnoreAll, "Ignore all whitespace"),
     ];
 
-    public override TabKind Kind => TabKind.Files;
+    public override TabKind Kind => TabKind.Text;
 
     public override bool HasUnsavedChanges => IsLeftModified || IsRightModified;
 

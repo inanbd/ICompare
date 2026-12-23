@@ -67,7 +67,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         }
         else if (request.Action == StartAction.Open && request.Left.Length + request.Right.Length > 0)
         {
-            if (request.ReadsContents && Directory.Exists(request.Left) && SelectedTab is { IsEmpty: true, Kind: TabKind.Files } tab) Replace(tab, TabKind.Folders);
+            if (request.ReadsContents && Directory.Exists(request.Left) && SelectedTab is { IsEmpty: true, StartKind: TabKind.Text } tab) Replace(tab, TabKind.Folders);
             if (request.ReadsContents && SelectedTab is FolderCompareViewModel { IsEmpty: true } folders) folders.Mode = FolderCompareMode.Contents;
             Open(request.Left, request.Right);
         }
@@ -107,17 +107,17 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     /// <summary>Starts a comparison in the current tab if it is empty, or else in a new one.</summary>
     public void Open(string left, string right)
     {
-        if (SelectedTab is not { IsEmpty: true, Kind: not TabKind.Merge }) Insert(CreateTab(TabKind.Files));
+        if (SelectedTab is not { IsEmpty: true, Kind: not TabKind.Merge }) Insert(CreateTab(TabKind.Text));
         SelectedTab!.LeftPath = left;
         SelectedTab.RightPath = right;
         if (left.Length > 0 && right.Length > 0) SelectedTab.CompareCommand.Execute(null);
     }
 
-    public ComparisonViewModel? Replace(ComparisonViewModel tab, TabKind kind)
+    public ComparisonViewModel? Replace(ComparisonViewModel tab, TabKind kind, bool isChosen = false)
     {
         int index = Tabs.IndexOf(tab);
         if (index < 0) return null;
-        var other = CreateTab(kind);
+        var other = CreateTab(kind, isChosen);
         (other.LeftPath, other.RightPath) = (tab.LeftPath, tab.RightPath);
         bool wasSelected = SelectedTab == tab;
         if (_openers.TryGetValue(tab, out var opener)) _openers.Add(other, opener);
@@ -129,13 +129,14 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 
     /// <summary>Adds an empty tab of the same kind as the current one.</summary>
     [RelayCommand]
-    private void AddTab() => Insert(CreateTab(SelectedTab?.Kind ?? TabKind.Files));
+    private void AddTab() => Insert(CreateTab(SelectedTab?.StartKind ?? TabKind.Text));
 
-    private ComparisonViewModel CreateTab(TabKind kind) => kind switch
+    private ComparisonViewModel CreateTab(TabKind kind, bool isChosen = false) => kind switch
     {
         TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin),
         TabKind.Merge => new MergeViewModel(_dialogs, this),
-        _ => new TextCompareViewModel(_dialogs, this),
+        TabKind.Hex => new HexCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
+        _ => new TextCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
     };
 
     [RelayCommand]

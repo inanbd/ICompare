@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Media;
-using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Merge;
 using Microsoft.Win32;
@@ -8,7 +7,7 @@ using Microsoft.Win32;
 namespace ICompare.App.Controls;
 
 /// <summary>The colours of the diff view for a light or a dark theme.</summary>
-internal sealed class DiffColors
+public sealed class DiffColors
 {
     private static readonly DiffColors Light = new()
     {
@@ -114,15 +113,6 @@ internal sealed class DiffColors
         MergeState.Open => (LeftOnly, LeftOnlyText, LeftOnlyMark),
         MergeState.Automatic => (RightOnly, RightOnlyText, RightOnlyMark),
         _ => (Changed, ChangedText, ChangedMark),
-    };
-
-    /// <summary>The colour that stands for a difference in the overview.</summary>
-    public Brush GetMark(ITextSession session, int hunk) => session switch
-    {
-        MergeSession merge => GetMergeColors(merge.Hunks[hunk].State).Mark,
-        TextCompareSession { Diff.Hunks: var hunks } => GetMark(
-            hunks[hunk].RightCount == 0 ? RowKind.LeftOnly : hunks[hunk].LeftCount == 0 ? RowKind.RightOnly : RowKind.Changed),
-        _ => ChangedMark,
     };
 
     private static SolidColorBrush Brush(byte red, byte green, byte blue, byte alpha = 0xFF)

@@ -8,6 +8,8 @@
 // Usage: ICompare.Bench folders [files per side]
 // Times a 3-way merge of generated files, with a change every so many lines.
 // Usage: ICompare.Bench merge [size in MB] [lines between changes]
+// Times a byte by byte comparison of generated binary files.
+// Usage: ICompare.Bench hex [shifted|patched|dense|unrelated] [size in MB]
 using System.Diagnostics;
 using System.Text;
 using ICompare.Core;
@@ -24,6 +26,12 @@ if (scenario == "folders")
 if (scenario == "merge")
 {
     await MergeBench.RunAsync(int.Parse(args.ElementAtOrDefault(1) ?? "300"), int.Parse(args.ElementAtOrDefault(2) ?? "3000"));
+    return;
+}
+
+if (scenario == "hex")
+{
+    await HexBench.RunAsync(args.ElementAtOrDefault(1) ?? "shifted", long.Parse(args.ElementAtOrDefault(2) ?? "1024") * 1024 * 1024);
     return;
 }
 

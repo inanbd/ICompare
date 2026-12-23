@@ -177,7 +177,7 @@ public sealed class MergeSurface : TextSurface
         return _isDraggingBar || base.Press(position, clicks, extend);
     }
 
-    internal override void DragTo(Point position)
+    protected internal override void DragTo(Point position)
     {
         if (!_isDraggingBar)
         {

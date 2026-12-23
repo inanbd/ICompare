@@ -6,7 +6,7 @@ namespace ICompare.Core.Diff;
 /// </summary>
 internal sealed class MyersDiff
 {
-    private const long Budget = 1L << 30;
+    public const long DefaultBudget = 1L << 30;
     private const int MinimumCost = 256;
     private const int Dead = int.MinValue / 2;
 
@@ -35,7 +35,7 @@ internal sealed class MyersDiff
 
     /// <summary>Returns, for each side, which elements have no counterpart.</summary>
     public static (bool[] Left, bool[] Right) Diff(
-        ulong[] left, ulong[] right, CancellationToken cancellationToken, long budget = Budget)
+        ulong[] left, ulong[] right, CancellationToken cancellationToken, long budget = DefaultBudget)
     {
         var diff = new MyersDiff(left, right, budget);
         diff.Run(cancellationToken);

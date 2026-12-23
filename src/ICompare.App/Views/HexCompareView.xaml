@@ -1,0 +1,49 @@
+<views:FileTabView x:Class="ICompare.App.Views.HexCompareView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             xmlns:views="clr-namespace:ICompare.App.Views"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:HexCompareViewModel}">
+    <DockPanel>
+        <!-- Toolbar -->
+        <WrapPanel DockPanel.Dock="Top" Margin="8,6" ButtonBase.Click="OnToolbarClick">
+            <controls:IconButton Glyph="&#xE74A;" Label="Previous difference (F7)" Command="{Binding PreviousCommand}" />
+            <controls:IconButton Glyph="&#xE74B;" Label="Next difference (F8)" Command="{Binding NextCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE721;" Label="Find (Ctrl+F)" Command="{Binding Search.OpenCommand}" />
+            <controls:IconButton Glyph="&#xE8AD;" Label="Go to offset (Ctrl+G)" Command="{Binding Search.GoToCommand}" />
+            <controls:IconButton Glyph="&#xE8AB;" Label="Swap sides" Command="{Binding SwapCommand}" />
+            <controls:IconButton Glyph="&#xE72C;" Label="Compare again (F5)" Command="{Binding CompareCommand}" />
+            <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
+                <views:ViewPicker />
+                <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
+            </StackPanel>
+        </WrapPanel>
+
+        <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted">
+            <views:PathBar.LeftExtras>
+                <TextBlock Text="{Binding LeftFormat}" Style="{StaticResource FormatText}" />
+            </views:PathBar.LeftExtras>
+            <views:PathBar.RightExtras>
+                <TextBlock Text="{Binding RightFormat}" Style="{StaticResource FormatText}" />
+            </views:PathBar.RightExtras>
+        </views:PathBar>
+
+        <views:HexFindBar x:Name="FindBar" DockPanel.Dock="Top" Margin="8,0,8,6" DataContext="{Binding Search}" />
+
+        <ContentControl Style="{StaticResource RowFrame}">
+            <controls:HexSurface x:Name="Surface" Session="{Binding Session}">
+                <controls:HexSurface.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Copy bytes" InputGestureText="Ctrl+C" Command="{Binding CopyBytesCommand}" />
+                        <MenuItem Header="Copy as text" Command="{Binding CopyTextCommand}" />
+                    </ContextMenu>
+                </controls:HexSurface.ContextMenu>
+            </controls:HexSurface>
+        </ContentControl>
+    </DockPanel>
+</views:FileTabView>

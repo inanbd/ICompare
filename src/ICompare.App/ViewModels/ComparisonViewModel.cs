@@ -1,13 +1,17 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ICompare.Core;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
 public enum TabKind
 {
-    Files,
+    Text,
+
+    /// <summary>Two files, byte by byte.</summary>
+    Hex,
     Folders,
 
     /// <summary>Two versions of a file and the base they started from.</summary>
@@ -21,8 +25,9 @@ public interface ITabs
     void Open(string left, string right);
 
     /// <summary>Puts a tab of another kind in the place of this one. Keeps the paths.</summary>
+    /// <param name="isChosen">True if the user wants this kind, whatever the files contain.</param>
     /// <returns>The new tab, or null if the old one has been closed.</returns>
-    ComparisonViewModel? Replace(ComparisonViewModel tab, TabKind kind);
+    ComparisonViewModel? Replace(ComparisonViewModel tab, TabKind kind, bool isChosen = false);
 }
 
 /// <summary>What all kinds of comparisons have in common: two paths, one long operation at a time, and messages.</summary>
@@ -71,6 +76,29 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     public partial string Notice { get; private set; } = "";
 
     public abstract TabKind Kind { get; }
+
+    /// <summary>The kinds of tabs for files. One of them is picked by what the files contain, unless the user does.</summary>
+    public static IReadOnlyList<KeyValuePair<TabKind, string>> FileViews { get; } =
+    [
+        new(TabKind.Text, "Text"),
+        new(TabKind.Hex, "Hex"),
+    ];
+
+    /// <summary>The kind of tab, without the difference between ways to show files.</summary>
+    public TabKind StartKind => Kind is TabKind.Folders or TabKind.Merge ? Kind : TabKind.Text;
+
+    /// <summary>True if the user wants this kind of tab, whatever the files contain.</summary>
+    public bool IsKindChosen { get; init; }
+
+    /// <summary>The same as <see cref="Kind"/>. Setting it shows the files in another way.</summary>
+    public TabKind FileView
+    {
+        get => Kind;
+        set
+        {
+            if (value != Kind) ShowAs(value);
+        }
+    }
 
     public virtual bool IsEmpty => LeftPath.Length == 0 && RightPath.Length == 0;
 
@@ -153,7 +181,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     private void BrowseRight() => RightPath = Pick(RightPath, LeftPath) ?? RightPath;
 
     private string? Pick(string current, string other) =>
-        Kind == TabKind.Folders || (Kind == TabKind.Files && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(current);
+        Kind == TabKind.Folders || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(current);
 
     // Comparing again must be possible while files are still being read in the background.
     [RelayCommand(CanExecute = nameof(CanCompare), AllowConcurrentExecutions = true)]
@@ -163,10 +191,9 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         string left = CleanPath(LeftPath), right = CleanPath(RightPath);
 
         // Asking a network drive that is gone can take seconds.
-        var (leftIsFolder, rightIsFolder, areFiles) = await Task.Run(() => (Directory.Exists(left), Directory.Exists(right), IsFile(left) && IsFile(right)));
-        if (Kind == TabKind.Folders ? areFiles : Kind == TabKind.Files && leftIsFolder && rightIsFolder)
+        var (leftIsFolder, rightIsFolder, kind) = await Task.Run(() => (Directory.Exists(left), Directory.Exists(right), FindKind(left, right)));
+        if (kind != Kind)
         {
-            var kind = areFiles ? TabKind.Files : TabKind.Folders;
             if (tabs.Replace(this, kind) is { } other) await other.CompareCommand.ExecuteAsync(null);
         }
         else if (Kind == TabKind.Merge && (leftIsFolder || rightIsFolder))
@@ -185,6 +212,32 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
 
     private static bool IsFile(string path) => NoFile.Is(path) || File.Exists(path);
 
+    /// <summary>The kind of tab that suits two paths.</summary>
+    private TabKind FindKind(string left, string right)
+    {
+        if (Kind == TabKind.Merge) return Kind;
+        if (Directory.Exists(left) && Directory.Exists(right)) return TabKind.Folders;
+        if (!IsFile(left) || !IsFile(right) || IsKindChosen) return Kind;
+        return FileKinds.Detect(left, right) switch
+        {
+            FileKind.Binary => TabKind.Hex,
+            _ => TabKind.Text,
+        };
+    }
+
+    private async void ShowAs(TabKind kind)
+    {
+        // The drop-down list that this comes from must not disappear before it is closed.
+        await Task.Yield();
+        if (IsBusy || !await ConfirmCloseAsync())
+        {
+            OnPropertyChanged(nameof(FileView));
+            return;
+        }
+
+        if (tabs.Replace(this, kind, isChosen: true) is { } other && other.CompareCommand.CanExecute(null)) await other.CompareCommand.ExecuteAsync(null);
+    }
+
     private bool CanCompare() => !IsBusy && LeftPath.Length > 0 && RightPath.Length > 0;
 
     [RelayCommand(CanExecute = nameof(CanSwap), AllowConcurrentExecutions = true)]
@@ -201,7 +254,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     [RelayCommand]
     private void ChangeKind(TabKind kind)
     {
-        if (kind != Kind && !IsBusy) tabs.Replace(this, kind);
+        if (kind != StartKind && !IsBusy) tabs.Replace(this, kind);
     }
 
     [RelayCommand]

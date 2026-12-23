@@ -2,8 +2,8 @@
 
 A free, open-source file comparison tool for Windows, built to stay fast on very large files.
 
-> **Status:** early development. Text comparison, folder comparison and 3-way merge work; viewers for
-> pictures, tables and binary files are planned.
+> **Status:** early development. Text, binary and folder comparison and 3-way merge work; viewers for
+> pictures and tables are planned.
 
 ## What works today
 
@@ -18,6 +18,17 @@ A free, open-source file comparison tool for Windows, built to stay fast on very
 - Ignore case, whitespace or line endings
 - UTF-8, UTF-16, UTF-32 and Windows-1252, detected automatically and kept when saving
 - Safe saving: files are swapped in only once fully written, and changes made by other programs are noticed
+
+### Binary files
+
+- See the bytes of two files side by side, as numbers and as characters. Files that are not text open this way by
+  themselves, and *Show as* in the toolbar switches between text and bytes
+- Inserted and deleted bytes are recognised, so everything after them is still next to its counterpart
+- Two files of 1 GB are compared in one to five seconds on a fast disk
+- Search both files for bytes (`4D 5A 90`) or text, or go to an offset
+- Show only the differences, and copy bytes as numbers or as text
+
+Binary files are only shown. They cannot be edited here.
 
 ### Folders
 
@@ -75,6 +86,8 @@ If you move `ICompare.exe`, turn both on again.
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut, copy, paste (the whole line if nothing is selected) |
 | Ctrl+F | Find |
+| Ctrl+G | In binary files: go to an offset |
+| Tab | In binary files: go to the other side |
 | F3 / Shift+F3 | Next / previous match |
 | Shift+Tab | Leave the text, for using the app without a mouse |
 | F5 | Compare again |
@@ -96,7 +109,7 @@ result was saved without open conflicts, and with 1 otherwise. `--help` lists al
 
 ## Roadmap
 
-1. Viewers for binary files, images and CSV/Excel tables
+1. Viewers for images and CSV/Excel tables
 2. ZIP and 7z archives as folders
 
 ## Building

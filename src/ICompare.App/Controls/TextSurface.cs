@@ -23,12 +23,6 @@ public abstract class TextSurface : RowSurface
     private const double TextMargin = 4;
     private const int MaxIrregularLength = 4000;
 
-    public static readonly DependencyProperty HorizontalOffsetProperty = DependencyProperty.Register(
-        nameof(HorizontalOffset), typeof(double), typeof(TextSurface),
-        new FrameworkPropertyMetadata(0.0,
-            FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault,
-            null, (_, value) => Math.Max(0, Math.Floor((double)value))));
-
     public static readonly DependencyProperty EditorProperty = DependencyProperty.Register(
         nameof(Editor), typeof(TextEditor), typeof(TextSurface),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnEditorChanged));
@@ -37,18 +31,8 @@ public abstract class TextSurface : RowSurface
         nameof(Matches), typeof(IReadOnlyDictionary<CompareSide, SearchResult>), typeof(TextSurface),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    private static readonly DependencyPropertyKey ViewportColumnsKey = DependencyProperty.RegisterReadOnly(
-        nameof(ViewportColumns), typeof(double), typeof(TextSurface), new PropertyMetadata(0.0));
-
-    private static readonly DependencyPropertyKey MaxHorizontalOffsetKey = DependencyProperty.RegisterReadOnly(
-        nameof(MaxHorizontalOffset), typeof(double), typeof(TextSurface), new PropertyMetadata(0.0));
-
-    public static readonly DependencyProperty ViewportColumnsProperty = ViewportColumnsKey.DependencyProperty;
-    public static readonly DependencyProperty MaxHorizontalOffsetProperty = MaxHorizontalOffsetKey.DependencyProperty;
-
     private readonly DrawingVisual _caret = new();
     private readonly DispatcherTimer _caretTimer = new();
-    private readonly DispatcherTimer _dragTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private Band[] _bands = [];
     private ITextSession? _shownSession;
     private RowMap? _shownRows;
@@ -62,12 +46,7 @@ public abstract class TextSurface : RowSurface
     {
         AddVisualChild(_caret);
         _caretTimer.Tick += (_, _) => _caret.Opacity = 1 - _caret.Opacity;
-        _dragTimer.Tick += (_, _) => ScrollWhileDragging();
-        Unloaded += (_, _) =>
-        {
-            _caretTimer.Stop();
-            _dragTimer.Stop();
-        };
+        Unloaded += (_, _) => _caretTimer.Stop();
     }
 
     /// <summary>Raised when the user double-clicks a row that stands for hidden lines.</summary>
@@ -87,16 +66,6 @@ public abstract class TextSurface : RowSurface
         set => SetValue(MatchesProperty, value);
     }
 
-    /// <summary>Columns scrolled to the right, in all documents.</summary>
-    public double HorizontalOffset
-    {
-        get => (double)GetValue(HorizontalOffsetProperty);
-        set => SetValue(HorizontalOffsetProperty, value);
-    }
-
-    public double ViewportColumns => (double)GetValue(ViewportColumnsProperty);
-    public double MaxHorizontalOffset => (double)GetValue(MaxHorizontalOffsetProperty);
-
     protected override long RowCount => Session?.Rows.RowCount ?? 0;
 
     protected override long CurrentRow => Editor?.Row ?? 0;
@@ -113,6 +82,7 @@ public abstract class TextSurface : RowSurface
         var surface = (TextSurface)element;
         if (e.OldValue is TextEditor old) old.Moved -= surface.OnCursorMoved;
         if (e.NewValue is TextEditor current) current.Moved += surface.OnCursorMoved;
+        surface.Overview = surface.Session is { } session ? new TextOverview(session) : null;
         surface.Refresh();
         surface._shownSelection = surface.Editor?.Selection ?? default;
         surface.ScrollToCurrent();
@@ -174,9 +144,7 @@ public abstract class TextSurface : RowSurface
 
     private void UpdateHorizontalRange()
     {
-        double columns = _bands.SelectMany(band => band.Panes).Min(GetColumns);
-        SetValue(ViewportColumnsKey, columns);
-        SetValue(MaxHorizontalOffsetKey, Math.Max(0, _longestLine - columns));
+        SetColumns(_bands.SelectMany(band => band.Panes).Min(GetColumns), _longestLine);
     }
 
     /// <summary>How many characters fit into a pane.</summary>
@@ -275,7 +243,7 @@ public abstract class TextSurface : RowSurface
                 if (row.Row.Kind == RowKind.Hidden)
                 {
                     var area = new Rect(band.Area.X, y, band.Area.Width, RowHeight);
-                    DrawHiddenRow(drawing, colors, row.Row.HiddenLines, area);
+                    DrawHiddenRow(drawing, colors, $"{row.Row.HiddenLines:N0} equal lines", area);
                     if (editor.Row == index) drawing.DrawRectangle(colors.CurrentRow, null, area);
                     continue;
                 }
@@ -300,16 +268,6 @@ public abstract class TextSurface : RowSurface
             _longestLine = longest;
             Dispatcher.BeginInvoke(UpdateHorizontalRange);
         }
-    }
-
-    private void DrawHiddenRow(DrawingContext drawing, DiffColors colors, int lines, Rect area)
-    {
-        drawing.DrawRectangle(colors.Gutter, null, area);
-        var text = Format($"⋯  {lines:N0} equal lines  (double-click to show all)", colors.LineNumber);
-        text.MaxTextWidth = Math.Max(1, area.Width - 2 * GutterPadding);
-        text.MaxLineCount = 1;
-        text.Trimming = TextTrimming.CharacterEllipsis;
-        drawing.DrawText(text, new Point(Math.Max(GutterPadding, (area.Width - text.Width) / 2), area.Y + (RowHeight - text.Height) / 2));
     }
 
     private void DrawPane(DrawingContext drawing, DiffColors colors, Pane pane, DisplayRow row, TextEditor editor, long index, double y)
@@ -505,11 +463,7 @@ public abstract class TextSurface : RowSurface
         base.OnMouseLeftButtonDown(e);
         Focus();
         e.Handled = true;
-        if (Press(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)))
-        {
-            CaptureMouse();
-            _dragTimer.Start();
-        }
+        if (Press(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))) StartDragging();
     }
 
     /// <summary>Handles a click. Returns true if moving the mouse now selects text.</summary>
@@ -552,13 +506,8 @@ public abstract class TextSurface : RowSurface
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (IsMouseCaptured) return;
         var position = e.GetPosition(this);
-        if (IsMouseCaptured)
-        {
-            DragTo(position);
-            return;
-        }
-
         bool isText = Session is not null && FindPane(position) is { } pane && pane.Text.Contains(position)
             && !IsBelowRows(position, pane.Text) && Session.Rows[GetRow(position, pane.Text)].Kind != RowKind.Hidden;
         Cursor = isText ? Cursors.IBeam : GetExtraCursor(position);
@@ -567,8 +516,7 @@ public abstract class TextSurface : RowSurface
     /// <summary>The mouse cursor outside the text.</summary>
     protected virtual Cursor GetExtraCursor(Point position) => Cursors.Arrow;
 
-    /// <summary>Extends the selection to the mouse.</summary>
-    internal virtual void DragTo(Point position)
+    protected internal override void DragTo(Point position)
     {
         if (Editor is not { } editor || RowCount == 0) return;
         var pane = GetPane(editor.Side);
@@ -579,27 +527,6 @@ public abstract class TextSurface : RowSurface
         _dragged = target;
         editor.SetCaret(editor.Side, target.Item1, target.Item2, extend: true);
     }
-
-    /// <summary>Scrolls on while the mouse is held still outside the text.</summary>
-    private void ScrollWhileDragging()
-    {
-        var position = Mouse.GetPosition(this);
-        if (Editor is not null && !GetPane(Editor.Side).Text.Contains(position)) DragTo(position);
-    }
-
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
-    {
-        base.OnMouseLeftButtonUp(e);
-        ReleaseMouseCapture();
-    }
-
-    protected override void OnLostMouseCapture(MouseEventArgs e)
-    {
-        base.OnLostMouseCapture(e);
-        _dragTimer.Stop();
-    }
-
-    protected override void ScrollHorizontally(double columns) => HorizontalOffset = Math.Clamp(HorizontalOffset + columns, 0, MaxHorizontalOffset);
 
     protected override void OnTextInput(TextCompositionEventArgs e)
     {

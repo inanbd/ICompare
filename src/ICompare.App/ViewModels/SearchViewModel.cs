@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
@@ -9,7 +10,7 @@ namespace ICompare.App.ViewModels;
 
 /// <summary>The find bar. It searches all documents and steps through the matches of the one with the cursor.</summary>
 /// <param name="showNotice">Shows a short message to the user.</param>
-public sealed partial class SearchViewModel(Action<string> showNotice) : ObservableObject, IDisposable
+public sealed partial class SearchViewModel(Action<string> showNotice) : ObservableObject, ISearch, IDisposable
 {
     private static readonly TimeSpan Delay = TimeSpan.FromMilliseconds(150);
 
@@ -19,7 +20,6 @@ public sealed partial class SearchViewModel(Action<string> showNotice) : Observa
     private bool _searchGoesToMatch;
     private string? _problem;
 
-    /// <summary>Raised when the find box should get the keyboard focus.</summary>
     public event EventHandler? FocusRequested;
 
     [ObservableProperty]
@@ -41,6 +41,12 @@ public sealed partial class SearchViewModel(Action<string> showNotice) : Observa
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Status))]
     public partial IReadOnlyDictionary<CompareSide, SearchResult>? Matches { get; private set; }
+
+    ICommand ISearch.Close => CloseCommand;
+
+    ICommand ISearch.FindNext => FindNextCommand;
+
+    ICommand ISearch.FindPrevious => FindPreviousCommand;
 
     public string Status
     {
