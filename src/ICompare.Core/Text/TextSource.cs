@@ -23,7 +23,7 @@ public sealed class TextSource : IDisposable
     /// <summary>True if the start of the file contains zero bytes that UTF-16 does not explain.</summary>
     public bool LooksBinary { get; }
 
-    /// <summary>The full path, or null for text that did not come from a file.</summary>
+    /// <summary>The full path, <see cref="NoFile.Path"/>, or null for text that did not come from a file.</summary>
     public string? Path { get; }
 
     public int LineCount => Lines.LineCount;
@@ -32,6 +32,7 @@ public sealed class TextSource : IDisposable
         string path, TextFormat? format = null, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
         Task.Run(() =>
         {
+            if (NoFile.Is(path)) return Open(new MemoryByteSource(default), format, NoFile.Path, progress, cancellationToken);
             var bytes = new FileByteSource(path);
             return Open(bytes, format, bytes.Path, progress, cancellationToken);
         }, cancellationToken);

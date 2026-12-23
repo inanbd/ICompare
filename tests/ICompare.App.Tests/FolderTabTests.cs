@@ -182,7 +182,10 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Contains("OldOrder.cs", ShowRows(tab));
         await WpfFixture.SettleAsync();
         DoubleClick(surface, Find(tab, "OldOrder.cs"));
-        Assert.Contains("only on the left", tab.Notice);
+        await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is TextCompareViewModel { HasSession: true, IsBusy: false });
+        Assert.Equal("OldOrder.cs ↔ (no file)", viewModel.SelectedTab!.Title);
+        await viewModel.CloseTabCommand.ExecuteAsync(null);
+        Assert.Same(tab, viewModel.SelectedTab);
 
         viewModel.AddTabCommand.Execute(null);
         Assert.True(viewModel.SelectedTab!.ComparesFolders);

@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using ICompare.App.Integration;
 using ICompare.App.ViewModels;
+using ICompare.Core.Integration;
 using Microsoft.Win32;
 
 namespace ICompare.App.Views;
@@ -78,4 +80,11 @@ internal sealed class Dialogs : IDialogs
 
     // File names cannot contain quotes, so nothing can break out of them.
     public void ShowInExplorer(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
+
+    public void ShowSettings()
+    {
+        string executable = Environment.ProcessPath!;
+        var settings = new SettingsViewModel(this, new ExplorerMenu(executable), new GitDiffTool(executable));
+        new SettingsWindow { DataContext = settings, Owner = Application.Current.MainWindow }.ShowDialog();
+    }
 }

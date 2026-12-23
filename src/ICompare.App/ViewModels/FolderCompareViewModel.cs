@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Folders;
+using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
@@ -197,7 +198,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     [RelayCommand]
     private void CollapseAll() => Browser?.CollapseAll();
 
-    /// <summary>Compares the current pair of files in a tab of their own, or opens or closes the current folder.</summary>
+    /// <summary>Shows the current file or pair of files in a tab of its own, or opens or closes the current folder.</summary>
     [RelayCommand]
     private void OpenItem()
     {
@@ -206,15 +207,13 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         {
             Browser.SetExpanded(folder, !Browser.IsExpanded(folder));
         }
-        else if (item.LeftName is null || item.RightName is null)
-        {
-            ShowNotice($"This file exists only on the {(item.LeftName is null ? "right" : "left")}, so there is nothing to compare it with.");
-        }
         else
         {
             _opened.Add(item);
-            Tabs.Open(item.GetPath(CompareSide.Left), item.GetPath(CompareSide.Right));
+            Tabs.Open(GetPath(CompareSide.Left), GetPath(CompareSide.Right));
         }
+
+        string GetPath(CompareSide side) => item.Exists(side) ? item.GetPath(side) : NoFile.Path;
     }
 
     [RelayCommand(CanExecute = nameof(CanChange))]

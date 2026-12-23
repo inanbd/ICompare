@@ -8,6 +8,7 @@
     <RootNamespace>ICompare.App</RootNamespace>
     <StartupObject>ICompare.App.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>ICompare.ico</ApplicationIcon>
     <!-- WPF's Windows 11 theme is still marked experimental. -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>

@@ -47,7 +47,7 @@ public sealed class TextCompareSession : IDisposable
     {
         _sources = [left, right];
         _paths = [left.Path!, right.Path!];
-        _stamps = [((FileByteSource)left.Bytes).Stamp, ((FileByteSource)right.Bytes).Stamp];
+        _stamps = [(left.Bytes as FileByteSource)?.Stamp, (right.Bytes as FileByteSource)?.Stamp];
         _formats = [left.Format, right.Format];
         _saved = [state.Left, state.Right];
         _state = state;
@@ -116,6 +116,9 @@ public sealed class TextCompareSession : IDisposable
 
     public string GetPath(CompareSide side) => _paths[(int)side];
 
+    /// <summary>False if the side is empty because there is no such file. Then it cannot be edited or saved.</summary>
+    public bool HasFile(CompareSide side) => !NoFile.Is(GetPath(side));
+
     /// <summary>The encoding the side is saved in.</summary>
     public TextFormat GetFormat(CompareSide side) => _formats[(int)side];
 
@@ -123,11 +126,12 @@ public sealed class TextCompareSession : IDisposable
     public bool IsModified(CompareSide side) => !ReferenceEquals(GetDocument(side), _saved[(int)side]);
 
     /// <summary>True if another program changed or deleted the file since it was opened or saved here.</summary>
-    public bool IsChangedOnDisk(CompareSide side) => FileStamp.Read(_paths[(int)side]) != _stamps[(int)side];
+    public bool IsChangedOnDisk(CompareSide side) => HasFile(side) && FileStamp.Read(_paths[(int)side]) != _stamps[(int)side];
 
     /// <summary>Copies one difference to the given side.</summary>
     public void CopyHunk(int index, CompareSide target)
     {
+        ThrowIfThereIsNoFile(target);
         var hunk = Diff.Hunks[index];
         bool adopt = Options.IgnoreLineEndings;
         bool toRight = target == CompareSide.Right;
@@ -139,6 +143,7 @@ public sealed class TextCompareSession : IDisposable
     /// <summary>Copies every difference to the given side.</summary>
     public void CopyAllHunks(CompareSide target)
     {
+        ThrowIfThereIsNoFile(target);
         if (Diff.Hunks.IsEmpty) return;
         bool adopt = Options.IgnoreLineEndings;
         var left = target == CompareSide.Right
@@ -156,6 +161,7 @@ public sealed class TextCompareSession : IDisposable
     {
         var (start, end) = (range.Start, range.End);
         if (start == end && text.Length == 0) return;
+        ThrowIfThereIsNoFile(range.Side);
 
         var edited = GetDocument(range.Side).ReplaceText(start, end, text, out int lineCount, out var caret);
         var left = range.Side == CompareSide.Left ? edited : Left;
@@ -258,6 +264,11 @@ public sealed class TextCompareSession : IDisposable
     public void Dispose()
     {
         foreach (var source in _sources) source.Dispose();
+    }
+
+    private void ThrowIfThereIsNoFile(CompareSide side)
+    {
+        if (!HasFile(side)) throw new InvalidOperationException("There is no file on this side.");
     }
 
     private void Apply(TextDocument left, TextDocument right, TextDiff diff)

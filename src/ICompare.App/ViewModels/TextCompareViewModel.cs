@@ -75,6 +75,8 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
         get
         {
             if (Session is null) return "";
+            if (!Session.HasFile(CompareSide.Left)) return "The file exists only on the right";
+            if (!Session.HasFile(CompareSide.Right)) return "The file exists only on the left";
             int count = Session.Diff.Hunks.Length;
             if (count > 0) return count == 1 ? "1 difference" : $"{count:N0} differences";
             if (Session.Diff.IsIdentical) return "The files are identical";
@@ -160,13 +162,17 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
     private bool CanGoPrevious() => !IsBusy && Session is not null && Session.Rows.FindHunkBefore(SelectedRow) >= 0;
 
     /// <param name="hunk">The difference to copy, or null for the one with the cursor.</param>
-    [RelayCommand(CanExecute = nameof(CanCopy))]
+    [RelayCommand(CanExecute = nameof(CanCopyToLeft))]
     private void CopyToLeft(int? hunk) => CopyHunk(hunk ?? CurrentHunk, CompareSide.Left);
 
-    [RelayCommand(CanExecute = nameof(CanCopy))]
+    [RelayCommand(CanExecute = nameof(CanCopyToRight))]
     private void CopyToRight(int? hunk) => CopyHunk(hunk ?? CurrentHunk, CompareSide.Right);
 
-    private bool CanCopy(int? hunk) => !IsBusy && (hunk ?? CurrentHunk) >= 0;
+    private bool CanCopyToLeft(int? hunk) => CanChange(CompareSide.Left) && (hunk ?? CurrentHunk) >= 0;
+
+    private bool CanCopyToRight(int? hunk) => CanChange(CompareSide.Right) && (hunk ?? CurrentHunk) >= 0;
+
+    private bool CanChange(CompareSide side) => !IsBusy && Session?.HasFile(side) == true;
 
     private void CopyHunk(int hunk, CompareSide target)
     {
@@ -177,13 +183,15 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
         SelectedRow = hunk < Session.Diff.Hunks.Length ? Session.Rows.GetHunkRow(hunk) : Math.Min(row, Session.Rows.RowCount - 1);
     }
 
-    [RelayCommand(CanExecute = nameof(CanCopyAll))]
+    [RelayCommand(CanExecute = nameof(CanCopyAllToLeft))]
     private void CopyAllToLeft() => Session!.CopyAllHunks(CompareSide.Left);
 
-    [RelayCommand(CanExecute = nameof(CanCopyAll))]
+    [RelayCommand(CanExecute = nameof(CanCopyAllToRight))]
     private void CopyAllToRight() => Session!.CopyAllHunks(CompareSide.Right);
 
-    private bool CanCopyAll() => !IsBusy && Session?.Diff.Hunks.Length > 0;
+    private bool CanCopyAllToLeft() => CanChange(CompareSide.Left) && Session?.Diff.Hunks.Length > 0;
+
+    private bool CanCopyAllToRight() => CanChange(CompareSide.Right) && Session?.Diff.Hunks.Length > 0;
 
     [RelayCommand(CanExecute = nameof(CanUndo))]
     private Task UndoAsync() => RunAsync((_, cancellationToken) => Session!.UndoAsync(cancellationToken));
@@ -426,7 +434,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
 
     private string DescribeFormat(CompareSide side)
     {
-        if (Session is null) return "";
+        if (Session?.HasFile(side) != true) return "";
         var lines = Session.GetDocument(side).Primary.Lines;
         string ending = lines.HasMixedEndings ? "Mixed" : lines.DominantEnding switch
         {

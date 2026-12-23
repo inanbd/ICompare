@@ -16,7 +16,9 @@ public readonly record struct FileStamp(long Length, DateTime ModifiedUtc)
     /// <summary>Returns null if the file does not exist.</summary>
     public static FileStamp? Read(string path)
     {
+        // A link has a size and date of its own, but it is the file behind it that is read and saved.
         var info = new FileInfo(path);
+        if (info.LinkTarget is not null) info = new FileInfo(info.ResolveLinkTarget(returnFinalTarget: true)!.FullName);
         return info.Exists ? new FileStamp(info.Length, info.LastWriteTimeUtc) : null;
     }
 }

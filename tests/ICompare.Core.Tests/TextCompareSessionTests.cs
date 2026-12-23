@@ -1,5 +1,6 @@
 using System.Text;
 using ICompare.Core.Diff;
+using ICompare.Core.Editing;
 using ICompare.Core.Text;
 
 namespace ICompare.Core.Tests;
@@ -188,4 +189,52 @@ public sealed class TextCompareSessionTests : IDisposable
     [Fact]
     public async Task MissingFileReportsAnError() => await Assert.ThrowsAsync<FileNotFoundException>(
         () => TextCompareSession.OpenAsync(Path.Combine(_folder, "nope"), Path.Combine(_folder, "nope2"), CompareOptions.Default));
+
+    [Fact]
+    public async Task ASideWithoutAFileIsEmptyAndCannotBeEdited()
+    {
+        string path = Write("new.txt", "a\nb\n"u8.ToArray());
+        using var session = await TextCompareSession.OpenAsync("/dev/null", path, CompareOptions.Default);
+        Assert.False(session.HasFile(CompareSide.Left));
+        Assert.True(session.HasFile(CompareSide.Right));
+        Assert.Single(session.Diff.Hunks);
+        Assert.False(session.IsChangedOnDisk(CompareSide.Left));
+        Assert.Throws<InvalidOperationException>(() => session.CopyAllHunks(CompareSide.Left));
+        Assert.Throws<InvalidOperationException>(() => session.CopyHunk(0, CompareSide.Left));
+
+        string? refusal = null;
+        var editor = new TextEditor(session);
+        editor.Refused += (_, reason) => refusal = reason;
+        session.Selection = new TextSelection(CompareSide.Left, default);
+        editor.Type("x");
+        Assert.Equal("There is no file on this side.", refusal);
+        Assert.False(session.IsModified(CompareSide.Left));
+    }
+
+    [Fact]
+    public async Task ALinkedFileIsNoticedAndSavedBehindTheLink()
+    {
+        string file = Write("file.txt", "a\n"u8.ToArray());
+        string other = Write("other.txt", "b\n"u8.ToArray());
+        string link = Path.Combine(_folder, "link.txt");
+        try
+        {
+            File.CreateSymbolicLink(link, file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return; // Windows allows links only to some users.
+        }
+
+        using var session = await TextCompareSession.OpenAsync(other, link, CompareOptions.Default);
+        Assert.False(session.IsChangedOnDisk(CompareSide.Right));
+        session.CopyAllHunks(CompareSide.Right);
+        await session.SaveAsync(CompareSide.Right);
+        Assert.Equal("b\n", File.ReadAllText(file));
+        Assert.NotNull(new FileInfo(link).LinkTarget);
+        Assert.False(session.IsChangedOnDisk(CompareSide.Right));
+
+        File.WriteAllText(file, "changed elsewhere\n");
+        Assert.True(session.IsChangedOnDisk(CompareSide.Right));
+    }
 }

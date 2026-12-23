@@ -1,6 +1,7 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
@@ -127,12 +128,12 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         string left = CleanPath(LeftPath), right = CleanPath(RightPath);
 
         // Asking a network drive that is gone can take seconds.
-        var (leftIsFolder, rightIsFolder, areFiles) = await Task.Run(() => (Directory.Exists(left), Directory.Exists(right), File.Exists(left) && File.Exists(right)));
+        var (leftIsFolder, rightIsFolder, areFiles) = await Task.Run(() => (Directory.Exists(left), Directory.Exists(right), IsFile(left) && IsFile(right)));
         if (ComparesFolders ? areFiles : leftIsFolder && rightIsFolder)
         {
             if (tabs.Replace(this) is { } other) await other.CompareCommand.ExecuteAsync(null);
         }
-        else if (leftIsFolder != rightIsFolder && (File.Exists(left) || File.Exists(right)))
+        else if (leftIsFolder != rightIsFolder && (IsFile(left) || IsFile(right)))
         {
             dialogs.ShowError("Choose two files or two folders, not one of each.");
         }
@@ -141,6 +142,8 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
             await OpenAsync(left, right);
         }
     }
+
+    private static bool IsFile(string path) => NoFile.Is(path) || File.Exists(path);
 
     private bool CanCompare() => !IsBusy && LeftPath.Length > 0 && RightPath.Length > 0;
 
@@ -233,6 +236,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
 
     protected static string GetFileName(string path)
     {
+        if (NoFile.Is(path)) return "(no file)";
         string trimmed = CleanPath(path).TrimEnd('\\', '/');
         string name = trimmed[(trimmed.LastIndexOfAny(['\\', '/']) + 1)..];
         return name.Length == 0 ? "?" : name;

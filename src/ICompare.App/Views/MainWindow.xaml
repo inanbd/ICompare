@@ -26,6 +26,7 @@
 
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="8,6,8,0">
+            <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE713;" Label="Settings" Command="{Binding ShowSettingsCommand}" />
             <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE710;" Label="New comparison (Ctrl+T)" Command="{Binding AddTabCommand}" />
             <ListBox x:Name="TabStrip" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}"
                      Background="Transparent" BorderThickness="0" Padding="0"

@@ -47,4 +47,6 @@ internal sealed class FakeDialogs : IDialogs
     public string? GetClipboardText() => Clipboard;
 
     public void ShowInExplorer(string path) => Questions.Add(path);
+
+    public void ShowSettings() => Questions.Add("Settings");
 }

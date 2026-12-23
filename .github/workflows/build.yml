@@ -44,18 +44,8 @@ jobs:
       - name: Publish
         run: dotnet publish src/ICompare.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -o publish
 
-      - name: Start the published app
-        run: |
-          "one`ntwo" | Set-Content left.txt
-          "one`n2" | Set-Content right.txt
-          $app = Start-Process publish\ICompare.exe -ArgumentList left.txt, right.txt -PassThru
-          for ($i = 0; $i -lt 60 -and -not $app.HasExited -and $app.MainWindowTitle -ne "ICompare"; $i++) {
-            Start-Sleep -Milliseconds 500
-            $app.Refresh()
-          }
-          if ($app.HasExited) { throw "The app exited with code $($app.ExitCode)." }
-          if ($app.MainWindowTitle -ne "ICompare") { throw "The main window did not open. Title: '$($app.MainWindowTitle)'" }
-          Stop-Process -Id $app.Id
+      - name: Test the published app with Explorer and Git
+        run: tools/test-integration.ps1 -App publish/ICompare.exe
 
       - uses: actions/upload-artifact@v4
         if: always()

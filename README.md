@@ -25,12 +25,26 @@ A free, open-source file comparison tool for Windows, built to stay fast on very
 - Compare by size and date, or by contents, which are read in the background
 - Copy or delete selected items, bring one or both sides up to date, or mirror one side to the other
 - Leave out files and folders by name: `*.cs;*.xaml` compares only these, `-bin;-*.tmp` leaves these out
-- Open a pair of files in its own tab; the folder tab notices when you have edited it
+- Open a pair of files, or a file that has no partner, in its own tab; the folder tab notices when you have edited it
 
 Nothing on disk is changed without a preview of every step. Each file is checked again right before it is
 replaced or deleted, and left alone if it changed after the comparison. Deleted files go to the Recycle Bin.
 Replaced files do not, and drives without a Recycle Bin delete for good; the preview warns about both.
 Links are compared by their target and never followed.
+
+### Explorer and Git
+
+Both are off until you turn them on in the settings (the gear at the top right), and turning them off undoes
+the changes. They are set up only for you, so no administrator rights are needed.
+
+- **Explorer:** select two files or folders, right-click and choose *Compare in ICompare*. Or choose
+  *Select left side to compare* on one, and then *Compare with …* on another. Everything opens as tabs in one
+  window. On Windows 11 the entries are under *Show more options*.
+- **Git:** `git difftool` shows one changed file after the other, and `git difftool -d` shows all of them in a
+  folder comparison. Git asks before each file; `git difftool -y` skips that. If you used another tool before,
+  Git goes back to it when you turn this off.
+
+If you move `ICompare.exe`, turn both on again.
 
 ### Everywhere
 
@@ -56,14 +70,18 @@ From the command line:
 ```
 ICompare.exe left.txt right.txt
 ICompare.exe left-folder right-folder
+ICompare.exe --contents left-folder right-folder
+ICompare.exe --enable explorer
+ICompare.exe --disable git
 ```
+
+`--contents` reads all files in the folders instead of relying on size and date. `--help` lists all options.
 
 ## Roadmap
 
-1. Command line and Git difftool, Explorer context menu
-2. 3-way merge, usable as Git mergetool
-3. Viewers for binary files, images and CSV/Excel tables
-4. ZIP and 7z archives as folders
+1. 3-way merge, usable as Git mergetool
+2. Viewers for binary files, images and CSV/Excel tables
+3. ZIP and 7z archives as folders
 
 ## Building
 
@@ -84,6 +102,8 @@ tested with `dotnet test tests/ICompare.Core.Tests`.
 | `src/ICompare.App` | WPF application |
 | `tests/` | Tests for both |
 | `tools/ICompare.Bench` | Times comparisons of large generated files and folders |
+| `tools/test-integration.ps1` | Tests a published app with the real Explorer menu and Git |
+| `tools/make-icon.py` | Draws the icon |
 
 ## Licence
 

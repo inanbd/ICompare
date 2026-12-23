@@ -1,0 +1,121 @@
+using System.IO;
+using System.Security;
+using CommunityToolkit.Mvvm.ComponentModel;
+using ICompare.App.Integration;
+using ICompare.Core.Integration;
+
+namespace ICompare.App.ViewModels;
+
+/// <summary>Turns the connections to Explorer and Git on and off. Every change takes effect at once.</summary>
+public sealed partial class SettingsViewModel(IDialogs dialogs, ExplorerMenu explorer, GitDiffTool git) : ObservableObject
+{
+    // True while the properties are set to what is really the case, and not by the user.
+    private bool _isShowing;
+    private bool _isChangingGit;
+
+    [ObservableProperty]
+    public partial bool IsInExplorer { get; set; }
+
+    [ObservableProperty]
+    public partial string ExplorerText { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsGitTool { get; set; }
+
+    /// <summary>False if Git is missing or its settings cannot be read.</summary>
+    [ObservableProperty]
+    public partial bool CanUseGit { get; private set; }
+
+    [ObservableProperty]
+    public partial string GitText { get; private set; } = "";
+
+    /// <summary>Finds out what is turned on now.</summary>
+    public async Task LoadAsync()
+    {
+        ShowExplorer();
+        await ShowGitAsync();
+    }
+
+    partial void OnIsInExplorerChanged(bool value)
+    {
+        if (_isShowing) return;
+        try
+        {
+            if (value) explorer.Enable();
+            else explorer.Disable();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            dialogs.ShowError(e.Message);
+        }
+
+        ShowExplorer();
+    }
+
+    partial void OnIsGitToolChanged(bool value)
+    {
+        if (!_isShowing && !_isChangingGit) ChangeGit();
+    }
+
+    private async void ChangeGit()
+    {
+        _isChangingGit = true;
+        try
+        {
+            // The user can click again while Git is at work.
+            bool isWanted;
+            do
+            {
+                isWanted = IsGitTool;
+                await (isWanted ? git.EnableAsync() : git.DisableAsync());
+            }
+            while (isWanted != IsGitTool);
+        }
+        catch (IOException e)
+        {
+            dialogs.ShowError(e.Message);
+        }
+
+        await ShowGitAsync();
+        _isChangingGit = false;
+    }
+
+    private void ShowExplorer()
+    {
+        _isShowing = true;
+        IsInExplorer = explorer.IsEnabled;
+        _isShowing = false;
+        ExplorerText = explorer.UsesOtherCopy
+            ? "The menu starts a copy of ICompare in another folder. Turn this on to use this one."
+            : "Select two files or folders and choose “Compare in ICompare”. Or choose “Select left side to compare” on one, and then “Compare with …” on another."
+                + (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? " Windows 11 lists them under “Show more options”." : "");
+    }
+
+    private async Task ShowGitAsync()
+    {
+        GitStatus? status = null;
+        string? problem = null;
+        try
+        {
+            status = await git.GetStatusAsync();
+        }
+        catch (IOException e)
+        {
+            // The settings of Git may be damaged, and then it is better to leave them alone.
+            problem = e.Message;
+        }
+
+        _isShowing = true;
+        IsGitTool = status?.IsEnabled == true;
+        _isShowing = false;
+        CanUseGit = status?.IsInstalled == true;
+        GitText = status switch
+        {
+            null => problem!,
+            { IsInstalled: false } => "Git was not found on this computer.",
+            { UsesOtherCopy: true } => "Git starts a copy of ICompare in another folder. Turn this on to use this one.",
+            { IsEnabled: false, Tool: { } tool } => $"Git uses “{tool}” now. It will be used again when you turn this off.",
+            _ => "“git difftool” shows one changed file after the other, and “git difftool -d” shows all of them in a folder comparison.",
+        };
+    }
+}

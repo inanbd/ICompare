@@ -1,19 +1,33 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core.Folders;
+using ICompare.Core.Integration;
 
 namespace ICompare.App.ViewModels;
 
 /// <summary>The main window: a row of comparison tabs.</summary>
 public sealed partial class MainViewModel : ObservableObject, ITabs
 {
+    /// <summary>Two items that are added within this time belong together. The user can hardly pick two others that fast.</summary>
+    private static readonly TimeSpan PairingTime = TimeSpan.FromSeconds(5);
+
+    /// <summary>Sorts names like Explorer does, so that "version 9" comes before "version 10".</summary>
+    private static readonly StringComparer NameOrder =
+        StringComparer.Create(CultureInfo.CurrentCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
+
     private readonly IDialogs _dialogs;
     private readonly IRecycleBin _recycleBin;
 
     // Which tab a tab was opened from, to go back there when it is closed.
     private readonly ConditionalWeakTable<ComparisonViewModel, ComparisonViewModel> _openers = [];
+
+    // The tab that waits for a second item, and since when.
+    private (ComparisonViewModel Tab, string Path, long Time)? _added;
 
     public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin)
     {
@@ -31,6 +45,42 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     {
         if (oldValue is not null) oldValue.IsSelected = false;
         if (newValue is not null) newValue.IsSelected = true;
+    }
+
+    /// <summary>Does what the command line asks for, as far as it concerns the window.</summary>
+    public void Start(StartRequest request)
+    {
+        if (request.Action == StartAction.Add)
+        {
+            Add(request.Left);
+        }
+        else if (request.Action == StartAction.Open && request.Left.Length + request.Right.Length > 0)
+        {
+            if (request.ReadsContents && Directory.Exists(request.Left) && SelectedTab is { IsEmpty: true, ComparesFolders: false } tab) Replace(tab);
+            if (request.ReadsContents && SelectedTab is FolderCompareViewModel { IsEmpty: true } folders) folders.Mode = FolderCompareMode.Contents;
+            Open(request.Left, request.Right);
+        }
+    }
+
+    /// <summary>
+    /// Compares two items that come one after the other. That is how Explorer passes on what is selected, in no
+    /// useful order, so the names decide which one is on the left.
+    /// </summary>
+    private void Add(string path)
+    {
+        if (_added is { } first && Stopwatch.GetElapsedTime(first.Time) < PairingTime && SelectedTab == first.Tab
+            && (first.Tab.LeftPath, first.Tab.RightPath) == (first.Path, ""))
+        {
+            _added = null;
+            bool isInOrder = NameOrder.Compare(first.Path, path) <= 0;
+            first.Tab.LeftPath = isInOrder ? first.Path : path;
+            first.Tab.RightPath = isInOrder ? path : first.Path;
+            first.Tab.CompareCommand.Execute(null);
+            return;
+        }
+
+        Open(path, "");
+        _added = (SelectedTab!, path, Stopwatch.GetTimestamp());
     }
 
     /// <summary>Starts a comparison in the current tab if it is empty, or else in a new one.</summary>
@@ -62,6 +112,9 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 
     private ComparisonViewModel CreateTab(bool comparesFolders) =>
         comparesFolders ? new FolderCompareViewModel(_dialogs, this, _recycleBin) : new TextCompareViewModel(_dialogs, this);
+
+    [RelayCommand]
+    private void ShowSettings() => _dialogs.ShowSettings();
 
     /// <summary>Puts a tab right after the current one and shows it.</summary>
     private void Insert(ComparisonViewModel tab)

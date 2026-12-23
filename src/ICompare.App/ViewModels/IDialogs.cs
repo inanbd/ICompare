@@ -28,4 +28,6 @@ public interface IDialogs
     string? GetClipboardText();
 
     void ShowInExplorer(string path);
+
+    void ShowSettings();
 }

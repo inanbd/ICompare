@@ -278,6 +278,7 @@ public sealed class TextEditor
     private string? GetObstacle(TextSelection range, string text)
     {
         if (IsLocked) return "";
+        if (!Session.HasFile(range.Side)) return "There is no file on this side.";
         if (Document.Primary.Bytes.Length > MaxFileSize)
         {
             return "Files over 100 MB cannot be typed in. You can still copy differences.";
