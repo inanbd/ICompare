@@ -3,6 +3,7 @@ using ICompare.Core;
 using ICompare.Core.Binary;
 using ICompare.Core.Diff;
 using ICompare.Core.Merge;
+using ICompare.Core.Tables;
 
 namespace ICompare.App.Controls;
 
@@ -98,4 +99,28 @@ internal sealed class HexOverview : Overview
         { LeftCount: 0 } => colors.RightOnlyMark,
         _ => colors.ChangedMark,
     };
+}
+
+/// <summary>The differences between two tables.</summary>
+internal sealed class TableOverview : Overview
+{
+    private readonly TableCompareSession _session;
+
+    public TableOverview(TableCompareSession session)
+    {
+        _session = session;
+        session.RowsChanged += OnChanged;
+    }
+
+    public override long RowCount => _session.Rows.RowCount;
+
+    public override int HunkCount => _session.Rows.HunkCount;
+
+    public override long GetHunkRow(int hunk) => _session.Rows.GetHunkRow(hunk);
+
+    public override long GetHunkRowCount(int hunk) => _session.Rows.GetHunkRowCount(hunk);
+
+    public override int FindHunkAfter(long row) => _session.Rows.FindHunkAfter(row);
+
+    public override Brush GetMark(DiffColors colors, int hunk) => colors.GetMark(_session.Diff.HunkKinds[hunk]);
 }

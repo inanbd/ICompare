@@ -145,7 +145,7 @@ public class TableCompareSessionTests
         await session.CompareAsync(new TableOptions { Keys = ["Id"] });
         Assert.Equal((0, 2), (session.Pair, session.Column));
         Assert.Equal("1!2(Price) 2- 3- 4=1", Show(session));
-        Assert.Equal([2, 5, 5], session.MeasureColumns());
+        Assert.Equal(["1", "Apple", "2.50"], session.GetLongestCells());
     }
 
     [Fact]

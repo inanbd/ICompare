@@ -95,6 +95,9 @@
                 <DataTemplate DataType="{x:Type viewModels:TextCompareViewModel}">
                     <views:TextCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>
+                <DataTemplate DataType="{x:Type viewModels:TableCompareViewModel}">
+                    <views:TableCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
+                </DataTemplate>
                 <DataTemplate DataType="{x:Type viewModels:HexCompareViewModel}">
                     <views:HexCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>

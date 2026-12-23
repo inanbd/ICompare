@@ -33,6 +33,24 @@ public static class FileKinds
         return leftKind == rightKind ? leftKind.Value : FileKind.Binary;
     }
 
+    /// <summary>True if one of the files cannot be shown as text.</summary>
+    public static bool IsAnyBinary(string left, string right)
+    {
+        return IsBinary(left) || IsBinary(right);
+
+        static bool IsBinary(string path)
+        {
+            try
+            {
+                return !NoFile.Is(path) && ReadStart(path, EncodingDetector.SampleSize) is { Length: > 0 } start && EncodingDetector.Detect(start).LooksBinary;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+    }
+
     internal static bool IsWorkbook(string path) => Workbook.Is(ReadStart(path, 8), path);
 
     /// <summary>Returns null if there is no file, or nothing in it.</summary>

@@ -142,11 +142,7 @@ public sealed partial class ImageCompareViewModel(IDialogs dialogs, ITabs tabs) 
     {
         bool areSameFiles = (left, right) == (LeftPath, RightPath) && HasSession;
         var (_, problem) = await LoadAsync(left, right, areSameFiles ? Page : 0);
-        if (problem is not null && Tabs.Replace(this, TabKind.Hex, isChosen: true) is { } other)
-        {
-            await other.CompareCommand.ExecuteAsync(null);
-            other.ShowNotice(problem + " The bytes are shown instead.");
-        }
+        if (problem is not null) await ReplaceAsync(problem);
     }
 
     /// <summary>Shows a page of two files. Returns what the problem is if Windows cannot read them as pictures.</summary>

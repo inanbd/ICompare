@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ICompare.App\ICompare.App.csproj" />
+    <Compile Include="..\ICompare.Core.Tests\Tables\WorkbookWriter.cs" Link="WorkbookWriter.cs" />
   </ItemGroup>
 
 </Project>

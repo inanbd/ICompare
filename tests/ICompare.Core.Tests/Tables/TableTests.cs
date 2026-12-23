@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Text;
 using ICompare.Core.Tables;
 using ICompare.Core.Text;
@@ -75,7 +74,7 @@ public sealed class TableTests : IDisposable
     public void ReadsExcelFiles()
     {
         string path = Path.Combine(_folder, "a.xlsx");
-        WriteWorkbook(path, ("Orders",
+        WorkbookWriter.Write(path, ("Orders",
             """
             <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="inlineStr"><is><t>When</t></is></c></row>
             <row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>0.30000000000000004</v></c><c r="C2" s="1"><v>45658</v></c></row>
@@ -96,7 +95,7 @@ public sealed class TableTests : IDisposable
         string binary = Path.Combine(_folder, "a.csv"), damaged = Path.Combine(_folder, "b.xls"), zip = Path.Combine(_folder, "c.xlsx");
         File.WriteAllBytes(binary, [1, 0, 0, 2, 0, 5, 0, 0]);
         File.WriteAllBytes(damaged, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, .. new byte[600]]);
-        WriteWorkbook(zip, ("A", "<row"));
+        WorkbookWriter.Write(zip, ("A", "<row"));
         Assert.Throws<NotSupportedException>(() => Table.Open(binary));
         Assert.Throws<NotSupportedException>(() => Table.Open(damaged));
         Assert.Throws<NotSupportedException>(() => Table.Open(zip));
@@ -112,31 +111,5 @@ public sealed class TableTests : IDisposable
         Assert.Equal(FileKind.Table, FileKinds.Detect(csv, csv));
         Assert.Equal(FileKind.Table, FileKinds.Detect(csv, text));
         Assert.Equal(FileKind.Text, FileKinds.Detect(text, text));
-    }
-
-    /// <summary>Writes the smallest file that Excel opens. Style 1 is a date.</summary>
-    private static void WriteWorkbook(string path, params (string Name, string Rows)[] sheets)
-    {
-        using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
-        const string main = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"";
-        const string office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-        const string package = "http://schemas.openxmlformats.org/package/2006";
-        const string content = "application/vnd.openxmlformats-officedocument.spreadsheetml";
-        Add("[Content_Types].xml",
-            $"""<Types xmlns="{package}/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="{content}.sheet.main+xml"/></Types>""");
-        Add("_rels/.rels", $"""<Relationships xmlns="{package}/relationships"><Relationship Id="rId1" Type="{office}/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
-        Add("xl/workbook.xml",
-            $"""<workbook {main} xmlns:r="{office}"><sheets>{string.Concat(sheets.Select((sheet, i) => $"<sheet name=\"{sheet.Name}\" sheetId=\"{i + 1}\" r:id=\"rId{i + 1}\"/>"))}</sheets></workbook>""");
-        Add("xl/_rels/workbook.xml.rels",
-            $"""<Relationships xmlns="{package}/relationships">{string.Concat(sheets.Select((_, i) => $"<Relationship Id=\"rId{i + 1}\" Type=\"{office}/worksheet\" Target=\"worksheets/sheet{i + 1}.xml\"/>"))}<Relationship Id="rId98" Type="{office}/styles" Target="styles.xml"/><Relationship Id="rId99" Type="{office}/sharedStrings" Target="sharedStrings.xml"/></Relationships>""");
-        Add("xl/styles.xml", $"""<styleSheet {main}><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs></styleSheet>""");
-        Add("xl/sharedStrings.xml", $"""<sst {main}><si><t>Name</t></si><si><t>Price</t></si><si><t>a	b "c"&#10;d</t></si></sst>""");
-        for (int i = 0; i < sheets.Length; i++) Add($"xl/worksheets/sheet{i + 1}.xml", $"<worksheet {main}><sheetData>{sheets[i].Rows}</sheetData></worksheet>");
-
-        void Add(string name, string text)
-        {
-            using var writer = new StreamWriter(archive.CreateEntry(name).Open());
-            writer.Write(text);
-        }
     }
 }

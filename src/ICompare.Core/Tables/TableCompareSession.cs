@@ -229,17 +229,21 @@ public sealed class TableCompareSession : IDisposable
         }
     }
 
-    /// <summary>The length of the longest text in each column, judged by the first rows.</summary>
-    public int[] MeasureColumns(int sampleSize = 200)
+    /// <summary>The longest text in each column, judged by the first rows. This is for choosing the width of columns.</summary>
+    public string[] GetLongestCells(int sampleSize = 200)
     {
-        var lengths = Diff.Columns.Select(column => column.Name.Length).ToArray();
+        string[] longest = [.. Diff.Columns.Select(_ => "")];
         for (int pair = 0; pair < Math.Min(Diff.PairCount, sampleSize); pair++)
         {
             var row = GetPair(pair);
-            for (int i = 0; i < lengths.Length; i++) lengths[i] = Math.Max(lengths[i], Math.Max(row.Left[i]?.Length ?? 0, row.Right[i]?.Length ?? 0));
+            for (int i = 0; i < longest.Length; i++)
+            {
+                if (row.Left[i]?.Length > longest[i].Length) longest[i] = row.Left[i]!;
+                if (row.Right[i]?.Length > longest[i].Length) longest[i] = row.Right[i]!;
+            }
         }
 
-        return lengths;
+        return longest;
     }
 
     /// <summary>Finds all cells with a text, on both sides.</summary>

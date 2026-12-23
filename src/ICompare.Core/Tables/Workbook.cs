@@ -17,8 +17,8 @@ internal static class Workbook
     /// <summary>Recognises Excel files by their first bytes, and the old format also by its name.</summary>
     public static bool Is(ReadOnlySpan<byte> start, string path)
     {
-        // Word and others use the same old format.
-        if (start.StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0])) return Path.GetExtension(path).ToLowerInvariant() is ".xls" or ".xlt";
+        // Word and others use the same old format. Files with a password are in it too, whatever is inside.
+        if (start.StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0])) return Path.GetExtension(path).ToLowerInvariant() is ".xls" or ".xlt" or ".xlsx" or ".xlsm" or ".xlsb";
         if (!start.StartsWith("PK\x03\x04"u8)) return false;
         try
         {

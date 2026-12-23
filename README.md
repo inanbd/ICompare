@@ -2,8 +2,8 @@
 
 A free, open-source file comparison tool for Windows, built to stay fast on very large files.
 
-> **Status:** early development. Comparing text, pictures, binary files and folders works, and so does 3-way merge;
-> a viewer for tables is planned.
+> **Status:** early development. Comparing text, tables, pictures, binary files and folders works, and so does 3-way
+> merge; ZIP and 7z archives are next.
 
 ## What works today
 
@@ -19,10 +19,24 @@ A free, open-source file comparison tool for Windows, built to stay fast on very
 - UTF-8, UTF-16, UTF-32 and Windows-1252, detected automatically and kept when saving
 - Safe saving: files are swapped in only once fully written, and changes made by other programs are noticed
 
+### Tables
+
+- Compare CSV and Excel files (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`) cell by cell, also one of each kind
+- Rows with new values are recognised and stay next to each other, with only the changed cells highlighted
+- Rows in another order are no problem: choose the column that identifies them, or several with a right-click
+- Columns are matched by their names, so they can be at another place, or exist on one side only
+- Ignore a column, upper and lower case, or how numbers are written (1.5 and 1.50)
+- Separators, encodings and quoted cells with line breaks are detected, and Excel files let you choose the sheets
+- Search both tables, show only the differences, and copy a cell or a row
+- Two CSV files of 300 MB with five million rows each are compared in two to four seconds
+
+Tables are only shown. To edit a CSV file, switch to *Text* in the toolbar. In Excel files only values are compared, not
+formulas or colours.
+
 ### Binary files
 
-- See the bytes of two files side by side, as numbers and as characters. This is how all files open that are neither
-  text nor pictures, and a list in the toolbar switches to it for any file
+- See the bytes of two files side by side, as numbers and as characters. This is how all files open that nothing else
+  can show, and a list in the toolbar switches to it for any file
 - Inserted and deleted bytes are recognised, so everything after them is still next to its counterpart
 - Two files of 1 GB are compared in one to five seconds on a fast disk
 - Search both files for bytes (`4D 5A 90`) or text, or go to an offset
@@ -98,7 +112,7 @@ If you move `ICompare.exe`, turn both on again.
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut, copy, paste (the whole line if nothing is selected) |
 | Ctrl+F | Find |
 | Ctrl+G | In binary files: go to an offset |
-| Tab | In binary files: go to the other side |
+| Tab | In tables and binary files: go to the other side |
 | + / - / 0 / 1 | In pictures: larger, smaller, show all, actual size |
 | Shift+Left / Shift+Right | In pictures: move the slider |
 | F3 / Shift+F3 | Next / previous match |
@@ -122,8 +136,7 @@ result was saved without open conflicts, and with 1 otherwise. `--help` lists al
 
 ## Roadmap
 
-1. Viewer for CSV and Excel tables
-2. ZIP and 7z archives as folders
+1. ZIP and 7z archives as folders
 
 ## Building
 
@@ -150,3 +163,7 @@ tested with `dotnet test tests/ICompare.Core.Tests`.
 ## Licence
 
 [MIT](LICENSE)
+
+ICompare uses these libraries, all under the MIT licence too: [.NET](https://github.com/dotnet),
+[CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) by the .NET Foundation and contributors, and
+[ExcelDataReader](https://github.com/ExcelDataReader/ExcelDataReader) by the ExcelDataReader developers.

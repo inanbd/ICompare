@@ -15,6 +15,9 @@ public enum TabKind
 
     /// <summary>Two pictures.</summary>
     Image,
+
+    /// <summary>Two CSV or Excel files.</summary>
+    Table,
     Folders,
 
     /// <summary>Two versions of a file and the base they started from.</summary>
@@ -86,6 +89,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         new(TabKind.Text, "Text"),
         new(TabKind.Hex, "Hex"),
         new(TabKind.Image, "Picture"),
+        new(TabKind.Table, "Table"),
     ];
 
     /// <summary>The kind of tab, without the difference between ways to show files.</summary>
@@ -225,6 +229,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         return FileKinds.Detect(left, right) switch
         {
             FileKind.Image => TabKind.Image,
+            FileKind.Table => TabKind.Table,
             FileKind.Binary => TabKind.Hex,
             _ => TabKind.Text,
         };
