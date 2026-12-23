@@ -39,7 +39,7 @@ public static class TextDocumentWriter
                 throw new SourceChangedException("One of the files was modified by another program. Reload the comparison before saving.");
             }
 
-            if (File.Exists(target)) Replace(temporary, target);
+            if (File.Exists(target)) FileReplacer.Replace(temporary, target);
             else File.Move(temporary, target);
         }
         catch
@@ -132,20 +132,6 @@ public static class TextDocumentWriter
             source.Read(start, chunk);
             stream.Write(chunk);
             start += chunk.Length;
-        }
-    }
-
-    private static void Replace(string temporary, string target)
-    {
-        try
-        {
-            // Keeps the target's permissions, attributes and creation time.
-            File.Replace(temporary, target, null, ignoreMetadataErrors: true);
-        }
-        catch (Exception e) when (e is PlatformNotSupportedException or IOException && File.Exists(temporary))
-        {
-            // Some network and FAT volumes do not support replacing.
-            File.Move(temporary, target, overwrite: true);
         }
     }
 

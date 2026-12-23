@@ -4,6 +4,8 @@
 //   rewritten  every third line changed
 //   repeated   both files made of 50 distinct lines in random order (worst case)
 //   ignore     compare without regard to case and whitespace
+// Times a comparison of two generated folder trees.
+// Usage: ICompare.Bench folders [files per side]
 using System.Diagnostics;
 using System.Text;
 using ICompare.Core;
@@ -11,6 +13,12 @@ using ICompare.Core.Diff;
 using ICompare.Core.Editing;
 
 string scenario = args.ElementAtOrDefault(0) ?? "edits";
+if (scenario == "folders")
+{
+    await FolderBench.RunAsync(int.Parse(args.ElementAtOrDefault(1) ?? "100000"));
+    return;
+}
+
 long size = long.Parse(args.ElementAtOrDefault(1) ?? "1024") * 1024 * 1024;
 var options = args.Contains("ignore")
     ? new CompareOptions { IgnoreCase = true, Whitespace = WhitespaceMode.IgnoreAmount }

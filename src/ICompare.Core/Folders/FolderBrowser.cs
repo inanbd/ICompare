@@ -1,0 +1,305 @@
+namespace ICompare.Core.Folders;
+
+/// <summary>A visible item. The depth is zero for items directly in the compared folders.</summary>
+public readonly record struct FolderRow(FolderItem Item, int Depth);
+
+public enum SelectionMode
+{
+    /// <summary>Select only the given row.</summary>
+    Replace,
+
+    /// <summary>Select everything between the last clicked row and the given one.</summary>
+    Extend,
+
+    /// <summary>Add the given row to the selection, or take it out.</summary>
+    Toggle,
+}
+
+/// <summary>
+/// What is visible and selected in a folder comparison. It knows nothing about drawing, so all of it can be
+/// tested without a window.
+/// </summary>
+public sealed class FolderBrowser
+{
+    private readonly HashSet<FolderNode> _expanded = [];
+    private readonly HashSet<FolderItem> _selection = [];
+    private List<FolderRow> _rows = [];
+    private List<FolderRow> _previousRows = [];
+    private int _anchor;
+    private bool _showsOnlyDifferences;
+
+    public FolderBrowser(FolderCompareSession session)
+    {
+        Session = session;
+        session.Changed += (_, _) => Rebuild();
+        Rebuild();
+    }
+
+    /// <summary>Raised when the rows, the selection or the current row changed.</summary>
+    public event EventHandler? Changed;
+
+    public FolderCompareSession Session { get; }
+
+    public IReadOnlyList<FolderRow> Rows => _rows;
+
+    /// <summary>The row with the keyboard focus. Zero if there are no rows.</summary>
+    public int CurrentRow { get; private set; }
+
+    public FolderItem? Current => CurrentRow < _rows.Count ? _rows[CurrentRow].Item : null;
+
+    public int SelectedCount => _selection.Count;
+
+    /// <summary>Hides everything that is the same or not compared yet.</summary>
+    public bool ShowsOnlyDifferences
+    {
+        get => _showsOnlyDifferences;
+        set
+        {
+            if (_showsOnlyDifferences == value) return;
+            _showsOnlyDifferences = value;
+            Rebuild();
+        }
+    }
+
+    public bool IsSelected(FolderItem item) => _selection.Contains(item);
+
+    public bool IsExpanded(FolderItem item) => item is FolderNode folder && _expanded.Contains(folder);
+
+    /// <summary>The selected items in order, without those inside a selected folder.</summary>
+    public IReadOnlyList<FolderItem> GetSelectedItems() =>
+        _rows.Where(row => _selection.Contains(row.Item) && !IsInsideSelection(row.Item)).Select(row => row.Item).ToList();
+
+    public void Select(int row, SelectionMode mode = SelectionMode.Replace)
+    {
+        if (_rows.Count == 0) return;
+        row = Math.Clamp(row, 0, _rows.Count - 1);
+        CurrentRow = row;
+        if (mode == SelectionMode.Toggle)
+        {
+            if (!_selection.Remove(_rows[row].Item)) _selection.Add(_rows[row].Item);
+            _anchor = row;
+        }
+        else
+        {
+            if (mode == SelectionMode.Replace) _anchor = row;
+            _selection.Clear();
+            for (int i = Math.Min(_anchor, row); i <= Math.Max(_anchor, row); i++) _selection.Add(_rows[i].Item);
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SelectAll()
+    {
+        foreach (var row in _rows) _selection.Add(row.Item);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetExpanded(FolderNode folder, bool isExpanded)
+    {
+        if (isExpanded ? _expanded.Add(folder) : _expanded.Remove(folder)) Rebuild();
+    }
+
+    public void ExpandAll()
+    {
+        foreach (var folder in FolderCompareSession.EnumerateItems(Session.Root).OfType<FolderNode>()) _expanded.Add(folder);
+        Rebuild();
+    }
+
+    public void CollapseAll()
+    {
+        // Stay at the same place, which is now inside a closed folder.
+        var top = Current;
+        while (top?.Parent is { Parent: not null } parent) top = parent;
+        _expanded.Clear();
+        Rebuild(top);
+    }
+
+    /// <summary>Opens the folders that contain differences, level by level, as long as there are not too many rows.</summary>
+    public void ExpandDifferences(int maxRows)
+    {
+        int rows = Session.Root.Children.Count;
+        var open = new Queue<FolderNode>([Session.Root]);
+        while (open.TryDequeue(out var folder))
+        {
+            foreach (var child in folder.Children.OfType<FolderNode>())
+            {
+                if (child.LeftName is null || child.RightName is null || !child.HasDifferences) continue;
+                rows += child.Children.Count;
+                if (rows > maxRows)
+                {
+                    Rebuild();
+                    return;
+                }
+
+                _expanded.Add(child);
+                open.Enqueue(child);
+            }
+        }
+
+        Rebuild();
+    }
+
+    /// <summary>Closes the current folder, or goes to the folder around the current item.</summary>
+    public void MoveOut()
+    {
+        if (Current is FolderNode folder && _expanded.Contains(folder)) SetExpanded(folder, false);
+        else if (Current?.Parent is { Parent: not null } parent) Select(FindRow(parent));
+    }
+
+    /// <summary>Opens the current folder, or goes to the first item in it.</summary>
+    public void MoveIn()
+    {
+        if (Current is not FolderNode folder) return;
+        if (!_expanded.Contains(folder)) SetExpanded(folder, true);
+        else if (CurrentRow + 1 < _rows.Count && _rows[CurrentRow + 1].Item.Parent == folder) Select(CurrentRow + 1);
+    }
+
+    /// <summary>Selects the next row whose name starts with a text, beginning with the current row.</summary>
+    /// <param name="skipCurrent">Look for another match, even if the current row is one.</param>
+    public bool GoToName(string start, bool skipCurrent)
+    {
+        for (int i = skipCurrent ? 1 : 0; i <= _rows.Count; i++)
+        {
+            int row = (CurrentRow + i) % Math.Max(1, _rows.Count);
+            if (row >= _rows.Count || !_rows[row].Item.Name.StartsWith(start, StringComparison.CurrentCultureIgnoreCase)) continue;
+            Select(row);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Selects an item, and opens the folders around it.</summary>
+    public void GoTo(FolderItem item)
+    {
+        for (var folder = item.Parent; folder?.Parent is not null; folder = folder.Parent) _expanded.Add(folder);
+        Rebuild(item);
+        Select(FindRow(item));
+    }
+
+    /// <summary>
+    /// The next (1) or previous (-1) item that differs, also in closed folders. A folder that exists only on
+    /// one side counts as one difference.
+    /// </summary>
+    public FolderItem? FindDifference(int direction)
+    {
+        var item = Current;
+        if (item is null) return null;
+
+        // From inside a one-sided folder, go on from the outermost one.
+        for (var folder = item.Parent; folder?.Parent is not null; folder = folder.Parent)
+        {
+            if (IsOneSided(folder)) item = folder;
+        }
+
+        if (direction > 0 && item is FolderNode node && !IsOneSided(node) && FindInside(node, direction) is { } inside) return inside;
+        for (; item.Parent is { } parent; item = parent)
+        {
+            var siblings = parent.Children;
+            for (int i = IndexOf(siblings, item) + direction; i >= 0 && i < siblings.Count; i += direction)
+            {
+                if (Find(siblings[i], direction) is { } found) return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsOneSided(FolderItem item) => item.LeftName is null || item.RightName is null;
+
+    private static bool IsDifference(ItemStatus status) => status is not (ItemStatus.Same or ItemStatus.Pending);
+
+    private static int IndexOf(IReadOnlyList<FolderItem> items, FolderItem item)
+    {
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (ReferenceEquals(items[i], item)) return i;
+        }
+
+        return -1;
+    }
+
+    private static FolderItem? Find(FolderItem item, int direction)
+    {
+        if (!IsDifference(item.Status)) return null;
+        return item is FolderNode { Problem: null } folder && !IsOneSided(folder) ? FindInside(folder, direction) : item;
+    }
+
+    private static FolderItem? FindInside(FolderNode folder, int direction)
+    {
+        for (int i = direction > 0 ? 0 : folder.Children.Count - 1; i >= 0 && i < folder.Children.Count; i += direction)
+        {
+            if (Find(folder.Children[i], direction) is { } found) return found;
+        }
+
+        return null;
+    }
+
+    private bool IsInsideSelection(FolderItem item)
+    {
+        for (var folder = item.Parent; folder is not null; folder = folder.Parent)
+        {
+            if (_selection.Contains(folder)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The first row that is still there of those that came after a row that is gone.</summary>
+    private int FindSuccessor(int previousRow)
+    {
+        if (_previousRows.Count == 0) return 0;
+        var rows = new Dictionary<FolderItem, int>(_rows.Count);
+        for (int i = 0; i < _rows.Count; i++) rows[_rows[i].Item] = i;
+        for (int i = previousRow + 1; i < _previousRows.Count; i++)
+        {
+            if (rows.TryGetValue(_previousRows[i].Item, out int row)) return row;
+        }
+
+        return Math.Max(0, _rows.Count - 1);
+    }
+
+    private int FindRow(FolderItem item) => _rows.FindIndex(row => ReferenceEquals(row.Item, item));
+
+    /// <param name="current">The item to make current, or null to keep it.</param>
+    private void Rebuild(FolderItem? current = null)
+    {
+        current ??= Current;
+        var anchor = _anchor < _rows.Count ? _rows[_anchor].Item : null;
+        bool hadSelection = _selection.Count > 0;
+        (_rows, _previousRows) = (_previousRows, _rows);
+        _rows.Clear();
+        int currentRow = -1, anchorRow = -1;
+
+        // Items that are no longer visible must not stay selected, or the user would change them without noticing.
+        var visible = new HashSet<FolderItem>();
+        var stack = new Stack<FolderRow>();
+        Push(Session.Root, 0);
+        while (stack.TryPop(out var row))
+        {
+            if (ReferenceEquals(row.Item, current)) currentRow = _rows.Count;
+            if (ReferenceEquals(row.Item, anchor)) anchorRow = _rows.Count;
+            if (_selection.Contains(row.Item)) visible.Add(row.Item);
+            _rows.Add(row);
+            if (row.Item is FolderNode folder && _expanded.Contains(folder)) Push(folder, row.Depth + 1);
+        }
+
+        _selection.IntersectWith(visible);
+        CurrentRow = currentRow >= 0 ? currentRow : FindSuccessor(CurrentRow);
+        _anchor = anchorRow >= 0 ? anchorRow : CurrentRow;
+
+        // After the selected items are gone, go on with what took their place.
+        if (hadSelection && _selection.Count == 0 && _rows.Count > 0) _selection.Add(_rows[CurrentRow].Item);
+        Changed?.Invoke(this, EventArgs.Empty);
+
+        void Push(FolderNode folder, int depth)
+        {
+            for (int i = folder.Children.Count - 1; i >= 0; i--)
+            {
+                var child = folder.Children[i];
+                if (!_showsOnlyDifferences || IsDifference(child.Status)) stack.Push(new FolderRow(child, depth));
+            }
+        }
+    }
+}

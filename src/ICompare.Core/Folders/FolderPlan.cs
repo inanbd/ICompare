@@ -1,0 +1,206 @@
+namespace ICompare.Core.Folders;
+
+public enum FileActionKind
+{
+    CreateFolder,
+    Copy,
+    Delete,
+}
+
+/// <summary>One step of a plan.</summary>
+/// <param name="Target">The side that is changed.</param>
+public readonly record struct FileAction(FileActionKind Kind, FolderItem Item, CompareSide Target);
+
+/// <summary>An item that was left out of a plan.</summary>
+public readonly record struct SkippedItem(FolderItem Item, string Reason);
+
+public enum SyncMode
+{
+    /// <summary>Copy new and newer files to the left.</summary>
+    UpdateLeft,
+
+    /// <summary>Copy new and newer files to the right.</summary>
+    UpdateRight,
+
+    /// <summary>Copy new and newer files in both directions.</summary>
+    UpdateBoth,
+
+    /// <summary>Make the left side like the right one, which also deletes files.</summary>
+    MirrorToLeft,
+
+    /// <summary>Make the right side like the left one, which also deletes files.</summary>
+    MirrorToRight,
+}
+
+/// <summary>Changes to make in two folders. Creating a plan changes nothing, so that it can be shown first.</summary>
+public sealed class FolderPlan
+{
+    private readonly List<FileAction> _actions = [];
+    private readonly List<SkippedItem> _skipped = [];
+    private readonly HashSet<FolderNode> _created = [];
+
+    private FolderPlan()
+    {
+    }
+
+    public IReadOnlyList<FileAction> Actions => _actions;
+
+    /// <summary>Items that differ but are not part of the plan, and why.</summary>
+    public IReadOnlyList<SkippedItem> Skipped => _skipped;
+
+    public int CopyCount { get; private set; }
+
+    public long CopySize { get; private set; }
+
+    /// <summary>How many copies replace an existing file.</summary>
+    public int ReplaceCount { get; private set; }
+
+    /// <summary>How many copies replace a file that is newer than the copy.</summary>
+    public int ReplaceNewerCount { get; private set; }
+
+    /// <summary>How many files are deleted, including those in deleted folders.</summary>
+    public int DeleteCount { get; private set; }
+
+    /// <summary>Copies items to the other side, without files that are already the same there.</summary>
+    /// <param name="items">Items that are not inside each other.</param>
+    public static FolderPlan Copy(IEnumerable<FolderItem> items, CompareSide target)
+    {
+        var plan = new FolderPlan();
+        var source = Opposite(target);
+        foreach (var item in items) plan.Visit(item, file => file.Exists(source) ? Choice.CopyTo(target) : Choice.None);
+        return plan;
+    }
+
+    /// <summary>Deletes items on one side.</summary>
+    /// <param name="items">Items that are not inside each other.</param>
+    public static FolderPlan Delete(IEnumerable<FolderItem> items, CompareSide side)
+    {
+        var plan = new FolderPlan();
+        foreach (var item in items)
+        {
+            if (item.Exists(side)) plan.AddDelete(item, side);
+        }
+
+        return plan;
+    }
+
+    /// <summary>Makes the two sides alike, in the given way.</summary>
+    public static FolderPlan Synchronize(FolderNode root, SyncMode mode)
+    {
+        var plan = new FolderPlan();
+        foreach (var child in root.Children) plan.Visit(child, Decide);
+        if (root.Problem is { } problem) plan._skipped.Add(new SkippedItem(root, problem));
+        return plan;
+
+        Choice Decide(FolderItem item) => (mode, item.Status) switch
+        {
+            (_, ItemStatus.Pending) => Choice.Skip("The contents have not been compared yet."),
+            (SyncMode.UpdateRight or SyncMode.UpdateBoth, ItemStatus.LeftOnly or ItemStatus.LeftNewer) => Choice.CopyTo(CompareSide.Right),
+            (SyncMode.UpdateLeft or SyncMode.UpdateBoth, ItemStatus.RightOnly or ItemStatus.RightNewer) => Choice.CopyTo(CompareSide.Left),
+            (SyncMode.MirrorToRight, ItemStatus.RightOnly) => Choice.Delete(CompareSide.Right),
+            (SyncMode.MirrorToRight, _) => Choice.CopyTo(CompareSide.Right),
+            (SyncMode.MirrorToLeft, ItemStatus.LeftOnly) => Choice.Delete(CompareSide.Left),
+            (SyncMode.MirrorToLeft, _) => Choice.CopyTo(CompareSide.Left),
+            (_, ItemStatus.Different) => Choice.Skip("Both files have the same date, so it is not clear which one to keep."),
+            _ => Choice.None,
+        };
+    }
+
+    private static CompareSide Opposite(CompareSide side) => side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
+
+    private void Visit(FolderItem item, Func<FolderItem, Choice> decide)
+    {
+        if (item is FolderNode folder)
+        {
+            if (folder.Problem is { } problem)
+            {
+                // An unreadable folder looks empty. Nothing may be concluded from that.
+                _skipped.Add(new SkippedItem(folder, problem));
+                return;
+            }
+
+            if (folder.LeftName is null || folder.RightName is null)
+            {
+                var choice = decide(folder);
+                if (choice.Kind == FileActionKind.Delete) AddDelete(folder, choice.Target);
+                if (choice.Kind == FileActionKind.Copy) AddFolder(folder, choice.Target);
+                if (choice.Kind is null or FileActionKind.Delete) return;
+            }
+
+            foreach (var child in folder.Children) Visit(child, decide);
+            return;
+        }
+
+        if (item.Status == ItemStatus.Same) return;
+        if (item.Status == ItemStatus.Unreadable)
+        {
+            _skipped.Add(new SkippedItem(item, item.Problem ?? "The item could not be read."));
+            return;
+        }
+
+        var action = decide(item);
+        if (action.Reason is not null) _skipped.Add(new SkippedItem(item, action.Reason));
+        else if (action.Kind == FileActionKind.Delete) AddDelete(item, action.Target);
+        else if (action.Kind == FileActionKind.Copy) AddCopy(item, action.Target);
+    }
+
+    private void AddCopy(FolderItem file, CompareSide target)
+    {
+        if (file.IsLink)
+        {
+            _skipped.Add(new SkippedItem(file, "Links are not copied."));
+            return;
+        }
+
+        AddFolder(file.Parent!, target);
+        _actions.Add(new FileAction(FileActionKind.Copy, file, target));
+        CopyCount++;
+        CopySize += file.GetDetails(Opposite(target)).Size;
+        if (!file.Exists(target)) return;
+        ReplaceCount++;
+        if (file.GetDetails(target).ModifiedTicks - file.GetDetails(Opposite(target)).ModifiedTicks > FolderCompareOptions.DateTolerance) ReplaceNewerCount++;
+    }
+
+    /// <summary>Creates a folder and those around it, as far as they are missing.</summary>
+    private void AddFolder(FolderNode folder, CompareSide target)
+    {
+        if (folder.Exists(target) || !_created.Add(folder)) return;
+        AddFolder(folder.Parent!, target);
+        _actions.Add(new FileAction(FileActionKind.CreateFolder, folder, target));
+    }
+
+    private void AddDelete(FolderItem item, CompareSide side)
+    {
+        if (item is FolderNode folder)
+        {
+            // What could not be listed cannot be shown to the user before it is deleted.
+            var unreadable = FolderCompareSession.EnumerateItems(folder).OfType<FolderNode>().Prepend(folder)
+                .FirstOrDefault(node => node.Exists(side) && node.Problem is not null);
+            if (unreadable is not null)
+            {
+                _skipped.Add(new SkippedItem(folder, $"'{unreadable.GetPath(side)}' could not be read: {unreadable.Problem}"));
+                return;
+            }
+
+            DeleteCount += FolderCompareSession.EnumerateItems(folder).Count(child => child is not FolderNode && child.Exists(side));
+        }
+        else
+        {
+            DeleteCount++;
+        }
+
+        _actions.Add(new FileAction(FileActionKind.Delete, item, side));
+    }
+
+    /// <summary>What to do with an item. Nothing if there is no kind.</summary>
+    private readonly record struct Choice(FileActionKind? Kind, CompareSide Target, string? Reason)
+    {
+        public static Choice None => default;
+
+        public static Choice CopyTo(CompareSide target) => new(FileActionKind.Copy, target, null);
+
+        public static Choice Delete(CompareSide side) => new(FileActionKind.Delete, side, null);
+
+        public static Choice Skip(string reason) => new(null, default, reason);
+    }
+}
