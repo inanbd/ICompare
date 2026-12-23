@@ -45,6 +45,9 @@ public sealed class ImageSurface : FrameworkElement
     private const double PaneGap = 12;
     private const double ZoomStep = 1.25;
 
+    /// <summary>What changed must still be visible under the paint.</summary>
+    private const double HighlightOpacity = 0.55;
+
     /// <summary>How far away from the line of the slider it can be grabbed.</summary>
     private const double GripSize = 8;
 
@@ -248,9 +251,9 @@ public sealed class ImageSurface : FrameworkElement
                 break;
             default:
                 drawing.PushOpacity(0.25);
-                DrawPicture(drawing, (pictures.Left.Bitmap is null ? pictures.Right : pictures.Left).Bitmap, 0);
+                DrawPicture(drawing, pictures.Left.Bitmap is null ? pictures.Right : pictures.Left, 0);
                 drawing.Pop();
-                DrawDifferences(drawing, 0);
+                DrawDifferences(drawing, 0, 1);
                 break;
         }
 
@@ -259,23 +262,28 @@ public sealed class ImageSurface : FrameworkElement
         void DrawPane(DrawingContext output, Picture picture, Rect area, double left)
         {
             output.PushClip(new RectangleGeometry(area));
-            DrawPicture(output, picture.Bitmap, left);
-            if (HighlightsDifferences && pictures.Left.Bitmap is not null && pictures.Right.Bitmap is not null) DrawDifferences(output, left);
+            DrawPicture(output, picture, left);
+            if (HighlightsDifferences && pictures.Left.Bitmap is not null && pictures.Right.Bitmap is not null) DrawDifferences(output, left, HighlightOpacity);
             output.Pop();
         }
     }
 
-    private void DrawPicture(DrawingContext drawing, BitmapSource? bitmap, double left)
+    private void DrawPicture(DrawingContext drawing, Picture picture, double left)
     {
-        if (bitmap is null) return;
+        if (picture.Bitmap is not { } bitmap) return;
         var area = GetArea(new PixelArea(0, 0, bitmap.PixelWidth, bitmap.PixelHeight), left);
-        drawing.DrawRectangle(Checkerboard, null, area);
+        if (!picture.IsOpaque) drawing.DrawRectangle(Checkerboard, null, area);
         drawing.DrawImage(bitmap, area);
     }
 
-    private void DrawDifferences(DrawingContext drawing, double left)
+    private void DrawDifferences(DrawingContext drawing, double left, double opacity)
     {
-        if (Highlight is { } highlight) drawing.DrawImage(highlight, GetArea(new PixelArea(0, 0, highlight.PixelWidth, highlight.PixelHeight), left));
+        if (Highlight is { } highlight)
+        {
+            drawing.PushOpacity(opacity);
+            drawing.DrawImage(highlight, GetArea(new PixelArea(0, 0, highlight.PixelWidth, highlight.PixelHeight), left));
+            drawing.Pop();
+        }
 
         // Single pixels in a large picture could not be found without a frame.
         if (Differences is not { Areas: { Length: > 0 and <= MaxFrames } areas }) return;

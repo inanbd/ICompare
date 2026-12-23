@@ -49,6 +49,7 @@ public sealed class HexTabTests(WpfFixture wpf) : WindowTests(wpf)
     [InlineData("dark")]
     public Task ShowsBinaryFilesAsBytes(string theme) => WithPrograms(async (window, tab, surface) =>
     {
+        Assert.True(surface.IsKeyboardFocused);
         window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
         await WpfFixture.SettleAsync();
         surface.InvalidateVisual();
@@ -60,7 +61,6 @@ public sealed class HexTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal("4 differences", tab.SummaryText);
         Assert.StartsWith("Difference 1 of 4   Offset 5B | 5B   Value 99, ", tab.PositionText);
         Assert.Equal("20,000 bytes", tab.LeftFormat.Replace('.', ','));
-        Assert.True(surface.IsKeyboardFocused);
     });
 
     [Fact]

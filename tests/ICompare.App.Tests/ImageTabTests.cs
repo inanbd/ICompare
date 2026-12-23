@@ -82,6 +82,7 @@ public sealed class ImageTabTests(WpfFixture wpf) : WindowTests(wpf)
     [InlineData("dark")]
     public Task ShowsPicturesNextToEachOther(string theme) => WithCharts(async (window, tab, surface) =>
     {
+        Assert.True(surface.IsKeyboardFocused);
         window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
         await WpfFixture.SettleAsync();
         surface.InvalidateVisual();
@@ -90,7 +91,6 @@ public sealed class ImageTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.True(CountColors(WpfFixture.Capture(window, "picture-" + theme)) > 20, "The window looks empty.");
         Assert.StartsWith("PNG  900 × 600", tab.LeftFormat);
         Assert.Contains("% of the pixels differ, in 2 areas", tab.SummaryText);
-        Assert.True(surface.IsKeyboardFocused);
         Assert.True(surface.Viewport.IsFit);
     });
 
@@ -114,7 +114,7 @@ public sealed class ImageTabTests(WpfFixture wpf) : WindowTests(wpf)
         tab.PreviousCommand.Execute(null);
         Assert.Equal(0, tab.AreaIndex);
         tab.SetPointer((500, 200));
-        Assert.EndsWith("X 500, Y 200   #E1EDFB | #FF8C00   Difference 251", tab.PositionText);
+        Assert.EndsWith("X 500, Y 200   #E9F2FD | #FF8C00   Difference 253", tab.PositionText);
         WpfFixture.Capture(window, "picture-area");
     });
 

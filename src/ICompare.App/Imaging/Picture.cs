@@ -22,13 +22,18 @@ public sealed class Picture
         Format = format;
         PageCount = pageCount;
         Stamp = stamp;
-        if (pixels.Width > 0) Bitmap = CreateBitmap(pixels.Width, pixels.Height, pixels.Pixels);
+        if (pixels.Width == 0) return;
+        Bitmap = CreateBitmap(pixels.Width, pixels.Height, pixels.Pixels);
+        IsOpaque = !((ReadOnlySpan<uint>)pixels.Pixels).ContainsAnyInRange(0u, 0xFEFFFFFFu);
     }
 
     public PixelImage Pixels { get; }
 
     /// <summary>The same pixels for the screen. Null if there is no such page.</summary>
     public BitmapSource? Bitmap { get; }
+
+    /// <summary>True if nothing behind the picture can be seen through it.</summary>
+    public bool IsOpaque { get; }
 
     /// <summary>What kind of file it is, and how large.</summary>
     public string Format { get; }
