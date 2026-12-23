@@ -257,6 +257,8 @@ public abstract class TextSurface : RowSurface
         drawing.DrawRectangle(colors.Background, null, new Rect(RenderSize));
         if (Editor is not { } editor || _rows is null) return;
 
+        // After a change of size, WPF draws before it calls OnRenderSizeChanged.
+        _bands = ArrangeBands();
         long first = (long)TopRow;
         int longest = _longestLine;
         foreach (var band in _bands)

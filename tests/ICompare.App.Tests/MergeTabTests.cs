@@ -2,6 +2,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using ICompare.App.Controls;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
@@ -275,6 +277,29 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
             Assert.InRange(tab.SelectedRow, surface.TopRow, surface.TopRow + surface.ViewportRows - 1);
             WpfFixture.Capture(window, "merge-bar");
         });
+    }
+
+    [Fact]
+    public Task FillsTheWindowAfterAChangeOfSize() => WithMerge(LeftCode, BaseCode, RightCode, async (window, _, surface) =>
+    {
+        // Without a blinking cursor, drawing the same thing twice gives the same picture.
+        Keyboard.ClearFocus();
+        window.Height += 150;
+        window.Width += 90;
+        await WpfFixture.SettleAsync();
+        var resized = GetPixels(surface);
+        surface.InvalidateVisual();
+        await WpfFixture.SettleAsync();
+        Assert.True(resized.AsSpan().SequenceEqual(GetPixels(surface)), "The panes were drawn for the size before.");
+    });
+
+    private static byte[] GetPixels(FrameworkElement element)
+    {
+        var bitmap = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(element);
+        var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+        bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
+        return pixels;
     }
 
     [Fact]

@@ -157,15 +157,15 @@ try {
     # A window that is closed without a decision leaves the conflict to the user.
     $git = Start-Process git -ArgumentList 'mergetool' -PassThru -NoNewWindow
     $null = $git.Handle
-    Close-Window (Wait-Window 'Merge: changed file.txt', '1 conflict to decide')
+    Close-Window (Wait-Window 'Merge: changed file.txt', '1 conflict to decide, 1 change merged automatically')
     Assert ($git.WaitForExit(15000) -and $git.ExitCode -eq 1) 'git mergetool knows that nothing was decided'
     Assert (git diff --name-only --diff-filter=U) 'the file still has a conflict'
 
     $git = Start-Process git -ArgumentList 'mergetool' -PassThru -NoNewWindow
     $null = $git.Handle
-    $window = Wait-Window 'Merge: changed file.txt', '1 conflict to decide'
+    $window = Wait-Window 'Merge: changed file.txt', '1 conflict to decide, 1 change merged automatically'
     Invoke-Button $window 'Take the right version'
-    $null = Wait-Window 'The conflict is decided'
+    $null = Wait-Window 'The conflict is decided, 1 change merged automatically'
     Invoke-Button $window 'Save the result'
     Close-Window (Wait-Window 'The merged file is saved')
     Assert ($git.WaitForExit(15000) -and $git.ExitCode -eq 0) 'git mergetool has ended without an error'
