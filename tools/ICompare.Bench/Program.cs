@@ -10,6 +10,8 @@
 // Usage: ICompare.Bench merge [size in MB] [lines between changes]
 // Times a byte by byte comparison of generated binary files.
 // Usage: ICompare.Bench hex [shifted|patched|dense|unrelated] [size in MB]
+// Times a comparison of generated CSV files.
+// Usage: ICompare.Bench table [order|key|times|quotes] [size in MB]
 using System.Diagnostics;
 using System.Text;
 using ICompare.Core;
@@ -26,6 +28,12 @@ if (scenario == "folders")
 if (scenario == "merge")
 {
     await MergeBench.RunAsync(int.Parse(args.ElementAtOrDefault(1) ?? "300"), int.Parse(args.ElementAtOrDefault(2) ?? "3000"));
+    return;
+}
+
+if (scenario == "table")
+{
+    await TableBench.RunAsync(args.ElementAtOrDefault(1) ?? "order", int.Parse(args.ElementAtOrDefault(2) ?? "300"));
     return;
 }
 

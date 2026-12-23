@@ -1,4 +1,5 @@
 using ICompare.Core.Images;
+using ICompare.Core.Tables;
 using ICompare.Core.Text;
 
 namespace ICompare.Core;
@@ -8,6 +9,9 @@ public enum FileKind
 {
     Text,
     Image,
+
+    /// <summary>A CSV or Excel file.</summary>
+    Table,
 
     /// <summary>Everything else.</summary>
     Binary,
@@ -22,9 +26,14 @@ public static class FileKinds
         var (leftKind, rightKind) = (Detect(left), Detect(right));
         if (leftKind is null || rightKind is null) return leftKind ?? rightKind ?? FileKind.Text;
 
+        // A text file can be a table without a name that says so.
+        if ((leftKind, rightKind) is (FileKind.Text, FileKind.Table) or (FileKind.Table, FileKind.Text)) return FileKind.Table;
+
         // The bytes are all that files of different kinds have in common.
         return leftKind == rightKind ? leftKind.Value : FileKind.Binary;
     }
+
+    internal static bool IsWorkbook(string path) => Workbook.Is(ReadStart(path, 8), path);
 
     /// <summary>Returns null if there is no file, or nothing in it.</summary>
     private static FileKind? Detect(string path)
@@ -32,17 +41,25 @@ public static class FileKinds
         if (NoFile.Is(path)) return null;
         try
         {
-            using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var sample = new byte[Math.Min(RandomAccess.GetLength(file), EncodingDetector.SampleSize)];
-            int length = 0;
-            while (length < sample.Length && RandomAccess.Read(file, sample.AsSpan(length), length) is > 0 and var count) length += count;
-            if (length == 0) return null;
-            var start = sample.AsSpan(0, length);
-            return ImageFormats.Detect(start) is not null ? FileKind.Image : EncodingDetector.Detect(start).LooksBinary ? FileKind.Binary : FileKind.Text;
+            var start = ReadStart(path, EncodingDetector.SampleSize);
+            if (start.Length == 0) return null;
+            if (ImageFormats.Detect(start) is not null) return FileKind.Image;
+            if (Workbook.Is(start, path)) return FileKind.Table;
+            if (EncodingDetector.Detect(start).LooksBinary) return FileKind.Binary;
+            return Path.GetExtension(path).ToLowerInvariant() is ".csv" or ".tsv" or ".tab" ? FileKind.Table : FileKind.Text;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
         }
+    }
+
+    private static byte[] ReadStart(string path, int size)
+    {
+        using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var start = new byte[Math.Min(RandomAccess.GetLength(file), size)];
+        int length = 0;
+        while (length < start.Length && RandomAccess.Read(file, start.AsSpan(length), length) is > 0 and var count) length += count;
+        return start[..length];
     }
 }
