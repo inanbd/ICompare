@@ -6,6 +6,8 @@
 //   ignore     compare without regard to case and whitespace
 // Times a comparison of two generated folder trees.
 // Usage: ICompare.Bench folders [files per side]
+// Times a 3-way merge of generated files, with a change every so many lines.
+// Usage: ICompare.Bench merge [size in MB] [lines between changes]
 using System.Diagnostics;
 using System.Text;
 using ICompare.Core;
@@ -16,6 +18,12 @@ string scenario = args.ElementAtOrDefault(0) ?? "edits";
 if (scenario == "folders")
 {
     await FolderBench.RunAsync(int.Parse(args.ElementAtOrDefault(1) ?? "100000"));
+    return;
+}
+
+if (scenario == "merge")
+{
+    await MergeBench.RunAsync(int.Parse(args.ElementAtOrDefault(1) ?? "300"), int.Parse(args.ElementAtOrDefault(2) ?? "3000"));
     return;
 }
 

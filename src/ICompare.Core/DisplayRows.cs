@@ -76,14 +76,20 @@ public sealed class DisplayLine
     public TextSpan ToColumns(TextSpan span) => new(ToColumn(span.Start), ToColumn(span.End) - ToColumn(span.Start));
 }
 
-/// <summary>One row of the side-by-side view. A side is null where only the other side has a line.</summary>
-public sealed record DisplayRow(DiffRow Row, DisplayLine? Left, DisplayLine? Right)
+/// <summary>One row of the side-by-side view. A side is null where it has no line.</summary>
+public sealed record DisplayRow(DiffRow Row, DisplayLine? Left, DisplayLine? Right, DisplayLine? Base = null, DisplayLine? Result = null)
 {
-    public DisplayLine? GetLine(CompareSide side) => side == CompareSide.Left ? Left : Right;
+    public DisplayLine? GetLine(CompareSide side) => side switch
+    {
+        CompareSide.Left => Left,
+        CompareSide.Right => Right,
+        CompareSide.Base => Base,
+        _ => Result,
+    };
 }
 
 /// <summary>Loads and caches the rows that are on screen. Create a new instance when the session changes.</summary>
-public sealed class DisplayRows(TextCompareSession session)
+public sealed class DisplayRows(ITextSession session)
 {
     /// <summary>Only this much of a line is shown, so a file with a single gigantic line stays usable.</summary>
     public const int MaxLineBytes = 32 * 1024;
@@ -106,27 +112,31 @@ public sealed class DisplayRows(TextCompareSession session)
     {
         try
         {
-            string? left = GetText(session.Left, row.LeftLine, out bool leftIsCut);
-            string? right = GetText(session.Right, row.RightLine, out bool rightIsCut);
-            var (leftSpans, rightSpans) = row.Kind == RowKind.Changed
-                ? InlineDiff.Compare(left!, right!, session.Options)
-                : ([], []);
+            var left = GetText(CompareSide.Left);
+            var right = GetText(CompareSide.Right);
+            var middle = GetText(CompareSide.Base);
+            var (leftSpans, baseSpans, rightSpans) = session.FindHighlights(row, left.Text, middle.Text, right.Text);
             return new DisplayRow(
-                row,
-                left is null ? null : new DisplayLine(left, leftSpans, leftIsCut),
-                right is null ? null : new DisplayLine(right, rightSpans, rightIsCut));
+                row, Prepare(left, leftSpans), Prepare(right, rightSpans), Prepare(middle, baseSpans), Prepare(GetText(CompareSide.Result), []));
         }
         catch (IOException e)
         {
             // Drawing must not fail because a network drive went away.
             var message = new DisplayLine($"[{e.Message}]", []);
-            return new DisplayRow(row, row.LeftLine < 0 ? null : message, row.RightLine < 0 ? null : message);
-        }
-    }
+            return new DisplayRow(row, Show(CompareSide.Left), Show(CompareSide.Right), Show(CompareSide.Base), Show(CompareSide.Result));
 
-    private static string? GetText(TextDocument document, int line, out bool isCut)
-    {
-        isCut = line >= 0 && document.GetLineLength(line) > MaxLineBytes;
-        return line < 0 ? null : document.GetLineText(line, MaxLineBytes);
+            DisplayLine? Show(CompareSide side) => row.GetLine(side) < 0 ? null : message;
+        }
+
+        (string? Text, bool IsCut) GetText(CompareSide side)
+        {
+            int line = row.GetLine(side);
+            if (line < 0) return default;
+            var document = session.GetDocument(side);
+            return (document.GetLineText(line, MaxLineBytes), document.GetLineLength(line) > MaxLineBytes);
+        }
+
+        static DisplayLine? Prepare((string? Text, bool IsCut) line, IReadOnlyList<TextSpan> spans) =>
+            line.Text is null ? null : new DisplayLine(line.Text, spans, line.IsCut);
     }
 }

@@ -172,7 +172,7 @@ public class TextComparerTests
 
             // Applying the hunks to the right must reproduce the left file.
             var copied = rightDocument.ReplaceLines(
-                diff.Hunks.Select(h => (h.RightStart, h.RightCount, h.LeftStart, h.LeftCount)), leftDocument, options.IgnoreLineEndings);
+                diff.Hunks.Select(h => new LineEdit(h.RightStart, h.RightCount, leftDocument, h.LeftStart, h.LeftCount)), options.IgnoreLineEndings);
             var stream = new MemoryStream();
             TextDocumentWriter.Write(copied, stream);
             string result = Encoding.UTF8.GetString(stream.ToArray());
@@ -188,7 +188,7 @@ public class TextComparerTests
 
     internal static void AssertRowsCoverEveryLine(TextDiff diff, TextDocument left, TextDocument right)
     {
-        var rows = new RowMap(diff, left.LineCount, right.LineCount);
+        var rows = new RowMap(diff, left.LineCount);
         AssertRowsCoverEveryLine(rows, diff, left, right);
         AssertFilteredRows(diff, left, right);
     }
@@ -197,10 +197,10 @@ public class TextComparerTests
     private static void AssertFilteredRows(TextDiff diff, TextDocument left, TextDocument right)
     {
         const int context = 2;
-        var all = new RowMap(diff, left.LineCount, right.LineCount);
+        var all = new RowMap(diff, left.LineCount);
         int asked = left.LineCount / 2;
         long askedRow = all.GetRow(CompareSide.Left, asked);
-        var filtered = new RowMap(diff, left.LineCount, right.LineCount, context, asked);
+        var filtered = new RowMap(diff, left.LineCount, context, asked);
 
         var isShown = new bool[all.RowCount];
         for (long row = 0; row < all.RowCount; row++)
@@ -283,7 +283,7 @@ public class TextComparerTests
     public void AlignsEditedLinesInsideABlock()
     {
         var diff = Compare("start\nint count = 0;\nend", "start\n// brand new comment\nint count = 10;\nend");
-        var rows = new RowMap(diff, 3, 4);
+        var rows = new RowMap(diff, 3);
         Assert.Equal(new DiffRow(RowKind.RightOnly, -1, 1, 0), rows[1]);
         Assert.Equal(new DiffRow(RowKind.Changed, 1, 2, 0), rows[2]);
     }

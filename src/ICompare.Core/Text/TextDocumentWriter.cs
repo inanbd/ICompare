@@ -23,7 +23,8 @@ public static class TextDocumentWriter
     public static void Save(TextDocument document, string path, TextFormat? format = null, CancellationToken cancellationToken = default)
     {
         // Follow symbolic links so that the link itself is not replaced by a regular file.
-        string target = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? Path.GetFullPath(path);
+        var file = new FileInfo(path);
+        string target = file.LinkTarget is null ? file.FullName : file.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
         string temporary = Path.Combine(Path.GetDirectoryName(target)!, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
         try
         {

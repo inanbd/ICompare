@@ -4,18 +4,14 @@ using ICompare.Core.Text;
 
 namespace ICompare.Core;
 
-public enum CompareSide
-{
-    Left,
-    Right,
-}
-
 /// <summary>
 /// Two open files, their differences and the user's edits. Methods must be called from one thread at a
 /// time; the slow ones do their work in the background and change the session only when they succeed.
 /// </summary>
-public sealed class TextCompareSession : IDisposable
+public sealed class TextCompareSession : ITextSession, IDisposable
 {
+    private static readonly CompareSide[] BothSides = [CompareSide.Left, CompareSide.Right];
+
     private const int MaxUndoSteps = 1000;
 
     /// <summary>Results with more differences than this are kept only for the latest steps.</summary>
@@ -63,7 +59,8 @@ public sealed class TextCompareSession : IDisposable
     public RowMap Rows { get; private set; }
     public CompareOptions Options => _state.Options;
 
-    /// <summary>The cursor. Undo and redo restore it, so it belongs to the session and not to the view.</summary>
+    public IReadOnlyList<CompareSide> Sides => BothSides;
+
     public TextSelection Selection { get; set; }
 
     /// <summary>True after typing, until <see cref="RefineAsync"/> has compared the whole files again.</summary>
@@ -92,13 +89,13 @@ public sealed class TextCompareSession : IDisposable
         TextSource? left = null, right = null;
         try
         {
-            left = await TextSource.OpenAsync(leftPath, null, Scale(progress, 0, 0.2), cancellationToken).ConfigureAwait(false);
-            right = await TextSource.OpenAsync(rightPath, null, Scale(progress, 0.2, 0.4), cancellationToken).ConfigureAwait(false);
+            left = await TextSource.OpenAsync(leftPath, null, progress.Part(0, 0.2), cancellationToken).ConfigureAwait(false);
+            right = await TextSource.OpenAsync(rightPath, null, progress.Part(0.2, 0.4), cancellationToken).ConfigureAwait(false);
 
             // A file without any line break has no ending of its own, so it follows the other file.
             var leftDocument = new TextDocument(left, Known(right.Lines.DominantEnding));
             var rightDocument = new TextDocument(right, Known(left.Lines.DominantEnding));
-            var state = await CompareAsync(leftDocument, rightDocument, options, Scale(progress, 0.4, 1), cancellationToken)
+            var state = await CompareAsync(leftDocument, rightDocument, options, progress.Part(0.4, 1), cancellationToken)
                 .ConfigureAwait(false);
             return new TextCompareSession(left, right, state);
         }
@@ -118,6 +115,8 @@ public sealed class TextCompareSession : IDisposable
 
     /// <summary>False if the side is empty because there is no such file. Then it cannot be edited or saved.</summary>
     public bool HasFile(CompareSide side) => !NoFile.Is(GetPath(side));
+
+    public string? GetObstacle(CompareSide side) => HasFile(side) ? null : "There is no file on this side.";
 
     /// <summary>The encoding the side is saved in.</summary>
     public TextFormat GetFormat(CompareSide side) => _formats[(int)side];
@@ -148,15 +147,13 @@ public sealed class TextCompareSession : IDisposable
         bool adopt = Options.IgnoreLineEndings;
         var left = target == CompareSide.Right
             ? Left
-            : Left.ReplaceLines(Diff.Hunks.Select(h => (h.LeftStart, h.LeftCount, h.RightStart, h.RightCount)), Right, adopt);
+            : Left.ReplaceLines(Diff.Hunks.Select(h => new LineEdit(h.LeftStart, h.LeftCount, Right, h.RightStart, h.RightCount)), adopt);
         var right = target == CompareSide.Left
             ? Right
-            : Right.ReplaceLines(Diff.Hunks.Select(h => (h.RightStart, h.RightCount, h.LeftStart, h.LeftCount)), Left, adopt);
+            : Right.ReplaceLines(Diff.Hunks.Select(h => new LineEdit(h.RightStart, h.RightCount, Left, h.LeftStart, h.LeftCount)), adopt);
         Apply(left, right, new TextDiff([], [], isIdentical: false));
     }
 
-    /// <summary>Replaces a range of text and puts the cursor behind it. An empty range inserts.</summary>
-    /// <param name="kind">Edits of the same kind that directly follow each other are undone together.</param>
     public void ReplaceText(TextSelection range, string text, EditKind kind = EditKind.Other)
     {
         var (start, end) = (range.Start, range.End);
@@ -176,7 +173,6 @@ public sealed class TextCompareSession : IDisposable
         SetState(new State(left, right, diff, Options, IsApproximate: true));
     }
 
-    /// <summary>Makes the next edit a separate undo step. Call it when the user moves the cursor.</summary>
     public void EndEditGroup() => _lastEdit = null;
 
     public async Task UndoAsync(CancellationToken cancellationToken = default)
@@ -229,7 +225,6 @@ public sealed class TextCompareSession : IDisposable
         else SetState(refined);
     }
 
-    /// <summary>Shows a hidden line and some lines around it.</summary>
     public void Reveal(CompareSide side, int line)
     {
         if (!Rows.IsAnyHidden(side, line, line)) return;
@@ -261,6 +256,14 @@ public sealed class TextCompareSession : IDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    public (IReadOnlyList<TextSpan> Left, IReadOnlyList<TextSpan> Base, IReadOnlyList<TextSpan> Right) FindHighlights(
+        in DiffRow row, string? left, string? middle, string? right)
+    {
+        if (row.Kind != RowKind.Changed) return ([], [], []);
+        var (leftSpans, rightSpans) = InlineDiff.Compare(left!, right!, Options);
+        return (leftSpans, [], rightSpans);
+    }
+
     public void Dispose()
     {
         foreach (var source in _sources) source.Dispose();
@@ -268,7 +271,7 @@ public sealed class TextCompareSession : IDisposable
 
     private void ThrowIfThereIsNoFile(CompareSide side)
     {
-        if (!HasFile(side)) throw new InvalidOperationException("There is no file on this side.");
+        if (GetObstacle(side) is { } obstacle) throw new InvalidOperationException(obstacle);
     }
 
     private void Apply(TextDocument left, TextDocument right, TextDiff diff)
@@ -307,32 +310,17 @@ public sealed class TextCompareSession : IDisposable
     private void SetState(State state)
     {
         _state = state;
-        Selection = Selection with { Anchor = Clamp(Selection.Anchor), Caret = Clamp(Selection.Caret) };
+        Selection = Selection.ClampTo(GetDocument(Selection.Side));
         Rows = CreateRows(Selection);
         Changed?.Invoke(this, EventArgs.Empty);
-
-        TextPosition Clamp(TextPosition position)
-        {
-            var document = GetDocument(Selection.Side);
-            int line = Math.Min(position.Line, document.LineCount - 1);
-            if (position.Column == 0) return new TextPosition(line, 0);
-            try
-            {
-                return new TextPosition(line, Math.Min(position.Column, document.GetLineText(line, DisplayRows.MaxLineBytes).Length));
-            }
-            catch (IOException)
-            {
-                return new TextPosition(line, 0);
-            }
-        }
     }
 
     /// <param name="visible">Keeps the line with the cursor on screen even if it is not near a difference.</param>
     private RowMap CreateRows(TextSelection? visible)
     {
-        if (!_showsOnlyDifferences) return new RowMap(Diff, Left.LineCount, Right.LineCount);
+        if (!_showsOnlyDifferences) return new RowMap(Diff, Left.LineCount);
         int? line = visible is { } selection ? ToLeftLine(selection.Side, selection.Caret.Line) : null;
-        return new RowMap(Diff, Left.LineCount, Right.LineCount, ContextLines, line);
+        return new RowMap(Diff, Left.LineCount, ContextLines, line);
     }
 
     /// <summary>The left line that equals the given line, or null if the line is part of a difference.</summary>
@@ -365,12 +353,4 @@ public sealed class TextCompareSession : IDisposable
             var diff = TextComparer.Compare(left, right, options, progress, cancellationToken);
             return new State(left, right, diff, options, IsApproximate: false);
         }, cancellationToken);
-
-    private static IProgress<double>? Scale(IProgress<double>? progress, double from, double to) =>
-        progress is null ? null : new ScaledProgress(progress, from, to);
-
-    private sealed class ScaledProgress(IProgress<double> target, double from, double to) : IProgress<double>
-    {
-        public void Report(double value) => target.Report(from + value * (to - from));
-    }
 }

@@ -7,6 +7,8 @@ namespace ICompare.Core.Tests;
 
 public sealed class TextEditorTests : IDisposable
 {
+    private static TextCompareSession Session(TextEditor editor) => (TextCompareSession)editor.Session;
+
     private readonly string _folder = Directory.CreateTempSubdirectory("icompare-editor").FullName;
     private readonly List<TextCompareSession> _sessions = [];
     private readonly List<string> _refusals = [];
@@ -37,7 +39,7 @@ public sealed class TextEditorTests : IDisposable
     }
 
     private static void Click(TextEditor editor, CompareSide side, int line, int column, bool extend = false) =>
-        editor.SetCaret(side, editor.Session.Rows.GetRow(side, line), column, extend);
+        editor.SetCaret(side, Session(editor).Rows.GetRow(side, line), column, extend);
 
     [Theory]
     [InlineData(false, true)]
@@ -54,7 +56,7 @@ public sealed class TextEditorTests : IDisposable
         for (int round = 0; round < 60; round++)
         {
             var editor = await Open(RandomText(random.Next(20)), RandomText(random.Next(20)), new CompareOptions { IgnoreLineEndings = ignoreEndings });
-            var session = editor.Session;
+            var session = Session(editor);
             session.ShowsOnlyDifferences = filtered;
             var history = new Stack<(string Left, string Right, TextSelection Selection)>();
             for (int step = 0; step < 15; step++)
@@ -125,9 +127,9 @@ public sealed class TextEditorTests : IDisposable
         editor.Delete(-1, false);
         editor.Type("t");
         editor.Type("w");
-        Assert.Single(editor.Session.Diff.Hunks);
+        Assert.Single(Session(editor).Diff.Hunks);
         editor.Type("o");
-        Assert.Empty(editor.Session.Diff.Hunks);
+        Assert.Empty(Session(editor).Diff.Hunks);
         Assert.Equal(new TextPosition(1, 3), editor.Selection.Caret);
     }
 
@@ -142,24 +144,24 @@ public sealed class TextEditorTests : IDisposable
         editor.Delete(-1, false);
 
         var texts = new List<string>();
-        while (editor.Session.CanUndo)
+        while (Session(editor).CanUndo)
         {
-            await editor.Session.UndoAsync();
-            texts.Add(GetText(editor.Session.Right));
+            await Session(editor).UndoAsync();
+            texts.Add(GetText(Session(editor).Right));
         }
 
         Assert.Equal(["hello big world", "hello big ", "hello ", ""], texts);
-        await editor.Session.RedoAsync();
-        Assert.Equal("hello ", GetText(editor.Session.Right));
+        await Session(editor).RedoAsync();
+        Assert.Equal("hello ", GetText(Session(editor).Right));
 
         // Moving the cursor or saving ends a group.
         editor.MoveToLineEnd(false);
         editor.Type("a");
-        await editor.Session.SaveAsync(CompareSide.Right);
+        await Session(editor).SaveAsync(CompareSide.Right);
         editor.Type("b");
-        await editor.Session.UndoAsync();
-        Assert.Equal("hello a", GetText(editor.Session.Right));
-        Assert.False(editor.Session.IsModified(CompareSide.Right));
+        await Session(editor).UndoAsync();
+        Assert.Equal("hello a", GetText(Session(editor).Right));
+        Assert.False(Session(editor).IsModified(CompareSide.Right));
     }
 
     [Fact]
@@ -168,13 +170,13 @@ public sealed class TextEditorTests : IDisposable
         var editor = await Open("x", "a\r\nb\nc\r\nd");
         Click(editor, CompareSide.Right, 1, 1);
         editor.Type("!");
-        Assert.Equal("a\r\nb!\nc\r\nd", GetText(editor.Session.Right));
+        Assert.Equal("a\r\nb!\nc\r\nd", GetText(Session(editor).Right));
         editor.InsertNewLine();
-        Assert.Equal("a\r\nb!\r\n\nc\r\nd", GetText(editor.Session.Right));
+        Assert.Equal("a\r\nb!\r\n\nc\r\nd", GetText(Session(editor).Right));
 
         // Form feeds and Unicode separators are text here and not line breaks.
         editor.Paste("\f\u2028");
-        Assert.Contains("\n\f\u2028\n", GetText(editor.Session.Right));
+        Assert.Contains("\n\f\u2028\n", GetText(Session(editor).Right));
     }
 
     [Fact]
@@ -183,14 +185,14 @@ public sealed class TextEditorTests : IDisposable
         var editor = await Open("é", "é", rightFormat: TextFormat.Windows1252);
         Click(editor, CompareSide.Right, 0, 1);
         editor.Type("ü");
-        await editor.Session.SaveAsync(CompareSide.Right);
-        Assert.Equal([0xE9, 0xFC], File.ReadAllBytes(editor.Session.GetPath(CompareSide.Right)));
+        await Session(editor).SaveAsync(CompareSide.Right);
+        Assert.Equal([0xE9, 0xFC], File.ReadAllBytes(Session(editor).GetPath(CompareSide.Right)));
 
         editor.Type("漢");
-        Assert.Equal("éü漢", editor.Session.Right.GetLineText(0));
-        await Assert.ThrowsAsync<UnrepresentableTextException>(() => editor.Session.SaveAsync(CompareSide.Right));
-        await editor.Session.SaveAsync(CompareSide.Right, TextFormat.Utf8);
-        Assert.Equal("éü漢", File.ReadAllText(editor.Session.GetPath(CompareSide.Right)));
+        Assert.Equal("éü漢", Session(editor).Right.GetLineText(0));
+        await Assert.ThrowsAsync<UnrepresentableTextException>(() => Session(editor).SaveAsync(CompareSide.Right));
+        await Session(editor).SaveAsync(CompareSide.Right, TextFormat.Utf8);
+        Assert.Equal("éü漢", File.ReadAllText(Session(editor).GetPath(CompareSide.Right)));
     }
 
     [Fact]
@@ -234,14 +236,14 @@ public sealed class TextEditorTests : IDisposable
         var editor = await Open("x", "one two\nthree 😀");
         Click(editor, CompareSide.Right, 1, 8);
         editor.Delete(-1, false);
-        Assert.Equal("one two\nthree ", GetText(editor.Session.Right));
+        Assert.Equal("one two\nthree ", GetText(Session(editor).Right));
         editor.Delete(-1, true);
         editor.Delete(-1, false);
-        Assert.Equal("one two", GetText(editor.Session.Right));
+        Assert.Equal("one two", GetText(Session(editor).Right));
         Click(editor, CompareSide.Right, 0, 0);
         editor.Delete(-1, false);
         editor.Delete(1, true);
-        Assert.Equal("two", GetText(editor.Session.Right));
+        Assert.Equal("two", GetText(Session(editor).Right));
         Assert.Empty(_refusals);
     }
 
@@ -253,12 +255,12 @@ public sealed class TextEditorTests : IDisposable
         editor.InsertNewLine();
         editor.InsertTab();
         editor.Type("go");
-        Assert.Equal("\tif\n\t\tgo\nplain", GetText(editor.Session.Right));
+        Assert.Equal("\tif\n\t\tgo\nplain", GetText(Session(editor).Right));
 
         editor = await Open("x", "a");
         Click(editor, CompareSide.Right, 0, 1);
         editor.InsertTab();
-        Assert.Equal("a   ", GetText(editor.Session.Right));
+        Assert.Equal("a   ", GetText(Session(editor).Right));
     }
 
     [Fact]
@@ -300,7 +302,7 @@ public sealed class TextEditorTests : IDisposable
     {
         string text = string.Concat(Enumerable.Range(0, 100).Select(i => $"line {i}\n"));
         var editor = await Open(text, text.Replace("line 50\n", "changed\n"));
-        editor.Session.ShowsOnlyDifferences = true;
+        Session(editor).ShowsOnlyDifferences = true;
 
         // Line 47 is the first of the three lines of context.
         Click(editor, CompareSide.Right, 47, 0);
@@ -308,25 +310,25 @@ public sealed class TextEditorTests : IDisposable
         editor.SelectAll();
         editor.Type("x");
         Assert.Equal(2, _refusals.Count);
-        Assert.False(editor.Session.IsModified(CompareSide.Right));
+        Assert.False(Session(editor).IsModified(CompareSide.Right));
 
         // Line 53 is the last one before hidden lines. Deleting it as a whole does not change those.
         Click(editor, CompareSide.Right, 53, 0);
         editor.SelectLine();
         editor.Delete(1, false);
-        Assert.Equal(text.Replace("line 50\n", "changed\n").Replace("line 53\n", ""), GetText(editor.Session.Right));
-        await editor.Session.UndoAsync();
+        Assert.Equal(text.Replace("line 50\n", "changed\n").Replace("line 53\n", ""), GetText(Session(editor).Right));
+        await Session(editor).UndoAsync();
         Assert.Equal(2, _refusals.Count);
 
         // The cursor steps over hidden lines instead of vanishing in them.
         Click(editor, CompareSide.Right, 47, 0);
         editor.MoveHorizontally(-1, false, false);
-        Assert.False(editor.Session.Rows.IsAnyHidden(CompareSide.Right, editor.Selection.Caret.Line, editor.Selection.Caret.Line));
+        Assert.False(Session(editor).Rows.IsAnyHidden(CompareSide.Right, editor.Selection.Caret.Line, editor.Selection.Caret.Line));
 
-        editor.Session.Reveal(CompareSide.Right, 80);
-        Assert.False(editor.Session.Rows.IsAnyHidden(CompareSide.Right, 77, 83));
-        editor.Session.ShowsOnlyDifferences = false;
-        Assert.Equal(101, editor.Session.Rows.RowCount);
+        Session(editor).Reveal(CompareSide.Right, 80);
+        Assert.False(Session(editor).Rows.IsAnyHidden(CompareSide.Right, 77, 83));
+        Session(editor).ShowsOnlyDifferences = false;
+        Assert.Equal(101, Session(editor).Rows.RowCount);
     }
 
     [Fact]
@@ -340,7 +342,7 @@ public sealed class TextEditorTests : IDisposable
         editor.IsLocked = true;
         editor.Type("a");
         Assert.Single(_refusals);
-        Assert.False(editor.Session.CanUndo);
+        Assert.False(Session(editor).CanUndo);
     }
 
     [Fact]
@@ -349,7 +351,7 @@ public sealed class TextEditorTests : IDisposable
         // Files of this size stay on disk, so they can become unreadable at any time.
         string text = string.Concat(Enumerable.Repeat(new string('z', 99) + "\n", 170_000));
         var editor = await Open(text, "x");
-        using (var file = new FileStream(editor.Session.GetPath(CompareSide.Left), FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        using (var file = new FileStream(Session(editor).GetPath(CompareSide.Left), FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
         {
             file.SetLength(10);
         }
@@ -359,7 +361,7 @@ public sealed class TextEditorTests : IDisposable
         editor.InsertNewLine();
         editor.MoveHorizontally(1, true, false);
         Assert.NotEmpty(_refusals);
-        Assert.False(editor.Session.CanUndo);
+        Assert.False(Session(editor).CanUndo);
     }
 
     [Fact]
@@ -372,24 +374,24 @@ public sealed class TextEditorTests : IDisposable
         Click(editor, CompareSide.Right, 1, 0);
         for (int i = 0; i < 30; i++)
         {
-            expected.Push(editor.Session.Right.GetLineText(1));
+            expected.Push(Session(editor).Right.GetLineText(1));
             editor.Paste("x ");
         }
 
         // Older steps are compared again, which can group lines differently but must always be correct.
-        string last = editor.Session.Right.GetLineText(1);
+        string last = Session(editor).Right.GetLineText(1);
         while (expected.TryPop(out string? line))
         {
-            await editor.Session.UndoAsync();
-            Assert.Equal(line, editor.Session.Right.GetLineText(1));
-            TextCompareSessionTests.AssertHunksDescribeDocuments(editor.Session);
+            await Session(editor).UndoAsync();
+            Assert.Equal(line, Session(editor).Right.GetLineText(1));
+            TextCompareSessionTests.AssertHunksDescribeDocuments(Session(editor));
         }
 
-        Assert.False(editor.Session.CanUndo);
-        Assert.Equal(differences, editor.Session.Diff.Hunks.Length);
-        while (editor.Session.CanRedo) await editor.Session.RedoAsync();
-        Assert.Equal(last, editor.Session.Right.GetLineText(1));
-        TextCompareSessionTests.AssertHunksDescribeDocuments(editor.Session);
+        Assert.False(Session(editor).CanUndo);
+        Assert.Equal(differences, Session(editor).Diff.Hunks.Length);
+        while (Session(editor).CanRedo) await Session(editor).RedoAsync();
+        Assert.Equal(last, Session(editor).Right.GetLineText(1));
+        TextCompareSessionTests.AssertHunksDescribeDocuments(Session(editor));
     }
 
     [Fact]
@@ -398,16 +400,16 @@ public sealed class TextEditorTests : IDisposable
         var editor = await Open("a\nb", "a\nc");
         Click(editor, CompareSide.Right, 1, 1);
         editor.Type("1");
-        var refine = editor.Session.RefineAsync();
+        var refine = Session(editor).RefineAsync();
         editor.Type("2");
         await refine;
-        Assert.Equal("a\nc12", GetText(editor.Session.Right));
-        Assert.True(editor.Session.IsApproximate);
+        Assert.Equal("a\nc12", GetText(Session(editor).Right));
+        Assert.True(Session(editor).IsApproximate);
 
-        var options = editor.Session.SetOptionsAsync(new CompareOptions { IgnoreCase = true });
+        var options = Session(editor).SetOptionsAsync(new CompareOptions { IgnoreCase = true });
         editor.Type("3");
         await options;
-        Assert.Equal("a\nc123", GetText(editor.Session.Right));
-        Assert.True(editor.Session.Options.IgnoreCase);
+        Assert.Equal("a\nc123", GetText(Session(editor).Right));
+        Assert.True(Session(editor).Options.IgnoreCase);
     }
 }

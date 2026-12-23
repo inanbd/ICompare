@@ -7,6 +7,9 @@ namespace ICompare.Core.Text;
 /// <param name="AdoptEnding">Write these lines with the document's own line ending instead of their original one.</param>
 internal readonly record struct LinePiece(TextSource Source, int FirstLine, int Count, bool AdoptEnding);
 
+/// <summary>Lines of a document to replace, and the lines of another document to put in their place.</summary>
+internal readonly record struct LineEdit(int Start, int Count, TextDocument From, int FromStart, int FromCount);
+
 /// <summary>
 /// An editable view of a file, stored as runs of lines from the original files. Instances never change:
 /// an edit returns a new document that shares all file data with the old one, which makes undo free.
@@ -145,13 +148,12 @@ public sealed class TextDocument
     };
 
     /// <summary>Applies several replacements at once. They must be in ascending order and must not overlap.</summary>
-    internal TextDocument ReplaceLines(
-        IEnumerable<(int Start, int Count, int FromStart, int FromCount)> edits, TextDocument from, bool adoptEndings)
+    internal TextDocument ReplaceLines(IEnumerable<LineEdit> edits, bool adoptEndings)
     {
         bool adopt = adoptEndings && !Primary.Lines.HasMixedEndings;
         var pieces = ImmutableArray.CreateBuilder<LinePiece>();
         int position = 0;
-        foreach (var (start, count, fromStart, fromCount) in edits)
+        foreach (var (start, count, from, fromStart, fromCount) in edits)
         {
             AddRange(pieces, this, position, start - position, false);
             AddRange(pieces, from, fromStart, fromCount, adopt);

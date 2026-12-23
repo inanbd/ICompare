@@ -1,3 +1,5 @@
+using ICompare.Core.Text;
+
 namespace ICompare.Core.Editing;
 
 /// <summary>A place between two characters. Both numbers start at zero.</summary>
@@ -24,4 +26,24 @@ public readonly record struct TextSelection(CompareSide Side, TextPosition Ancho
     public TextPosition End => Anchor <= Caret ? Caret : Anchor;
 
     public bool IsEmpty => Anchor == Caret;
+
+    /// <summary>The same selection, moved to places that exist in the document.</summary>
+    internal TextSelection ClampTo(TextDocument document)
+    {
+        return this with { Anchor = Clamp(Anchor), Caret = Clamp(Caret) };
+
+        TextPosition Clamp(TextPosition position)
+        {
+            int line = Math.Min(position.Line, document.LineCount - 1);
+            if (position.Column == 0) return new TextPosition(line, 0);
+            try
+            {
+                return new TextPosition(line, Math.Min(position.Column, document.GetLineText(line, DisplayRows.MaxLineBytes).Length));
+            }
+            catch (IOException)
+            {
+                return new TextPosition(line, 0);
+            }
+        }
+    }
 }

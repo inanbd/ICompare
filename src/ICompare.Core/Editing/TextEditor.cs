@@ -19,7 +19,7 @@ public sealed class TextEditor
 
     private int? _preferredColumn;
 
-    public TextEditor(TextCompareSession session)
+    public TextEditor(ITextSession session)
     {
         Session = session;
         session.Changed += (_, _) => SetRow(session.Rows.GetRow(Side, Selection.Caret.Line));
@@ -31,7 +31,7 @@ public sealed class TextEditor
     /// <summary>Raised with an explanation when an edit is not possible.</summary>
     public event EventHandler<string>? Refused;
 
-    public TextCompareSession Session { get; }
+    public ITextSession Session { get; }
 
     public TextSelection Selection => Session.Selection;
 
@@ -45,11 +45,24 @@ public sealed class TextEditor
 
     private TextDocument Document => Session.GetDocument(Side);
 
-    /// <summary>Goes to the start of a row, on the current side if it has a line there.</summary>
+    /// <summary>
+    /// Goes to the start of a row, on the current side if it has a line there. The cursor stays in the result of
+    /// a merge in any case, because that is the text to work on.
+    /// </summary>
     public void GoToRow(long row)
     {
         var target = Session.Rows[row];
-        var side = target.GetLine(Side) >= 0 || target.GetLine(Other(Side)) < 0 ? Side : Other(Side);
+        var side = Side;
+        if (side != CompareSide.Result && target.GetLine(side) < 0)
+        {
+            foreach (var other in Session.Sides)
+            {
+                if (target.GetLine(other) < 0) continue;
+                side = other;
+                break;
+            }
+        }
+
         SetCaret(side, row, 0, extend: false);
     }
 
@@ -278,7 +291,7 @@ public sealed class TextEditor
     private string? GetObstacle(TextSelection range, string text)
     {
         if (IsLocked) return "";
-        if (!Session.HasFile(range.Side)) return "There is no file on this side.";
+        if (Session.GetObstacle(range.Side) is { } obstacle) return obstacle;
         if (Document.Primary.Bytes.Length > MaxFileSize)
         {
             return "Files over 100 MB cannot be typed in. You can still copy differences.";
@@ -355,8 +368,6 @@ public sealed class TextEditor
             return "";
         }
     }
-
-    private static CompareSide Other(CompareSide side) => side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
 
     // Emoji and accented letters can consist of several chars, which the cursor must not separate.
     private static int NextCharacter(string text, int index) => index + StringInfo.GetNextTextElementLength(text.AsSpan(index));
