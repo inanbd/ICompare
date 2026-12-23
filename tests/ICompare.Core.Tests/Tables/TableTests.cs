@@ -79,15 +79,31 @@ public sealed class TableTests : IDisposable
             <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="inlineStr"><is><t>When</t></is></c></row>
             <row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>0.30000000000000004</v></c><c r="C2" s="1"><v>45658</v></c></row>
             <row r="4"><c r="A4" t="b"><v>1</v></c><c r="B4" t="e"><v>#DIV/0!</v></c><c r="C4" s="1"><v>45658.5</v></c></row>
+            <row r="5"><c r="A5" s="2"><v>1.333333333333333</v></c><c r="B5" s="2"><v>0.0000173611111</v></c><c r="C5" s="3"><v>0.25</v></c></row>
             """), ("Empty", ""));
         using var table = Table.Open(path);
         Assert.Equal(["Orders", "Empty"], table.Sheets);
         Assert.Equal(("Orders", "Excel"), (table.Sheet, table.Description));
-        Assert.Equal("Name|Price|When/a\tb \"c\"\\nd|0.3|2025-01-01/||/TRUE|#DIV/0!|2025-01-01 12:00:00", Show(table));
+        Assert.Equal("Name|Price|When/a\tb \"c\"\\nd|0.3|2025-01-01/||/TRUE|#DIV/0!|2025-01-01 12:00:00/32:00:00|00:00:01.5|06:00:00", Show(table));
         using var other = Table.Open(path, "empty");
         Assert.Equal(("Empty", 0), (other.Sheet, other.RowCount));
         Assert.Equal(FileKind.Table, FileKinds.Detect(path, NoFile.Path));
     }
+
+    [Theory]
+    [InlineData(3 / 7.0, "0.428571428571429")]
+    [InlineData(0.4285714285714285, "0.428571428571429")]
+    [InlineData(0.428571428571429, "0.428571428571429")]
+    [InlineData(-3 / 7.0, "-0.428571428571429")]
+    [InlineData(0.1 + 0.2, "0.3")]
+    [InlineData(1234567890123.45, "1234567890123.45")]
+    [InlineData(123456789012345, "123456789012345")]
+    [InlineData(1e21, "1E+21")]
+    [InlineData(1.5e-20, "1.5E-20")]
+    [InlineData(0, "0")]
+    [InlineData(100, "100")]
+    [InlineData(double.NaN, "NaN")]
+    public void WritesNumbersLikeExcel(double number, string expected) => Assert.Equal(expected, Workbook.Format(number));
 
     [Fact]
     public void RefusesWhatIsNotATable()

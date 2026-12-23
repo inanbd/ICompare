@@ -126,14 +126,42 @@ internal static class Workbook
             null => "",
             string text => text,
 
-            // Excel calculates with 15 digits. More would show differences that it does not show itself.
-            double number => number.ToString("G15", CultureInfo.InvariantCulture),
+            double number => Format(number),
             bool isTrue => isTrue ? "TRUE" : "FALSE",
 
             // A time without a date belongs to the day before the calendar of Excel starts.
-            DateTime { Year: < 1900 } time => time.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-            DateTime date => date.ToString(date.TimeOfDay == default ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            DateTime { Year: < 1900 } time => time.ToString("HH:mm:ss.FFF", CultureInfo.InvariantCulture),
+            DateTime date => date.ToString(date.TimeOfDay == default ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss.FFF", CultureInfo.InvariantCulture),
+            TimeSpan duration => Format(duration),
             var other => Convert.ToString(other, CultureInfo.InvariantCulture) ?? "",
         };
+    }
+    /// <summary>
+    /// Writes a number with the 15 digits that Excel calculates with. More would show differences that Excel does
+    /// not show itself.
+    /// </summary>
+    /// <remarks>
+    /// Excel stores 17 digits, but many other programs 16. Rounding to 16 first gives the same text for both, even
+    /// if the last of them is a 5.
+    /// </remarks>
+    internal static string Format(double number)
+    {
+        const int digits = 15;
+        string text = number.ToString("E15", CultureInfo.InvariantCulture);
+        int decimals = digits - 1 - (double.IsFinite(number) ? int.Parse(text.AsSpan(text.IndexOf('E') + 1), CultureInfo.InvariantCulture) : digits);
+
+        // Outside of what a decimal number can hold exactly, being off by one digit is acceptable.
+        if (decimals is < 0 or > 27) return number.ToString("G15", CultureInfo.InvariantCulture);
+        decimal rounded = Math.Round(decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture), decimals, MidpointRounding.AwayFromZero);
+        return ((double)rounded).ToString("G15", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Writes a duration like 31:05:00, as Excel does. It is stored as a part of a day, so it is never exact.</summary>
+    private static string Format(TimeSpan duration)
+    {
+        duration = TimeSpan.FromMilliseconds(Math.Round(duration.TotalMilliseconds));
+        string sign = duration < TimeSpan.Zero ? "-" : "";
+        duration = duration.Duration();
+        return string.Create(CultureInfo.InvariantCulture, $"{sign}{(long)duration.TotalHours:00}:{duration.ToString(@"mm\:ss\.FFF", CultureInfo.InvariantCulture).TrimEnd('.')}");
     }
 }

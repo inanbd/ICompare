@@ -72,16 +72,27 @@ public sealed class TableCompareSession : IDisposable
         IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
         Task.Run(() =>
         {
+            // An Excel file is read by a single thread, so read both at the same time.
+            using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var opening = Task.Run(() => Table.Open(rightPath, rightSheet ?? leftSheet, null, stopping.Token), CancellationToken.None);
             Table? left = null, right = null;
             try
             {
-                left = Table.Open(leftPath, leftSheet, progress.Part(0, 0.25), cancellationToken);
-                right = Table.Open(rightPath, rightSheet ?? left.Sheet, progress.Part(0.25, 0.5), cancellationToken);
+                left = Table.Open(leftPath, leftSheet, progress.Part(0, 0.5), cancellationToken);
+                right = opening.GetAwaiter().GetResult();
+                if (rightSheet is null && right.Sheet != left.Sheet && right.Sheets.Contains(left.Sheet, StringComparer.OrdinalIgnoreCase))
+                {
+                    right.Dispose();
+                    right = Table.Open(rightPath, left.Sheet, null, cancellationToken);
+                }
+
                 options ??= new TableOptions();
                 return new TableCompareSession(left, right, options, TableComparer.Compare(left, right, options, progress.Part(0.5, 1), cancellationToken));
             }
             catch
             {
+                stopping.Cancel();
+                if (right is null) _ = DisposeAsync(opening);
                 left?.Dispose();
                 right?.Dispose();
                 throw;
@@ -258,6 +269,19 @@ public sealed class TableCompareSession : IDisposable
     public void Dispose()
     {
         foreach (var table in _tables) table.Dispose();
+    }
+
+    /// <summary>Closes a table that is still being opened, but not needed any more.</summary>
+    private static async Task DisposeAsync(Task<Table> opening)
+    {
+        try
+        {
+            (await opening.ConfigureAwait(false)).Dispose();
+        }
+        catch (Exception)
+        {
+            // There is nothing to close, and the user already sees another error.
+        }
     }
 
     private static CompareSide Other(CompareSide side) => side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;

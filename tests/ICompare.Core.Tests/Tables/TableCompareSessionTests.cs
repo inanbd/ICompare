@@ -161,6 +161,34 @@ public class TableCompareSessionTests
     }
 
     [Fact]
+    public async Task OpensTheSheetWithTheSameName()
+    {
+        string folder = Directory.CreateTempSubdirectory("icompare-tests").FullName;
+        try
+        {
+            string left = Path.Combine(folder, "a.xlsx"), right = Path.Combine(folder, "b.xlsx"), text = Path.Combine(folder, "c.csv");
+            WorkbookWriter.Write(left, ("Two", "<row r=\"1\"><c r=\"A1\"><v>2</v></c></row>"), ("Three", ""));
+            WorkbookWriter.Write(right, ("One", ""), ("two", "<row r=\"1\"><c r=\"A1\"><v>2</v></c></row>"));
+            File.WriteAllText(text, "2\n");
+            using var session = await TableCompareSession.OpenAsync(left, right);
+            Assert.Equal(("Two", "two", false), (session.Left.Sheet, session.Right.Sheet, session.Diff.HasDifferences));
+            using var other = await TableCompareSession.OpenAsync(left, right, leftSheet: "Two", rightSheet: "One");
+            Assert.Equal((1, 0), (other.Left.RowCount, other.Right.RowCount));
+            using var mixed = await TableCompareSession.OpenAsync(text, right, rightSheet: "two");
+            Assert.False(mixed.Diff.HasDifferences);
+
+            File.WriteAllBytes(text, [0, 0, 0, 1]);
+            await Assert.ThrowsAsync<NotSupportedException>(() => TableCompareSession.OpenAsync(text, right));
+            await Assert.ThrowsAsync<NotSupportedException>(() => TableCompareSession.OpenAsync(right, text));
+            await Assert.ThrowsAsync<FileNotFoundException>(() => TableCompareSession.OpenAsync(right, left + "x"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void OneSideCanBeMissing()
     {
         using var session = TableCompareSession.FromText(Prices, "");

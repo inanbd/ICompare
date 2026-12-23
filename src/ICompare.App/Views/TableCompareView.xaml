@@ -28,7 +28,7 @@
             <Setter Property="IsReadOnly" Value="True" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="AcceptsReturn" Value="True" />
-            <Setter Property="Height" Value="46" />
+            <Setter Property="Height" Value="54" />
             <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
         </Style>
     </views:FileTabView.Resources>
