@@ -35,6 +35,7 @@ jobs:
         run: dotnet test tests/ICompare.Core.Tests -c Release --no-build
 
       - name: Test the app
+        if: success() || failure()
         run: dotnet test tests/ICompare.App.Tests -c Release --no-build
 
       - name: Publish

@@ -117,23 +117,44 @@ public sealed class TextCompareSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task CanOverwriteAFileThatWasReplaced()
+    public async Task SmallFilesCanBeReplacedOrRewrittenWhileOpen()
     {
-        using var session = await Open("a\n", "b\n");
+        using var session = await Open("a\nsame\n", "b\nsame\n");
         session.CopyAllHunks(CompareSide.Right);
         string path = session.GetPath(CompareSide.Right);
+
+        // Windows refuses this move if the file is still open.
         File.Move(Write("newer.txt", "written elsewhere\n"u8.ToArray()), path, overwrite: true);
+        File.AppendAllText(path, "and appended\n");
 
         var error = await Assert.ThrowsAsync<SourceChangedException>(() => session.SaveAsync(CompareSide.Right));
         Assert.True(error.CanOverwrite);
         await session.SaveAsync(CompareSide.Right, overwriteExternalChanges: true);
-        Assert.Equal("a\n", File.ReadAllText(path));
+        Assert.Equal("a\nsame\n", File.ReadAllText(path));
+    }
+
+    /// <summary>Text just too big to be held in memory, starting with the given line.</summary>
+    private static string LargeText(string firstLine) =>
+        firstLine + "\n" + string.Concat(Enumerable.Repeat(new string('x', 1023) + "\n", FileByteSource.MaxLoadedSize / 1024));
+
+    [Fact]
+    public async Task CanOverwriteALargeFileThatWasReplaced()
+    {
+        using var session = await Open(LargeText("a"), LargeText("b"));
+        session.CopyAllHunks(CompareSide.Right);
+        string path = session.GetPath(CompareSide.Right);
+        File.Replace(Write("newer.txt", "written elsewhere\n"u8.ToArray()), path, null);
+
+        var error = await Assert.ThrowsAsync<SourceChangedException>(() => session.SaveAsync(CompareSide.Right));
+        Assert.True(error.CanOverwrite);
+        await session.SaveAsync(CompareSide.Right, overwriteExternalChanges: true);
+        Assert.True(LargeText("a") == File.ReadAllText(path));
     }
 
     [Fact]
-    public async Task NeverSavesFromAFileThatWasModifiedInPlace()
+    public async Task NeverSavesFromALargeFileThatWasModifiedInPlace()
     {
-        using var session = await Open("a\nsame\n", "b\nsame\n");
+        using var session = await Open(LargeText("a"), LargeText("b"));
         session.CopyAllHunks(CompareSide.Right);
         string path = session.GetPath(CompareSide.Right);
         File.WriteAllText(path, "completely different content\n");

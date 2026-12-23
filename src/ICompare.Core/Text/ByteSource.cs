@@ -36,13 +36,23 @@ public abstract class ByteSource : IDisposable
 }
 
 /// <summary>
-/// Reads a file with positional reads. Memory mapping is avoided on purpose: a dropped network drive
-/// would then crash the process instead of raising an IOException, and a mapped file cannot be saved
-/// by other programs while it is open here.
+/// Reads a file. Small files are loaded and closed at once, so other programs can replace them freely.
+/// Large files stay open and are read on demand.
 /// </summary>
+/// <remarks>
+/// Large files are not memory mapped on purpose: a dropped network drive would then crash the process
+/// instead of raising an IOException.
+/// </remarks>
 public sealed class FileByteSource : ByteSource
 {
+    /// <summary>
+    /// Files up to this size are held in memory. While a file is open, Windows does not let other programs
+    /// rename a new version over it, which would get in the way of editors and Git.
+    /// </summary>
+    internal const int MaxLoadedSize = 16 * 1024 * 1024;
+
     private readonly Microsoft.Win32.SafeHandles.SafeFileHandle _handle;
+    private readonly byte[]? _content;
 
     public FileByteSource(string path)
     {
@@ -52,6 +62,13 @@ public sealed class FileByteSource : ByteSource
         {
             Length = RandomAccess.GetLength(_handle);
             Stamp = new FileStamp(Length, File.GetLastWriteTimeUtc(_handle));
+            if (Length > MaxLoadedSize) return;
+
+            var content = new byte[Length];
+            ReadFile(0, content);
+            if (!IsIntact) throw new SourceChangedException($"'{Path}' was modified while it was being read.");
+            _content = content;
+            _handle.Dispose();
         }
         catch
         {
@@ -66,29 +83,32 @@ public sealed class FileByteSource : ByteSource
 
     public FileStamp Stamp { get; }
 
-    public override void Read(long offset, Span<byte> buffer)
-    {
-        while (!buffer.IsEmpty)
-        {
-            int read = RandomAccess.Read(_handle, buffer, offset);
-            if (read == 0)
-            {
-                throw new SourceChangedException($"'{Path}' became shorter while it was being read.");
-            }
-
-            offset += read;
-            buffer = buffer[read..];
-        }
-    }
-
     /// <remarks>
     /// This asks the open handle, not the path. Programs that save by swapping in a new file leave the
     /// opened version readable, while programs that rewrite the file in place do not.
     /// </remarks>
     public override bool IsIntact =>
-        RandomAccess.GetLength(_handle) == Stamp.Length && File.GetLastWriteTimeUtc(_handle) == Stamp.ModifiedUtc;
+        _content is not null
+        || (RandomAccess.GetLength(_handle) == Stamp.Length && File.GetLastWriteTimeUtc(_handle) == Stamp.ModifiedUtc);
+
+    public override void Read(long offset, Span<byte> buffer)
+    {
+        if (_content is null) ReadFile(offset, buffer);
+        else _content.AsSpan((int)offset, buffer.Length).CopyTo(buffer);
+    }
 
     public override void Dispose() => _handle.Dispose();
+
+    private void ReadFile(long offset, Span<byte> buffer)
+    {
+        while (!buffer.IsEmpty)
+        {
+            int read = RandomAccess.Read(_handle, buffer, offset);
+            if (read == 0) throw new SourceChangedException($"'{Path}' became shorter while it was being read.");
+            offset += read;
+            buffer = buffer[read..];
+        }
+    }
 }
 
 /// <summary>Bytes held in memory.</summary>
