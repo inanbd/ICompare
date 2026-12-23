@@ -95,7 +95,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         {
             string left = GetFileName(LeftPath), right = GetFileName(RightPath);
             string title = IsEmpty ? "New comparison" : left == right ? left : $"{left} ↔ {right}";
-            return HasUnsavedChanges ? title + " •" : title;
+            return HasUnsavedChanges ? "• " + title : title;
         }
     }
 

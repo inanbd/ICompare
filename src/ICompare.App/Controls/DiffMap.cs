@@ -29,10 +29,13 @@ public sealed class DiffMap : DiffElement
         // Work per pixel and not per difference, because there can be millions of them.
         var rows = session.Rows;
         double scale = Scale;
+        int drawn = -1;
         for (double y = 0; y < ActualHeight;)
         {
             int hunk = rows.FindHunkAfter((long)Math.Floor(y / scale) - 1);
             if (hunk < 0) break;
+            if (hunk == drawn && ++hunk == session.Diff.Hunks.Length) break;
+            drawn = hunk;
             long first = rows.GetHunkRow(hunk);
             double top = Math.Max(y, Math.Floor(first * scale));
             double height = Math.Max(2, Math.Ceiling(rows.GetHunkRowCount(hunk) * scale));

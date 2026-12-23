@@ -150,7 +150,7 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         Assert.Equal(0, tab.Session!.Rows[tab.SelectedRow].Hunk);
         tab.CopyToRightCommand.Execute(null);
         Assert.True(tab.IsRightModified);
-        Assert.EndsWith("•", tab.Title);
+        Assert.StartsWith("•", tab.Title);
         Assert.Equal(0, tab.Session.Rows[tab.SelectedRow].Hunk);
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "edited");
