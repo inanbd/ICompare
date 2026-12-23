@@ -152,8 +152,8 @@ public static class TextDocumentWriter
     /// <summary>Converts between encodings and fails instead of substituting characters.</summary>
     private sealed class Transcoder(TextFormat from, TextFormat to)
     {
-        private readonly Decoder _decoder = Strict(from).GetDecoder();
-        private readonly Encoder _encoder = Strict(to).GetEncoder();
+        private readonly Decoder _decoder = from.CreateStrictEncoding().GetDecoder();
+        private readonly Encoder _encoder = to.CreateStrictEncoding().GetEncoder();
         private readonly char[] _chars = new char[from.Encoding.GetMaxCharCount(BufferSize)];
         private byte[] _bytes = [];
 
@@ -174,14 +174,6 @@ public static class TextDocumentWriter
                 int bytes = _encoder.GetBytes(_chars.AsSpan(0, chars), _bytes, last);
                 stream.Write(_bytes, 0, bytes);
             }
-        }
-
-        private static Encoding Strict(TextFormat format)
-        {
-            var encoding = (Encoding)format.Encoding.Clone();
-            encoding.EncoderFallback = EncoderFallback.ExceptionFallback;
-            encoding.DecoderFallback = DecoderFallback.ExceptionFallback;
-            return encoding;
         }
     }
 }

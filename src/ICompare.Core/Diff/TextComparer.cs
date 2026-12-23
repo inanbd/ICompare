@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.IO.Hashing;
 using System.Security.Cryptography;
 using ICompare.Core.Text;
 
@@ -9,6 +8,8 @@ namespace ICompare.Core.Diff;
 public static class TextComparer
 {
     private const int CompareBlockSize = 1024 * 1024;
+    private const int MaxUpdatedLines = 20_000;
+    private const int UpdateContext = 50;
 
     public static Task<TextDiff> CompareAsync(
         TextDocument left, TextDocument right, CompareOptions options,
@@ -25,22 +26,116 @@ public static class TextComparer
             return new TextDiff([], [], isIdentical: true);
         }
 
-        var sources = left.Pieces.Concat(right.Pieces).Select(piece => piece.Source).Distinct().ToList();
-        bool raw = options.ComparesTextExactly && sources.All(source => source.Format.CodePage == sources[0].Format.CodePage);
+        var (hunks, alignments) = FindDifferences(left, right, options, progress, cancellationToken);
+        return new TextDiff([.. hunks], alignments, isIdentical: false);
+    }
+
+    /// <summary>
+    /// Updates a comparison after <paramref name="oldCount"/> lines of one side were replaced by
+    /// <paramref name="newCount"/> lines, by comparing only the surroundings of the edit again. The result is
+    /// correct, but a full comparison may find a more compact one.
+    /// </summary>
+    internal static TextDiff Update(
+        TextDiff diff, TextDocument left, TextDocument right, CompareSide side, int start, int oldCount, int newCount, CompareOptions options)
+    {
+        // Work with "edited" and "other" line numbers, so that both sides share one implementation.
+        bool isLeft = side == CompareSide.Left;
+        var hunks = diff.Hunks;
+        int EditedStart(DiffHunk hunk) => isLeft ? hunk.LeftStart : hunk.RightStart;
+        int EditedEnd(DiffHunk hunk) => isLeft ? hunk.LeftEnd : hunk.RightEnd;
+        int OtherEnd(DiffHunk hunk) => isLeft ? hunk.RightEnd : hunk.LeftEnd;
+
+        // Hunks [first, last) overlap or touch the edited lines and are replaced.
+        int first = FindFirst(hunk => EditedEnd(hunk) >= start);
+        int last = first;
+        while (last < hunks.Length && EditedStart(hunks[last]) <= start + oldCount) last++;
+
+        // Between hunks both sides run in parallel, so an edge keeps the distance to the nearest hunk.
+        int before = first == 0 ? 0 : EditedEnd(hunks[first - 1]) - OtherEnd(hunks[first - 1]);
+        int after = last == 0 ? 0 : EditedEnd(hunks[last - 1]) - OtherEnd(hunks[last - 1]);
+        int editedStart = first == last ? start : Math.Min(start, EditedStart(hunks[first]));
+        int editedEnd = first == last ? start + oldCount : Math.Max(start + oldCount, EditedEnd(hunks[last - 1]));
+        int otherStart = editedStart - before, otherEnd = editedEnd - after;
+
+        int growth = newCount - oldCount;
+        var edited = isLeft ? left : right;
+        var other = isLeft ? right : left;
+        var middle = new List<DiffHunk>();
+        ImmutableArray<ImmutableArray<LinePair>> alignments;
+        if ((long)editedEnd - editedStart + growth + otherEnd - otherStart > MaxUpdatedLines)
+        {
+            // Too much to compare on every key press. One big block is still correct until the full comparison is done.
+            middle.Add(ToHunk(editedStart, editedEnd - editedStart + growth, otherStart, otherEnd - otherStart));
+            alignments = [[]];
+        }
+        else
+        {
+            // Equal lines around the edit let the new blocks settle in a natural position. One equal line has
+            // to stay between them and the neighbouring hunks.
+            int previousEnd = first == 0 ? -1 : EditedEnd(hunks[first - 1]);
+            int nextStart = last == hunks.Length ? edited.LineCount - growth + 1 : EditedStart(hunks[last]);
+            int above = Math.Clamp(editedStart - previousEnd - 1, 0, UpdateContext);
+            int below = Math.Clamp(nextStart - editedEnd - 1, 0, UpdateContext);
+            editedStart -= above;
+            otherStart -= above;
+            editedEnd += below;
+            otherEnd += below;
+
+            var editedPart = edited.Slice(editedStart, editedEnd - editedStart + growth);
+            var otherPart = other.Slice(otherStart, otherEnd - otherStart);
+            (middle, alignments) = FindDifferences(isLeft ? editedPart : otherPart, isLeft ? otherPart : editedPart, options, null, default);
+            for (int i = 0; i < middle.Count; i++)
+            {
+                middle[i] = middle[i] with
+                {
+                    LeftStart = middle[i].LeftStart + (isLeft ? editedStart : otherStart),
+                    RightStart = middle[i].RightStart + (isLeft ? otherStart : editedStart),
+                };
+            }
+        }
+
+        var result = ImmutableArray.CreateBuilder<DiffHunk>(first + middle.Count + hunks.Length - last);
+        result.AddRange(hunks.AsSpan()[..first]);
+        result.AddRange(middle);
+        foreach (var hunk in hunks.AsSpan()[last..])
+        {
+            result.Add(isLeft ? hunk with { LeftStart = hunk.LeftStart + growth } : hunk with { RightStart = hunk.RightStart + growth });
+        }
+
+        return new TextDiff(
+            result.MoveToImmutable(),
+            [.. diff.Alignments.AsSpan()[..first], .. alignments, .. diff.Alignments.AsSpan()[last..]],
+            isIdentical: false);
+
+        DiffHunk ToHunk(int editedLine, int editedCount, int otherLine, int otherCount) => isLeft
+            ? new DiffHunk(editedLine, editedCount, otherLine, otherCount)
+            : new DiffHunk(otherLine, otherCount, editedLine, editedCount);
+
+        int FindFirst(Func<DiffHunk, bool> predicate)
+        {
+            int low = 0, high = hunks.Length;
+            while (low < high)
+            {
+                int middleIndex = (low + high) >>> 1;
+                if (predicate(hunks[middleIndex])) high = middleIndex;
+                else low = middleIndex + 1;
+            }
+
+            return low;
+        }
+    }
+
+    private static (List<DiffHunk> Hunks, ImmutableArray<ImmutableArray<LinePair>> Alignments) FindDifferences(
+        TextDocument left, TextDocument right, CompareOptions options, IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        int? codePage = null;
+        bool raw = options.ComparesTextExactly
+            && left.Pieces.Concat(right.Pieces).All(piece => piece.Source.Format.CodePage == (codePage ??= piece.Source.Format.CodePage));
 
         // A fresh seed per run keeps crafted files from provoking hash collisions.
         long seed = BitConverter.ToInt64(RandomNumberGenerator.GetBytes(8));
-        var hashes = new Dictionary<TextSource, ulong[]>();
-        foreach (var source in sources)
-        {
-            int finished = hashes.Count;
-            hashes[source] = LineHasher.HashLines(source, options, raw, seed,
-                part => progress?.Report(0.8 * (finished + part) / sources.Count), cancellationToken);
-        }
-
-        var leftHashes = Assemble(left, hashes, options);
-        var rightHashes = Assemble(right, hashes, options);
-        hashes.Clear();
+        var leftHashes = LineHasher.HashLines(left, options, raw, seed, part => progress?.Report(0.4 * part), cancellationToken);
+        var rightHashes = LineHasher.HashLines(right, options, raw, seed, part => progress?.Report(0.4 + 0.4 * part), cancellationToken);
 
         var hunks = SequenceDiffer.Diff(leftHashes, rightHashes, cancellationToken);
         progress?.Report(0.9);
@@ -50,36 +145,7 @@ public static class TextComparer
         progress?.Report(0.95);
         var alignments = LineAligner.Align(left, right, hunks, cancellationToken);
         progress?.Report(1);
-        return new TextDiff([.. hunks], alignments, isIdentical: false);
-    }
-
-    /// <summary>Puts the line hashes of each piece in document order.</summary>
-    private static ulong[] Assemble(TextDocument document, Dictionary<TextSource, ulong[]> hashes, CompareOptions options)
-    {
-        if (document.IsOriginal && options.IgnoreLineEndings) return hashes[document.Primary];
-
-        var result = new ulong[document.LineCount];
-        for (int i = 0; i < document.Pieces.Length; i++)
-        {
-            var piece = document.Pieces[i];
-            int firstLine = document.GetPieceFirstLine(i);
-            var target = result.AsSpan(firstLine, piece.Count);
-            hashes[piece.Source].AsSpan(piece.FirstLine, piece.Count).CopyTo(target);
-            if (options.IgnoreLineEndings) continue;
-
-            var bounds = new LineBounds[Math.Min(4096, piece.Count)];
-            for (int start = 0; start < piece.Count; start += bounds.Length)
-            {
-                var batch = bounds.AsSpan(0, Math.Min(bounds.Length, piece.Count - start));
-                piece.Source.Lines.GetBounds(piece.FirstLine + start, batch);
-                for (int j = 0; j < batch.Length; j++)
-                {
-                    target[start + j] ^= (ulong)document.ResolveEnding(firstLine + start + j, piece, batch[j].Ending) * 0x9E3779B97F4A7C15UL;
-                }
-            }
-        }
-
-        return result;
+        return (hunks, alignments);
     }
 
     private static bool HaveSameBytes(TextSource left, TextSource right, CancellationToken cancellationToken)

@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Text;
 using ICompare.Core;
 using ICompare.Core.Diff;
+using ICompare.Core.Editing;
 
 string scenario = args.ElementAtOrDefault(0) ?? "edits";
 long size = long.Parse(args.ElementAtOrDefault(1) ?? "1024") * 1024 * 1024;
@@ -38,6 +39,33 @@ try
     int hunks = session.Diff.Hunks.Length;
     long managed = GC.GetTotalMemory(forceFullCollection: true);
 
+    // Typing in the middle of the file, one character at a time.
+    var editor = new TextEditor(session);
+    editor.GoToRow(session.Rows.RowCount / 2);
+    double slowest = 0;
+    bool typed = false;
+    for (int i = 0; i < 50; i++)
+    {
+        watch.Restart();
+        editor.Type("x");
+        slowest = Math.Max(slowest, watch.Elapsed.TotalMilliseconds);
+        typed = session.CanUndo;
+    }
+
+    watch.Restart();
+    await session.RefineAsync();
+    double refine = watch.Elapsed.TotalSeconds;
+    if (typed) await session.UndoAsync();
+
+    watch.Restart();
+    var found = await TextSearch.FindAllAsync(session.Right, new SearchQuery("STATUS 500"));
+    double search = watch.Elapsed.TotalSeconds;
+
+    watch.Restart();
+    session.ShowsOnlyDifferences = true;
+    double filter = watch.Elapsed.TotalMilliseconds;
+    session.ShowsOnlyDifferences = false;
+
     watch.Restart();
     if (hunks > 0) session.CopyHunk(hunks / 2, CompareSide.Right);
     double copy = watch.Elapsed.TotalMilliseconds;
@@ -51,6 +79,11 @@ try
     Console.WriteLine($"  open and compare   {open:F2} s");
     Console.WriteLine($"  1,000 random rows  {read:F1} ms");
     Console.WriteLine($"  copy one hunk      {copy:F1} ms");
+    Console.WriteLine(typed
+        ? $"  type a character   {slowest:F1} ms at worst, then {refine:F2} s in the background"
+        : "  type a character   not allowed in files of this size");
+    Console.WriteLine($"  find all           {search:F2} s, {found.Matches.Count:N0} matches");
+    Console.WriteLine($"  only differences   {filter:F1} ms");
     Console.WriteLine($"  save               {save:F2} s");
     Console.WriteLine($"  memory             {managed / 1e6:N0} MB held, {process.PeakWorkingSet64 / 1e6:N0} MB peak");
 }

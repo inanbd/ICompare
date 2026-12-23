@@ -189,6 +189,72 @@ public class TextComparerTests
     internal static void AssertRowsCoverEveryLine(TextDiff diff, TextDocument left, TextDocument right)
     {
         var rows = new RowMap(diff, left.LineCount, right.LineCount);
+        AssertRowsCoverEveryLine(rows, diff, left, right);
+        AssertFilteredRows(diff, left, right);
+    }
+
+    /// <summary>Checks the filtered rows against the full ones.</summary>
+    private static void AssertFilteredRows(TextDiff diff, TextDocument left, TextDocument right)
+    {
+        const int context = 2;
+        var all = new RowMap(diff, left.LineCount, right.LineCount);
+        int asked = left.LineCount / 2;
+        long askedRow = all.GetRow(CompareSide.Left, asked);
+        var filtered = new RowMap(diff, left.LineCount, right.LineCount, context, asked);
+
+        var isShown = new bool[all.RowCount];
+        for (long row = 0; row < all.RowCount; row++)
+        {
+            bool near = Enumerable.Range(-context, 2 * context + 1).Any(d => row + d >= 0 && row + d < all.RowCount && all[row + d].Hunk >= 0);
+            isShown[row] = near || (all[askedRow].Hunk < 0 && Math.Abs(row - askedRow) <= context);
+        }
+
+        long position = 0;
+        for (long row = 0; row < filtered.RowCount; row++)
+        {
+            var current = filtered[row];
+            if (current.Kind == RowKind.Hidden)
+            {
+                Assert.True(current.HiddenLines > 1);
+                for (int i = 0; i < current.HiddenLines; i++, position++)
+                {
+                    Assert.False(isShown[position]);
+                    Assert.Equal(row, filtered.GetRow(CompareSide.Left, all[position].LeftLine));
+                    Assert.Equal(row, filtered.GetRow(CompareSide.Right, all[position].RightLine));
+                    Assert.True(filtered.IsAnyHidden(CompareSide.Right, all[position].RightLine, all[position].RightLine));
+                }
+
+                continue;
+            }
+
+            Assert.Equal(all[position], current);
+            foreach (var side in Enum.GetValues<CompareSide>())
+            {
+                if (current.GetLine(side) is >= 0 and var line)
+                {
+                    Assert.Equal(row, filtered.GetRow(side, line));
+                    Assert.False(filtered.IsAnyHidden(side, line, line));
+                    Assert.Equal(row, filtered.FindRowWithLine(side, row, 1));
+                }
+                else
+                {
+                    long next = row, previous = row;
+                    while (next < filtered.RowCount && filtered[next].GetLine(side) < 0) next++;
+                    while (previous >= 0 && filtered[previous].GetLine(side) < 0) previous--;
+                    Assert.Equal(next == filtered.RowCount ? -1 : next, filtered.FindRowWithLine(side, row, 1));
+                    Assert.Equal(previous, filtered.FindRowWithLine(side, row, -1));
+                }
+            }
+
+            position++;
+        }
+
+        Assert.Equal(all.RowCount, position);
+        for (int i = 0; i < diff.Hunks.Length; i++) Assert.Equal(i, filtered[filtered.GetHunkRow(i)].Hunk);
+    }
+
+    private static void AssertRowsCoverEveryLine(RowMap rows, TextDiff diff, TextDocument left, TextDocument right)
+    {
         int leftLine = 0, rightLine = 0;
         for (long row = 0; row < rows.RowCount; row++)
         {

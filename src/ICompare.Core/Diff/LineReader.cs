@@ -27,18 +27,24 @@ internal sealed class LineReader : IDisposable
         _chars = ArrayPool<char>.Shared.Rent(source.Format.Encoding.GetMaxCharCount(WindowSize));
     }
 
+    /// <summary>No bytes past this offset are needed, so do not read ahead further than that.</summary>
+    public long ReadLimit { get; set; } = long.MaxValue;
+
     /// <summary>True if the line is small enough for <see cref="GetBytes"/> and <see cref="GetNormalized"/>.</summary>
     public static bool FitsWindow(in LineBounds line) => line.Length <= WindowSize;
 
     /// <summary>The line's raw bytes, valid until the next call.</summary>
     public ReadOnlySpan<byte> GetBytes(in LineBounds line) => GetBytes(line.Start, (int)line.Length);
 
+    /// <summary>The line's characters, valid until the next call.</summary>
+    public ReadOnlySpan<char> GetChars(in LineBounds line) =>
+        _chars.AsSpan(0, _source.Format.Encoding.GetChars(GetBytes(line), _chars));
+
     /// <summary>The line's significant characters, valid until the next call.</summary>
     public ReadOnlySpan<char> GetNormalized(in LineBounds line)
     {
-        int count = _source.Format.Encoding.GetChars(GetBytes(line), _chars);
         _normalizer.Reset();
-        _normalizer.Append(_chars.AsSpan(0, count));
+        _normalizer.Append(GetChars(line));
         return _normalizer.Committed;
     }
 
@@ -70,7 +76,7 @@ internal sealed class LineReader : IDisposable
         if (start < _windowStart || start + length > _windowStart + _windowLength)
         {
             _windowLength = 0;
-            int size = (int)Math.Min(WindowSize, _source.Bytes.Length - start);
+            int size = (int)Math.Min(WindowSize, Math.Max(length, Math.Min(ReadLimit, _source.Bytes.Length) - start));
             _source.Bytes.Read(start, _window.AsSpan(0, size));
             _windowStart = start;
             _windowLength = size;

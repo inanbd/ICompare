@@ -11,29 +11,39 @@ internal static class LineHasher
 
     /// <param name="raw">Hash bytes instead of characters. Only valid if every compared source has the same encoding.</param>
     public static ulong[] HashLines(
-        TextSource source, CompareOptions options, bool raw, long seed, Action<double>? progress, CancellationToken cancellationToken)
+        TextDocument document, CompareOptions options, bool raw, long seed, Action<double>? progress, CancellationToken cancellationToken)
     {
-        var lines = source.Lines;
-        var hashes = new ulong[lines.LineCount];
+        var hashes = new ulong[document.LineCount];
+        var chunks = LineChunk.Split(document);
         int done = 0;
 
-        Parallelism.For(lines.BlockCount, cancellationToken, (block, _) =>
-        {
-            var (first, end) = lines.GetBlockLines((int)block);
-            using var reader = new LineReader(source, options);
-            var bounds = new LineBounds[Math.Min(BatchSize, end - first)];
-            for (int batch = first; batch < end; batch += BatchSize)
+        Parallelism.ForEach(
+            chunks,
+            cancellationToken,
+            () => (Readers: new LineReaders(options), Bounds: new LineBounds[BatchSize]),
+            (chunk, worker) =>
             {
-                var current = bounds.AsSpan(0, Math.Min(BatchSize, end - batch));
-                lines.GetBounds(batch, current);
-                for (int i = 0; i < current.Length; i++)
+                var reader = worker.Readers.Get(chunk.Piece.Source, chunk.FirstLine, chunk.Count);
+                for (int start = 0; start < chunk.Count; start += BatchSize)
                 {
-                    hashes[batch + i] = HashLine(reader, current[i], raw, seed);
-                }
-            }
+                    var bounds = worker.Bounds.AsSpan(0, Math.Min(BatchSize, chunk.Count - start));
+                    chunk.Piece.Source.Lines.GetBounds(chunk.FirstLine + start, bounds);
+                    for (int i = 0; i < bounds.Length; i++)
+                    {
+                        int line = chunk.DocumentLine + start + i;
+                        ulong hash = HashLine(reader, bounds[i], raw, seed);
+                        if (!options.IgnoreLineEndings)
+                        {
+                            hash ^= (ulong)document.ResolveEnding(line, chunk.Piece, bounds[i].Ending) * 0x9E3779B97F4A7C15UL;
+                        }
 
-            progress?.Invoke((double)Interlocked.Increment(ref done) / lines.BlockCount);
-        });
+                        hashes[line] = hash;
+                    }
+                }
+
+                progress?.Invoke((double)Interlocked.Increment(ref done) / chunks.Count);
+            },
+            worker => worker.Readers.Dispose());
 
         return hashes;
     }

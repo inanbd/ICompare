@@ -83,17 +83,17 @@ internal static class LineVerifier
         private readonly LineBounds[] _leftBounds = new LineBounds[BatchSize];
         private readonly LineBounds[] _rightBounds = new LineBounds[BatchSize];
 
-        // Two readers per source would share a window, so left and right always get their own.
-        private readonly Dictionary<TextSource, LineReader> _leftReaders = [];
-        private readonly Dictionary<TextSource, LineReader> _rightReaders = [];
+        // Both sides can contain lines of the same source, and a reader holds only one line at a time.
+        private readonly LineReaders _leftReaders = new(options);
+        private readonly LineReaders _rightReaders = new(options);
 
         public void Verify(Region region)
         {
             if (ReferenceEquals(region.LeftPiece.Source, region.RightPiece.Source)
                 && region.LeftLine == region.RightLine && options.IgnoreLineEndings) return;
 
-            var leftReader = GetReader(_leftReaders, region.LeftPiece.Source);
-            var rightReader = GetReader(_rightReaders, region.RightPiece.Source);
+            var leftReader = _leftReaders.Get(region.LeftPiece.Source, region.LeftLine, region.Count);
+            var rightReader = _rightReaders.Get(region.RightPiece.Source, region.RightLine, region.Count);
             for (int start = 0; start < region.Count; start += BatchSize)
             {
                 int count = Math.Min(BatchSize, region.Count - start);
@@ -115,7 +115,8 @@ internal static class LineVerifier
 
         public void Dispose()
         {
-            foreach (var reader in _leftReaders.Values.Concat(_rightReaders.Values)) reader.Dispose();
+            _leftReaders.Dispose();
+            _rightReaders.Dispose();
         }
 
         private bool AreEqual(LineReader leftReader, in LineBounds leftLine, LineReader rightReader, in LineBounds rightLine)
@@ -134,12 +135,6 @@ internal static class LineVerifier
             leftReader.AppendTo(leftHash, leftLine, raw);
             rightReader.AppendTo(rightHash, rightLine, raw);
             return leftHash.GetCurrentHashAsUInt128() == rightHash.GetCurrentHashAsUInt128();
-        }
-
-        private LineReader GetReader(Dictionary<TextSource, LineReader> readers, TextSource source)
-        {
-            if (!readers.TryGetValue(source, out var reader)) readers[source] = reader = new LineReader(source, options);
-            return reader;
         }
     }
 }

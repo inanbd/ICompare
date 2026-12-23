@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using ICompare.Core.Editing;
 
 namespace ICompare.Core.Text;
 
@@ -13,6 +14,7 @@ internal readonly record struct LinePiece(TextSource Source, int FirstLine, int 
 public sealed class TextDocument
 {
     private readonly ImmutableArray<LinePiece> _pieces;
+    private readonly bool _isSlice;
     private readonly int[] _firstLines; // _firstLines[p] = number of the first line of piece p.
 
     public TextDocument(TextSource source, LineEnding endingIfUnknown = LineEnding.CrLf)
@@ -21,9 +23,10 @@ public sealed class TextDocument
     {
     }
 
-    private TextDocument(TextSource primary, ImmutableArray<LinePiece> pieces, LineEnding defaultEnding)
+    private TextDocument(TextSource primary, ImmutableArray<LinePiece> pieces, LineEnding defaultEnding, bool isSlice = false)
     {
         Primary = primary;
+        _isSlice = isSlice;
         DefaultEnding = defaultEnding;
         _pieces = pieces;
         _firstLines = new int[pieces.Length];
@@ -50,7 +53,7 @@ public sealed class TextDocument
 
     /// <summary>True if the document is exactly the file it was opened from.</summary>
     public bool IsOriginal =>
-        _pieces.Length == 1 && ReferenceEquals(_pieces[0].Source, Primary)
+        !_isSlice && _pieces.Length == 1 && ReferenceEquals(_pieces[0].Source, Primary)
         && _pieces[0].FirstLine == 0 && _pieces[0].Count == Primary.LineCount;
 
     /// <summary>False if a file that this document takes lines from was modified in place.</summary>
@@ -61,6 +64,13 @@ public sealed class TextDocument
     {
         var (piece, sourceLine) = Locate(line);
         return piece.Source.GetLineText(sourceLine, maxBytes);
+    }
+
+    /// <summary>The terminator the line is saved with.</summary>
+    public LineEnding GetEnding(int line)
+    {
+        var (piece, sourceLine) = Locate(line);
+        return ResolveEnding(line, piece, piece.Source.Lines.GetBounds(sourceLine).Ending);
     }
 
     /// <summary>The line's length in bytes, without its terminator.</summary>
@@ -90,6 +100,50 @@ public sealed class TextDocument
         return new TextDocument(Primary, pieces.ToImmutable(), DefaultEnding);
     }
 
+    /// <summary>
+    /// Replaces the text between two positions. Untouched lines keep their line endings; new lines get the
+    /// document's own.
+    /// </summary>
+    /// <param name="lineCount">How many lines now stand in place of the lines from start to end.</param>
+    internal TextDocument ReplaceText(TextPosition start, TextPosition end, string text, out int lineCount, out TextPosition newEnd)
+    {
+        string before = GetLineText(start.Line)[..start.Column];
+        string after = GetLineText(end.Line)[end.Column..];
+        string[] lines = SplitLines(text);
+        lineCount = lines.Length;
+        newEnd = lines.Length == 1
+            ? new TextPosition(start.Line, start.Column + text.Length)
+            : new TextPosition(start.Line + lines.Length - 1, lines[^1].Length);
+
+        string joined = before + string.Join(EndingText(DefaultEnding), lines) + after + EndingText(GetEnding(end.Line));
+
+        // Using the file's own encoding keeps later comparisons fast. Characters it lacks are kept as UTF-8
+        // until the document is saved, when the user can choose another encoding.
+        var format = new TextFormat(Primary.Format.Encoding, false);
+        if (!format.CanEncode(joined)) format = TextFormat.Utf8;
+        var typed = new TextDocument(TextSource.FromBytes(format.Encoding.GetBytes(joined), format), DefaultEnding);
+        return ReplaceLines(start.Line, end.Line - start.Line + 1, typed, 0, lines.Length, adoptEndings: false);
+    }
+
+    /// <summary>A part of the document, for comparing it on its own.</summary>
+    internal TextDocument Slice(int start, int count)
+    {
+        var pieces = ImmutableArray.CreateBuilder<LinePiece>();
+        AddRange(pieces, this, start, count, false);
+        return new TextDocument(Primary, pieces.ToImmutable(), DefaultEnding, isSlice: start + count < LineCount || _isSlice);
+    }
+
+    /// <remarks>string.ReplaceLineEndings would also remove form feeds and Unicode separators.</remarks>
+    internal static string[] SplitLines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+
+    private static string EndingText(LineEnding ending) => ending switch
+    {
+        LineEnding.Lf => "\n",
+        LineEnding.CrLf => "\r\n",
+        LineEnding.Cr => "\r",
+        _ => "",
+    };
+
     /// <summary>Applies several replacements at once. They must be in ascending order and must not overlap.</summary>
     internal TextDocument ReplaceLines(
         IEnumerable<(int Start, int Count, int FromStart, int FromCount)> edits, TextDocument from, bool adoptEndings)
@@ -110,7 +164,7 @@ public sealed class TextDocument
 
     /// <summary>The terminator a line is saved with. Only the last line of the document has none.</summary>
     internal LineEnding ResolveEnding(int line, in LinePiece piece, LineEnding original) =>
-        line == LineCount - 1 ? LineEnding.None
+        line == LineCount - 1 && !_isSlice ? LineEnding.None
         : piece.AdoptEnding || original == LineEnding.None ? DefaultEnding
         : original;
 

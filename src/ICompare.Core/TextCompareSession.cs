@@ -1,4 +1,5 @@
 using ICompare.Core.Diff;
+using ICompare.Core.Editing;
 using ICompare.Core.Text;
 
 namespace ICompare.Core;
@@ -17,16 +18,25 @@ public sealed class TextCompareSession : IDisposable
 {
     private const int MaxUndoSteps = 1000;
 
-    private sealed record State(TextDocument Left, TextDocument Right, TextDiff Diff, RowMap Rows, CompareOptions Options);
+    /// <summary>Lines shown around each difference when equal lines are hidden.</summary>
+    private const int ContextLines = 3;
 
-    private readonly List<State> _undo = [];
-    private readonly Stack<State> _redo = new();
+    /// <param name="IsApproximate">The differences were updated around an edit instead of found by a full comparison.</param>
+    private sealed record State(TextDocument Left, TextDocument Right, TextDiff Diff, CompareOptions Options, bool IsApproximate);
+
+    /// <summary>A state to go back to, with the cursor as it was then.</summary>
+    private sealed record Step(State State, TextSelection Selection);
+
+    private readonly List<Step> _undo = [];
+    private readonly Stack<Step> _redo = new();
     private readonly TextSource[] _sources;
     private readonly string[] _paths;
     private readonly FileStamp?[] _stamps;
     private readonly TextFormat[] _formats;
     private readonly TextDocument[] _saved;
     private State _state;
+    private (EditKind Kind, CompareSide Side, TextPosition Caret)? _lastEdit;
+    private bool _showsOnlyDifferences;
 
     private TextCompareSession(TextSource left, TextSource right, State state)
     {
@@ -36,16 +46,37 @@ public sealed class TextCompareSession : IDisposable
         _formats = [left.Format, right.Format];
         _saved = [state.Left, state.Right];
         _state = state;
+        Rows = CreateRows(null);
     }
 
-    /// <summary>Raised after an edit, undo, redo, recompare or save.</summary>
+    /// <summary>Raised after an edit, undo, redo, recompare or save, and when other rows are shown.</summary>
     public event EventHandler? Changed;
 
     public TextDocument Left => _state.Left;
     public TextDocument Right => _state.Right;
     public TextDiff Diff => _state.Diff;
-    public RowMap Rows => _state.Rows;
+    public RowMap Rows { get; private set; }
     public CompareOptions Options => _state.Options;
+
+    /// <summary>The cursor. Undo and redo restore it, so it belongs to the session and not to the view.</summary>
+    public TextSelection Selection { get; set; }
+
+    /// <summary>True after typing, until <see cref="RefineAsync"/> has compared the whole files again.</summary>
+    public bool IsApproximate => _state.IsApproximate;
+
+    /// <summary>Hides equal lines that are not near a difference.</summary>
+    public bool ShowsOnlyDifferences
+    {
+        get => _showsOnlyDifferences;
+        set
+        {
+            if (_showsOnlyDifferences == value) return;
+            _showsOnlyDifferences = value;
+            Rows = CreateRows(Selection);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
@@ -114,28 +145,86 @@ public sealed class TextCompareSession : IDisposable
         Apply(left, right, new TextDiff([], [], isIdentical: false));
     }
 
+    /// <summary>Replaces a range of text and puts the cursor behind it. An empty range inserts.</summary>
+    /// <param name="kind">Edits of the same kind that directly follow each other are undone together.</param>
+    public void ReplaceText(TextSelection range, string text, EditKind kind = EditKind.Other)
+    {
+        var (start, end) = (range.Start, range.End);
+        if (start == end && text.Length == 0) return;
+
+        var edited = GetDocument(range.Side).ReplaceText(start, end, text, out int lineCount, out var caret);
+        var left = range.Side == CompareSide.Left ? edited : Left;
+        var right = range.Side == CompareSide.Right ? edited : Right;
+        var diff = TextComparer.Update(Diff, left, right, range.Side, start.Line, end.Line - start.Line + 1, lineCount, Options);
+
+        bool continues = kind != EditKind.Other && _redo.Count == 0 && _undo.Count > 0 && _lastEdit is { } last
+            && last.Kind == kind && last.Side == range.Side && (last.Caret == start || last.Caret == end);
+        if (!continues) PushUndo(Selection);
+        Selection = new TextSelection(range.Side, caret);
+        _lastEdit = (kind, range.Side, caret);
+        SetState(new State(left, right, diff, Options, IsApproximate: true));
+    }
+
+    /// <summary>Makes the next edit a separate undo step. Call it when the user moves the cursor.</summary>
+    public void EndEditGroup() => _lastEdit = null;
+
     public async Task UndoAsync(CancellationToken cancellationToken = default)
     {
         if (!CanUndo) return;
-        var state = await WithCurrentOptionsAsync(_undo[^1], cancellationToken);
-        _redo.Push(_state);
+        var step = _undo[^1];
+        var state = await WithCurrentOptionsAsync(step.State, cancellationToken);
+        _redo.Push(new Step(_state, Selection));
         _undo.RemoveAt(_undo.Count - 1);
-        SetState(state);
+        Restore(state, step.Selection);
     }
 
     public async Task RedoAsync(CancellationToken cancellationToken = default)
     {
         if (!CanRedo) return;
-        var state = await WithCurrentOptionsAsync(_redo.Peek(), cancellationToken);
-        _undo.Add(_state);
+        var step = _redo.Peek();
+        var state = await WithCurrentOptionsAsync(step.State, cancellationToken);
+        _undo.Add(new Step(_state, Selection));
         _redo.Pop();
-        SetState(state);
+        Restore(state, step.Selection);
     }
 
     /// <summary>Compares again with different options, keeping edits and undo history.</summary>
     public async Task SetOptionsAsync(
-        CompareOptions options, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
-        SetState(await CompareAsync(Left, Right, options, progress, cancellationToken));
+        CompareOptions options, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        while (true)
+        {
+            var (left, right) = (Left, Right);
+            var state = await CompareAsync(left, right, options, progress, cancellationToken);
+            if (!ReferenceEquals(left, Left) || !ReferenceEquals(right, Right)) continue; // Edited meanwhile.
+            SetState(state);
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Compares the whole files again after typing. Does nothing if the documents are edited meanwhile; the
+    /// session is then still approximate.
+    /// </summary>
+    public async Task RefineAsync(CancellationToken cancellationToken = default)
+    {
+        var current = _state;
+        if (!current.IsApproximate) return;
+        var refined = await CompareAsync(current.Left, current.Right, current.Options, null, cancellationToken);
+        if (!ReferenceEquals(current, _state) || cancellationToken.IsCancellationRequested) return;
+
+        bool isSame = refined.Diff.Hunks.AsSpan().SequenceEqual(current.Diff.Hunks.AsSpan());
+        if (isSame) _state = current with { IsApproximate = false };
+        else SetState(refined);
+    }
+
+    /// <summary>Shows a hidden line and some lines around it.</summary>
+    public void Reveal(CompareSide side, int line)
+    {
+        if (!Rows.IsAnyHidden(side, line, line)) return;
+        Rows = CreateRows(new TextSelection(side, new TextPosition(line, 0)));
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>Saves one side to its own file.</summary>
     /// <param name="format">Encoding to save in from now on, or null to keep the current one.</param>
@@ -148,6 +237,7 @@ public sealed class TextCompareSession : IDisposable
         string path = GetPath(side);
         var document = GetDocument(side);
         format ??= GetFormat(side);
+        EndEditGroup();
         if (!overwriteExternalChanges && IsChangedOnDisk(side))
         {
             throw new SourceChangedException($"'{path}' was changed by another program.", document.IsIntact);
@@ -167,16 +257,71 @@ public sealed class TextCompareSession : IDisposable
 
     private void Apply(TextDocument left, TextDocument right, TextDiff diff)
     {
-        _undo.Add(_state);
+        PushUndo(Selection);
+        SetState(new State(left, right, diff, Options, _state.IsApproximate));
+    }
+
+    private void PushUndo(TextSelection selection)
+    {
+        _undo.Add(new Step(_state, selection));
         if (_undo.Count > MaxUndoSteps) _undo.RemoveAt(0);
         _redo.Clear();
-        SetState(new State(left, right, diff, new RowMap(diff, left.LineCount, right.LineCount), Options));
+        _lastEdit = null;
+    }
+
+    private void Restore(State state, TextSelection selection)
+    {
+        _lastEdit = null;
+        Selection = selection;
+        SetState(state);
     }
 
     private void SetState(State state)
     {
         _state = state;
+        Selection = Selection with { Anchor = Clamp(Selection.Anchor), Caret = Clamp(Selection.Caret) };
+        Rows = CreateRows(Selection);
         Changed?.Invoke(this, EventArgs.Empty);
+
+        TextPosition Clamp(TextPosition position)
+        {
+            var document = GetDocument(Selection.Side);
+            int line = Math.Min(position.Line, document.LineCount - 1);
+            if (position.Column == 0) return new TextPosition(line, 0);
+            try
+            {
+                return new TextPosition(line, Math.Min(position.Column, document.GetLineText(line, DisplayRows.MaxLineBytes).Length));
+            }
+            catch (IOException)
+            {
+                return new TextPosition(line, 0);
+            }
+        }
+    }
+
+    /// <param name="visible">Keeps the line with the cursor on screen even if it is not near a difference.</param>
+    private RowMap CreateRows(TextSelection? visible)
+    {
+        if (!_showsOnlyDifferences) return new RowMap(Diff, Left.LineCount, Right.LineCount);
+        int? line = visible is { } selection ? ToLeftLine(selection.Side, selection.Caret.Line) : null;
+        return new RowMap(Diff, Left.LineCount, Right.LineCount, ContextLines, line);
+    }
+
+    /// <summary>The left line that equals the given line, or null if the line is part of a difference.</summary>
+    private int? ToLeftLine(CompareSide side, int line)
+    {
+        if (side == CompareSide.Left) return line;
+        int low = 0, high = Diff.Hunks.Length;
+        while (low < high)
+        {
+            int middle = (low + high) >>> 1;
+            if (Diff.Hunks[middle].RightStart <= line) low = middle + 1;
+            else high = middle;
+        }
+
+        if (low == 0) return line;
+        var previous = Diff.Hunks[low - 1];
+        return line < previous.RightEnd ? null : line - previous.RightEnd + previous.LeftEnd;
     }
 
     private Task<State> WithCurrentOptionsAsync(State state, CancellationToken cancellationToken) =>
@@ -189,7 +334,7 @@ public sealed class TextCompareSession : IDisposable
         Task.Run(() =>
         {
             var diff = TextComparer.Compare(left, right, options, progress, cancellationToken);
-            return new State(left, right, diff, new RowMap(diff, left.LineCount, right.LineCount), options);
+            return new State(left, right, diff, options, IsApproximate: false);
         }, cancellationToken);
 
     private static IProgress<double>? Scale(IProgress<double>? progress, double from, double to) =>

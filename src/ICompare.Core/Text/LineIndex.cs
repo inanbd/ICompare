@@ -67,6 +67,8 @@ public sealed class LineIndex
     internal (int First, int End) GetBlockLines(int block) =>
         (block == 0 ? 0 : _firstEntry[block] + 1, _firstEntry[block + 1] + 1);
 
+    internal int FindBlockOfLine(int line) => line == 0 ? 0 : FindBlock(line - 1);
+
     public LineBounds GetBounds(int line)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(line);

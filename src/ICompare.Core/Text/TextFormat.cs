@@ -59,6 +59,28 @@ public sealed record TextFormat
         _ => Encoding.WebName,
     };
 
+    /// <summary>The same encoding, but failing on characters it cannot represent instead of replacing them.</summary>
+    internal Encoding CreateStrictEncoding()
+    {
+        var encoding = (Encoding)Encoding.Clone();
+        encoding.EncoderFallback = EncoderFallback.ExceptionFallback;
+        encoding.DecoderFallback = DecoderFallback.ExceptionFallback;
+        return encoding;
+    }
+
+    internal bool CanEncode(string text)
+    {
+        try
+        {
+            CreateStrictEncoding().GetByteCount(text);
+            return true;
+        }
+        catch (EncoderFallbackException)
+        {
+            return false;
+        }
+    }
+
     public byte[] GetLineEndingBytes(LineEnding ending) => Encoding.GetBytes(ending switch
     {
         LineEnding.Lf => "\n",

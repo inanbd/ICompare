@@ -74,10 +74,15 @@ public sealed class TextCompareSessionTests : IDisposable
         string RandomText() => string.Concat(Enumerable.Range(0, random.Next(15)).Select(_ => (char)('a' + random.Next(6)) + "\n"));
     }
 
-    private static void AssertHunksDescribeDocuments(TextCompareSession session)
+    internal static void AssertHunksDescribeDocuments(TextCompareSession session)
     {
-        ulong[] Lines(TextDocument document) =>
-            Enumerable.Range(0, document.LineCount).Select(i => document.GetLineText(i) is [var c] ? (ulong)c : 0UL).ToArray();
+        var numbers = new Dictionary<string, ulong>();
+        ulong[] Lines(TextDocument document) => Enumerable.Range(0, document.LineCount).Select(i =>
+        {
+            string line = document.GetLineText(i);
+            if (!session.Options.IgnoreLineEndings) line += document.GetEnding(i);
+            return numbers.TryGetValue(line, out ulong number) ? number : numbers[line] = (ulong)numbers.Count;
+        }).ToArray();
         SequenceDifferTests.AssertValid(Lines(session.Left), Lines(session.Right), [.. session.Diff.Hunks]);
     }
 
