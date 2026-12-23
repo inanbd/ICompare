@@ -17,7 +17,13 @@ internal sealed class FakeDialogs : IDialogs
     public IReadOnlyList<string> Steps { get; private set; } = [];
     public string? Folder { get; set; }
 
+
+    /// <summary>The answer when asked where to save a file.</summary>
+    public string? SaveFile { get; set; }
+
     public string? PickFile(string? currentPath) => null;
+
+    public string? PickSaveFile(string? currentPath) => SaveFile;
 
     public string? PickFolder(string? currentPath) => Folder;
 

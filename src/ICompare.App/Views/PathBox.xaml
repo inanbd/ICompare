@@ -1,0 +1,25 @@
+<UserControl x:Class="ICompare.App.Views.PathBox"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             x:Name="Self" Focusable="False">
+    <DockPanel>
+        <TextBlock x:Name="CaptionText" Text="{Binding Caption, ElementName=Self}" Margin="0,0,8,0" VerticalAlignment="Center">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Caption, ElementName=Self}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE838;" Label="{Binding BrowseLabel, ElementName=Self}" Margin="4,0,0,0"
+                             Command="{Binding BrowseCommand, ElementName=Self}" />
+        <ContentPresenter DockPanel.Dock="Right" Content="{Binding Extras, ElementName=Self}" />
+        <TextBox Text="{Binding Path, ElementName=Self, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Path, ElementName=Self}"
+                 AutomationProperties.Name="{Binding PathName, ElementName=Self}"
+                 KeyDown="OnKeyDown" TextChanged="OnTextChanged" SizeChanged="OnTextBoxResized" AllowDrop="False" VerticalContentAlignment="Center" />
+    </DockPanel>
+</UserControl>

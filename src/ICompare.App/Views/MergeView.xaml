@@ -1,0 +1,93 @@
+<views:TextTabView x:Class="ICompare.App.Views.MergeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             xmlns:views="clr-namespace:ICompare.App.Views"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:MergeViewModel}">
+    <DockPanel>
+        <!-- Toolbar -->
+        <WrapPanel DockPanel.Dock="Top" Margin="8,6" ButtonBase.Click="OnToolbarClick">
+            <controls:IconButton Glyph="&#xE74A;" Label="Previous conflict to decide (F7)" Command="{Binding PreviousCommand}" />
+            <controls:IconButton Glyph="&#xE74B;" Label="Next conflict to decide (F8)" Command="{Binding NextCommand}" />
+            <Border Style="{StaticResource Divider}" />
+
+            <!-- One group, so that a narrow window moves all of it to a second row -->
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Take" Margin="0,0,4,0" VerticalAlignment="Center" />
+                <controls:IconButton Glyph="&#xE74B;" Content="Left" Label="Take the left version (Alt+Left)" Command="{Binding TakeLeftCommand}" />
+                <controls:IconButton Glyph="&#xE74B;" Content="Base" Label="Take the base version (Alt+Down)" Command="{Binding TakeBaseCommand}" />
+                <controls:IconButton Glyph="&#xE74B;" Content="Right" Label="Take the right version (Alt+Right)" Command="{Binding TakeRightCommand}" />
+                <controls:IconButton Glyph="&#xE74B;" Content="Left, then right" Label="Take both versions, the left one first" Command="{Binding TakeLeftThenRightCommand}" />
+                <controls:IconButton Glyph="&#xE74B;" Content="Right, then left" Label="Take both versions, the right one first" Command="{Binding TakeRightThenLeftCommand}" />
+            </StackPanel>
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE7A7;" Label="Undo (Ctrl+Z)" Command="{Binding UndoCommand}" />
+            <controls:IconButton Glyph="&#xE7A6;" Label="Redo (Ctrl+Y)" Command="{Binding RedoCommand}" />
+            <controls:IconButton Glyph="&#xE74E;" Label="Save the result (Ctrl+S)" Command="{Binding SaveCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE721;" Label="Find (Ctrl+F)" Command="{Binding Search.OpenCommand}" />
+            <controls:IconButton Glyph="&#xE72C;" Label="Merge again (F5)" Command="{Binding CompareCommand}" />
+            <CheckBox Content="Show only changes" IsChecked="{Binding ShowOnlyDifferences}" Margin="8,0,0,0" VerticalAlignment="Center" />
+        </WrapPanel>
+
+        <!-- The boxes are above the panes with the same files -->
+        <Grid DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition />
+                <RowDefinition Height="6" />
+                <RowDefinition />
+            </Grid.RowDefinitions>
+            <views:PathBox Caption="Left" Path="{Binding LeftPath}" PathName="Left path" BrowseLabel="Choose the left version"
+                           BrowseCommand="{Binding BrowseLeftCommand}" SubmitCommand="{Binding CompareCommand}" />
+            <views:PathBox Grid.Column="2" Caption="Base" Path="{Binding BasePath}" PathName="Base path" BrowseLabel="Choose the file that both versions started from"
+                           BrowseCommand="{Binding BrowseBaseCommand}" SubmitCommand="{Binding CompareCommand}" />
+            <views:PathBox Grid.Column="4" Caption="Right" Path="{Binding RightPath}" PathName="Right path" BrowseLabel="Choose the right version"
+                           BrowseCommand="{Binding BrowseRightCommand}" SubmitCommand="{Binding CompareCommand}" />
+            <views:PathBox Grid.Row="2" Grid.ColumnSpan="5" Caption="Result" Path="{Binding OutputPath}" PathName="Result path"
+                           BrowseLabel="Choose where to save the result" BrowseCommand="{Binding BrowseOutputCommand}">
+                <views:PathBox.Extras>
+                    <TextBlock Text="{Binding OutputFormat}" Style="{StaticResource FormatText}" />
+                </views:PathBox.Extras>
+            </views:PathBox>
+        </Grid>
+
+        <views:FindBar x:Name="FindBar" DockPanel.Dock="Top" Margin="8,0,8,6" DataContext="{Binding Search}" />
+
+        <ContentControl Style="{StaticResource TextFrame}">
+            <controls:MergeSurface x:Name="Surface" Editor="{Binding Editor}" Matches="{Binding Search.Matches}" Caption="{Binding ResultCaption}"
+                                   TakeRequested="OnTakeRequested">
+                <controls:MergeSurface.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Command="Cut" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Command="Copy" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Command="Paste" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Command="SelectAll" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <Separator />
+                        <MenuItem Header="Take left" InputGestureText="Alt+Left" Command="{Binding TakeLeftCommand}" />
+                        <MenuItem Header="Take base" InputGestureText="Alt+Down" Command="{Binding TakeBaseCommand}" />
+                        <MenuItem Header="Take right" InputGestureText="Alt+Right" Command="{Binding TakeRightCommand}" />
+                        <MenuItem Header="Take left, then right" Command="{Binding TakeLeftThenRightCommand}" />
+                        <MenuItem Header="Take right, then left" Command="{Binding TakeRightThenLeftCommand}" />
+                        <Separator />
+                        <MenuItem Header="Take left for all open conflicts" Command="{Binding TakeLeftForOpenCommand}" />
+                        <MenuItem Header="Take right for all open conflicts" Command="{Binding TakeRightForOpenCommand}" />
+                        <Separator />
+                        <MenuItem Header="Previous change" InputGestureText="Shift+F7" Command="{Binding PreviousChangeCommand}" />
+                        <MenuItem Header="Next change" InputGestureText="Shift+F8" Command="{Binding NextChangeCommand}" />
+                    </ContextMenu>
+                </controls:MergeSurface.ContextMenu>
+            </controls:MergeSurface>
+        </ContentControl>
+    </DockPanel>
+</views:TextTabView>

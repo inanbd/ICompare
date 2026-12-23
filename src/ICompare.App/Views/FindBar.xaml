@@ -1,0 +1,34 @@
+<UserControl x:Class="ICompare.App.Views.FindBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:SearchViewModel}"
+             Focusable="False" DataContextChanged="OnDataContextChanged"
+             Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}">
+    <UserControl.Resources>
+        <Style x:Key="SearchOption" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinWidth" Value="36" />
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE711;" Label="Close (Esc)" FontSize="12" Command="{Binding CloseCommand}" Click="OnClosed" />
+        <TextBox x:Name="FindBox" Width="300" Margin="0,0,8,0" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                 AutomationProperties.Name="Find" ToolTip="Text to find in all files" KeyDown="OnFindKeyDown" VerticalContentAlignment="Center" />
+        <ToggleButton Content="Aa" ToolTip="Match case" AutomationProperties.Name="Match case"
+                      IsChecked="{Binding MatchCase}" Style="{StaticResource SearchOption}" />
+        <ToggleButton Content="“ ”" ToolTip="Whole words only" AutomationProperties.Name="Whole words only"
+                      IsChecked="{Binding WholeWord}" Style="{StaticResource SearchOption}" />
+        <ToggleButton Content=".*" ToolTip="Regular expression" AutomationProperties.Name="Regular expression"
+                      IsChecked="{Binding IsRegex}" Style="{StaticResource SearchOption}" />
+        <controls:IconButton Glyph="&#xE74A;" Label="Previous match (Shift+F3)" Margin="4,0,2,0" Command="{Binding FindPreviousCommand}" />
+        <controls:IconButton Glyph="&#xE74B;" Label="Next match (F3)" Command="{Binding FindNextCommand}" />
+        <TextBlock Text="{Binding Status}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+</UserControl>

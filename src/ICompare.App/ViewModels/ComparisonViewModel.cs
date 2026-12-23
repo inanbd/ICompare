@@ -5,15 +5,24 @@ using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
+public enum TabKind
+{
+    Files,
+    Folders,
+
+    /// <summary>Two versions of a file and the base they started from.</summary>
+    Merge,
+}
+
 /// <summary>What a tab can ask of the window it is in.</summary>
 public interface ITabs
 {
     /// <summary>Starts a comparison in a new tab, or in the current one if that is empty.</summary>
     void Open(string left, string right);
 
-    /// <summary>Puts a tab for folders in the place of one for files, or the other way round. Keeps the paths.</summary>
+    /// <summary>Puts a tab of another kind in the place of this one. Keeps the paths.</summary>
     /// <returns>The new tab, or null if the old one has been closed.</returns>
-    ComparisonViewModel? Replace(ComparisonViewModel tab);
+    ComparisonViewModel? Replace(ComparisonViewModel tab, TabKind kind);
 }
 
 /// <summary>What all kinds of comparisons have in common: two paths, one long operation at a time, and messages.</summary>
@@ -61,9 +70,14 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     [ObservableProperty]
     public partial string Notice { get; private set; } = "";
 
-    public abstract bool ComparesFolders { get; }
+    public abstract TabKind Kind { get; }
 
-    public bool IsEmpty => LeftPath.Length == 0 && RightPath.Length == 0;
+    public virtual bool IsEmpty => LeftPath.Length == 0 && RightPath.Length == 0;
+
+    /// <summary>What to do, on the page that is shown before there is something to compare.</summary>
+    public virtual string StartHint => "Choose both sides above, or drop two files or two folders here.";
+
+    public virtual string StartLabel => "Compare";
 
     public virtual bool HasUnsavedChanges => false;
 
@@ -74,8 +88,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     {
         get
         {
-            string left = GetFileName(LeftPath), right = GetFileName(RightPath);
-            string title = IsEmpty ? "New comparison" : left == right ? left : $"{left} ↔ {right}";
+            string title = GetTitle();
             return HasUnsavedChanges ? "• " + title : title;
         }
     }
@@ -97,8 +110,30 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     /// <summary>Notices edits made by other programs. Called when the window becomes active.</summary>
     public virtual Task CheckForExternalChangesAsync() => Task.CompletedTask;
 
+    /// <summary>Uses files or folders that were dropped on the tab.</summary>
+    /// <param name="position">Where they were dropped, from 0 at the left edge of the window to 1 at the right.</param>
+    public virtual void Drop(IReadOnlyList<string> paths, double position)
+    {
+        if (paths.Count >= 2)
+        {
+            tabs.Open(paths[0], paths[1]);
+            return;
+        }
+
+        // One file or folder goes to the side it was dropped on.
+        if (position < 0.5) LeftPath = paths[0];
+        else RightPath = paths[0];
+        if (CompareCommand.CanExecute(null)) CompareCommand.Execute(null);
+    }
+
     /// <summary>Compares two paths of the right kind and shows the result.</summary>
     protected abstract Task OpenAsync(string left, string right);
+
+    protected virtual string GetTitle()
+    {
+        string left = GetFileName(LeftPath), right = GetFileName(RightPath);
+        return IsEmpty ? "New comparison" : left == right ? left : $"{left} ↔ {right}";
+    }
 
     /// <summary>Checks again which commands are possible.</summary>
     protected virtual void UpdateCommands()
@@ -118,7 +153,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     private void BrowseRight() => RightPath = Pick(RightPath, LeftPath) ?? RightPath;
 
     private string? Pick(string current, string other) =>
-        ComparesFolders || Directory.Exists(CleanPath(other)) ? dialogs.PickFolder(current) : dialogs.PickFile(current);
+        Kind == TabKind.Folders || (Kind == TabKind.Files && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(current);
 
     // Comparing again must be possible while files are still being read in the background.
     [RelayCommand(CanExecute = nameof(CanCompare), AllowConcurrentExecutions = true)]
@@ -129,9 +164,14 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
 
         // Asking a network drive that is gone can take seconds.
         var (leftIsFolder, rightIsFolder, areFiles) = await Task.Run(() => (Directory.Exists(left), Directory.Exists(right), IsFile(left) && IsFile(right)));
-        if (ComparesFolders ? areFiles : leftIsFolder && rightIsFolder)
+        if (Kind == TabKind.Folders ? areFiles : Kind == TabKind.Files && leftIsFolder && rightIsFolder)
         {
-            if (tabs.Replace(this) is { } other) await other.CompareCommand.ExecuteAsync(null);
+            var kind = areFiles ? TabKind.Files : TabKind.Folders;
+            if (tabs.Replace(this, kind) is { } other) await other.CompareCommand.ExecuteAsync(null);
+        }
+        else if (Kind == TabKind.Merge && (leftIsFolder || rightIsFolder))
+        {
+            dialogs.ShowError("Only files can be merged.");
         }
         else if (leftIsFolder != rightIsFolder && (IsFile(left) || IsFile(right)))
         {
@@ -157,11 +197,11 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
 
     private bool CanSwap() => !IsBusy && !IsEmpty;
 
-    /// <summary>Switches a tab without a comparison between files and folders.</summary>
+    /// <summary>Uses a tab without a comparison for something else.</summary>
     [RelayCommand]
-    private void ChangeKind(bool folders)
+    private void ChangeKind(TabKind kind)
     {
-        if (folders != ComparesFolders && !IsBusy) tabs.Replace(this);
+        if (kind != Kind && !IsBusy) tabs.Replace(this, kind);
     }
 
     [RelayCommand]
@@ -232,7 +272,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     }
 
     /// <summary>Accepts paths pasted from Explorer's "Copy as path", which adds quotes.</summary>
-    private static string CleanPath(string path) => path.Trim().Trim('"');
+    protected static string CleanPath(string path) => path.Trim().Trim('"');
 
     protected static string GetFileName(string path)
     {

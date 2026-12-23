@@ -12,6 +12,9 @@ public interface IDialogs
 {
     string? PickFile(string? currentPath);
 
+    /// <summary>Asks where to save a file. The file may exist already.</summary>
+    string? PickSaveFile(string? currentPath);
+
     string? PickFolder(string? currentPath);
 
     /// <summary>Shows what is about to happen to the user's files. Returns true if it should be done.</summary>

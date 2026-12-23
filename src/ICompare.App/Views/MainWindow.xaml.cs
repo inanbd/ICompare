@@ -50,16 +50,7 @@ public partial class MainWindow : Window
         var paths = GetPaths(e);
         if (paths.Length == 0 || ViewModel?.SelectedTab is not { } tab) return;
         e.Handled = true;
-        if (paths.Length >= 2)
-        {
-            ViewModel.Open(paths[0], paths[1]);
-            return;
-        }
-
-        // One file or folder goes to the side it was dropped on.
-        if (e.GetPosition(this).X < ActualWidth / 2) tab.LeftPath = paths[0];
-        else tab.RightPath = paths[0];
-        if (tab.CompareCommand.CanExecute(null)) tab.CompareCommand.Execute(null);
+        tab.Drop(paths, e.GetPosition(this).X / ActualWidth);
     }
 
     private static string[] GetPaths(DragEventArgs e) =>

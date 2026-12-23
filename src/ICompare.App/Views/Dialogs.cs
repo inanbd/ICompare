@@ -16,7 +16,21 @@ internal sealed class Dialogs : IDialogs
 
     public string? PickFile(string? currentPath)
     {
-        var dialog = new OpenFileDialog { Title = "Choose a file to compare", Filter = "All files|*.*" };
+        var dialog = new OpenFileDialog { Title = "Choose a file", Filter = "All files|*.*" };
+        return Show(dialog, currentPath);
+    }
+
+    public string? PickSaveFile(string? currentPath)
+    {
+        // The caller asks before it replaces a file, whether it was picked here or typed.
+        var dialog = new SaveFileDialog { Title = "Save the merged file as", Filter = "All files|*.*", OverwritePrompt = false };
+        if (currentPath is not null && currentPath.IndexOfAny(Path.GetInvalidPathChars()) < 0) dialog.FileName = Path.GetFileName(currentPath);
+        return Show(dialog, currentPath);
+    }
+
+    /// <summary>Starts in the folder of the current path, if there is one.</summary>
+    private static string? Show(FileDialog dialog, string? currentPath)
+    {
         try
         {
             if (Path.GetDirectoryName(currentPath) is { Length: > 0 } folder && Directory.Exists(folder)) dialog.InitialDirectory = folder;

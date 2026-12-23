@@ -35,6 +35,7 @@ public sealed class MergeSession : ITextSession, IDisposable
     private readonly List<(State State, TextSelection Selection)> _redo = [];
     private readonly TextSource[] _sources;
     private readonly string[] _paths;
+    private readonly FileStamp?[] _inputStamps;
     private State _state;
     private int[] _resultStarts = [];
     private TextDocument _saved;
@@ -47,6 +48,7 @@ public sealed class MergeSession : ITextSession, IDisposable
     {
         _sources = sources;
         _paths = paths;
+        _inputStamps = [.. sources.Select(source => (source.Bytes as FileByteSource)?.Stamp)];
         (Left, Right, Base) = (documents[0], documents[1], documents[2]);
         Format = state.Result.Primary.Format;
         OutputPath = outputPath;
@@ -94,6 +96,10 @@ public sealed class MergeSession : ITextSession, IDisposable
 
     /// <summary>True if another program changed or deleted the output file since it was opened or saved here.</summary>
     public bool IsChangedOnDisk => OutputPath is not null && FileStamp.Read(OutputPath) != _stamp;
+
+    /// <summary>True if another program changed or deleted one of the inputs since they were opened.</summary>
+    public bool AreInputsChangedOnDisk =>
+        _paths.Zip(_inputStamps).Any(input => !NoFile.Is(input.First) && !IsOutput(input.First) && FileStamp.Read(input.First) != input.Second);
 
     /// <summary>Hides equal lines that are not near a change.</summary>
     public bool ShowsOnlyDifferences
@@ -287,6 +293,10 @@ public sealed class MergeSession : ITextSession, IDisposable
         (IReadOnlyList<TextSpan>, IReadOnlyList<TextSpan>) Compare(string? side) =>
             side is null || side == middle ? ([], []) : InlineDiff.Compare(middle, side, TextMerger.Options);
     }
+
+    /// <summary>The result can replace one of the inputs, and that is no surprise.</summary>
+    private bool IsOutput(string path) =>
+        OutputPath is not null && Path.GetFullPath(path).Equals(Path.GetFullPath(OutputPath), StringComparison.OrdinalIgnoreCase);
 
     public void Dispose()
     {

@@ -1,8 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Threading;
-using ICompare.App.ViewModels;
 
 namespace ICompare.App.Views;
 
@@ -17,9 +14,6 @@ public partial class PathBar : UserControl
 
     public PathBar() => InitializeComponent();
 
-    /// <summary>Raised when the user started a comparison with the Enter key.</summary>
-    public event EventHandler? Submitted;
-
     /// <summary>What to show after the left path.</summary>
     public object? LeftExtras
     {
@@ -31,24 +25,5 @@ public partial class PathBar : UserControl
     {
         get => GetValue(RightExtrasProperty);
         set => SetValue(RightExtrasProperty, value);
-    }
-
-    private void OnKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter || DataContext is not ComparisonViewModel viewModel || !viewModel.CompareCommand.CanExecute(null)) return;
-        viewModel.CompareCommand.Execute(null);
-        Submitted?.Invoke(this, EventArgs.Empty);
-        e.Handled = true;
-    }
-
-    private void OnTextChanged(object sender, TextChangedEventArgs e) => ShowEnd((TextBox)sender);
-
-    private void OnTextBoxResized(object sender, SizeChangedEventArgs e) => ShowEnd((TextBox)sender);
-
-    /// <summary>The last name matters most, so show the end of a path that does not fit.</summary>
-    private void ShowEnd(TextBox box)
-    {
-        if (box.IsKeyboardFocused) return;
-        Dispatcher.BeginInvoke(() => box.ScrollToHorizontalOffset(double.MaxValue), DispatcherPriority.Loaded);
     }
 }

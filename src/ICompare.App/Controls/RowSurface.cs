@@ -69,6 +69,9 @@ public abstract class RowSurface : FrameworkElement
     /// <summary>Space above the first row that does not scroll.</summary>
     protected virtual double HeaderHeight => 0;
 
+    /// <summary>The height that rows can use.</summary>
+    protected virtual double BodyHeight => ActualHeight - HeaderHeight;
+
     private double PixelsPerDip => VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
@@ -99,7 +102,7 @@ public abstract class RowSurface : FrameworkElement
     /// <summary>Must be called when the number of rows changed.</summary>
     protected virtual void UpdateScrollRange()
     {
-        double visible = Math.Max(1, Math.Floor((ActualHeight - HeaderHeight) / RowHeight));
+        double visible = Math.Max(1, Math.Floor(BodyHeight / RowHeight));
         SetValue(ViewportRowsKey, visible);
         SetValue(MaxTopRowKey, Math.Max(0, RowCount - visible));
         CoerceValue(TopRowProperty);

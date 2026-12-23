@@ -183,16 +183,6 @@ public sealed class MainWindowTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal("é 漢\r\n", File.ReadAllText(tab.RightPath));
     });
 
-    private static void Type(DiffSurface surface, string text) =>
-        TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, surface, text));
-
-    /// <summary>A point just inside the left edge of a character.</summary>
-    private static Point At(DiffSurface surface, CompareSide side, int line, int index)
-    {
-        var area = surface.GetCharacterArea(side, line, index);
-        return new Point(area.X + area.Width * 0.2, area.Y + area.Height / 2);
-    }
-
     [Fact]
     public Task TypesInTheText() => WithWindow("one\r\ntwo\r\n", "one\r\n2\r\n", async (window, tab) =>
     {
@@ -261,37 +251,37 @@ public sealed class MainWindowTests(WpfFixture wpf) : WindowTests(wpf)
     {
         var findBox = Find<TextBox>(window, box => box.Name == "FindBox");
         tab.Editor!.SetCaret(CompareSide.Left, 0, 0, extend: false);
-        tab.OpenSearchCommand.Execute(null);
+        tab.Search.OpenCommand.Execute(null);
         Assert.Same(findBox, FocusManager.GetFocusedElement(window));
 
         findBox.Text = "sum";
-        await WpfFixture.WaitUntilAsync(() => tab.LeftMatches is not null && tab.RightMatches is not null);
-        Assert.Equal("1 of 6 on the left, 5 on the right", tab.SearchStatus);
+        await WpfFixture.WaitUntilAsync(() => tab.Search.Matches is not null);
+        Assert.Equal("1 of 6 on the left, 5 on the right", tab.Search.Status);
         Assert.Equal("sum", tab.Editor.GetSelectedText());
         Press(findBox, Key.Enter);
-        Assert.StartsWith("2 of 6", tab.SearchStatus);
+        Assert.StartsWith("2 of 6", tab.Search.Status);
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "search");
 
-        await tab.FindPreviousCommand.ExecuteAsync(null);
-        await tab.FindPreviousCommand.ExecuteAsync(null);
-        Assert.StartsWith("6 of 6", tab.SearchStatus);
+        await tab.Search.FindPreviousCommand.ExecuteAsync(null);
+        await tab.Search.FindPreviousCommand.ExecuteAsync(null);
+        Assert.StartsWith("6 of 6", tab.Search.Status);
         Assert.Contains("continued", tab.Notice);
 
         // Text that only the other side has.
-        tab.SearchText = "Quantity";
+        tab.Search.Text = "Quantity";
         await WpfFixture.WaitUntilAsync(() => tab.Editor.Side == CompareSide.Right);
-        Assert.Equal("0 on the left, 1 of 1 on the right", tab.SearchStatus);
+        Assert.Equal("0 on the left, 1 of 1 on the right", tab.Search.Status);
 
         // The matches follow edits.
         tab.Editor.Paste("Amount");
-        await WpfFixture.WaitUntilAsync(() => tab.SearchStatus == "No matches");
+        await WpfFixture.WaitUntilAsync(() => tab.Search.Status == "No matches");
 
-        tab.SearchRegex = true;
-        tab.SearchText = "(";
-        await WpfFixture.WaitUntilAsync(() => tab.SearchStatus.Contains("not a valid"));
+        tab.Search.IsRegex = true;
+        tab.Search.Text = "(";
+        await WpfFixture.WaitUntilAsync(() => tab.Search.Status.Contains("not a valid"));
         Press(findBox, Key.Escape);
-        Assert.False(tab.IsSearchOpen);
+        Assert.False(tab.Search.IsOpen);
         Assert.Same(Find<DiffSurface>(window), FocusManager.GetFocusedElement(window));
     });
 

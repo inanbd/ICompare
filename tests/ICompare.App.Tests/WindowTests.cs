@@ -3,8 +3,10 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using ICompare.App.Controls;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
+using ICompare.Core;
 
 namespace ICompare.App.Tests;
 
@@ -64,6 +66,16 @@ public abstract class WindowTests(WpfFixture wpf) : IDisposable
 
     protected static void Press(UIElement element, Key key) => element.RaiseEvent(
         new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(element)!, 0, key) { RoutedEvent = Keyboard.KeyDownEvent });
+
+    protected static void Type(TextSurface surface, string text) =>
+        TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, surface, text));
+
+    /// <summary>A point just inside the left edge of a character.</summary>
+    protected static Point At(TextSurface surface, CompareSide side, int line, int index)
+    {
+        var area = surface.GetCharacterArea(side, line, index);
+        return new Point(area.X + area.Width * 0.2, area.Y + area.Height / 2);
+    }
 
     protected static int CountColors(BitmapSource bitmap)
     {

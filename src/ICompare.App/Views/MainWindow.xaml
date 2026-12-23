@@ -14,14 +14,17 @@
         <KeyBinding Gesture="F5" Command="{Binding SelectedTab.CompareCommand}" />
         <KeyBinding Gesture="F7" Command="{Binding SelectedTab.PreviousCommand}" />
         <KeyBinding Gesture="F8" Command="{Binding SelectedTab.NextCommand}" />
+        <KeyBinding Gesture="Shift+F7" Command="{Binding SelectedTab.PreviousChangeCommand}" />
+        <KeyBinding Gesture="Shift+F8" Command="{Binding SelectedTab.NextChangeCommand}" />
         <KeyBinding Gesture="Alt+Left" Command="{Binding SelectedTab.CopyToLeftCommand}" />
         <KeyBinding Gesture="Alt+Right" Command="{Binding SelectedTab.CopyToRightCommand}" />
+        <KeyBinding Gesture="Alt+Down" Command="{Binding SelectedTab.TakeBaseCommand}" />
         <KeyBinding Gesture="Ctrl+Z" Command="{Binding SelectedTab.UndoCommand}" />
         <KeyBinding Gesture="Ctrl+Y" Command="{Binding SelectedTab.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+S" Command="{Binding SelectedTab.SaveCommand}" />
-        <KeyBinding Gesture="Ctrl+F" Command="{Binding SelectedTab.OpenSearchCommand}" />
-        <KeyBinding Gesture="F3" Command="{Binding SelectedTab.FindNextCommand}" />
-        <KeyBinding Gesture="Shift+F3" Command="{Binding SelectedTab.FindPreviousCommand}" />
+        <KeyBinding Gesture="Ctrl+F" Command="{Binding SelectedTab.Search.OpenCommand}" />
+        <KeyBinding Gesture="F3" Command="{Binding SelectedTab.Search.FindNextCommand}" />
+        <KeyBinding Gesture="Shift+F3" Command="{Binding SelectedTab.Search.FindPreviousCommand}" />
     </Window.InputBindings>
 
     <DockPanel>
@@ -90,6 +93,9 @@
             <ItemsControl.Resources>
                 <DataTemplate DataType="{x:Type viewModels:TextCompareViewModel}">
                     <views:TextCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
+                </DataTemplate>
+                <DataTemplate DataType="{x:Type viewModels:MergeViewModel}">
+                    <views:MergeView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>
                 <DataTemplate DataType="{x:Type viewModels:FolderCompareViewModel}">
                     <views:FolderCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />

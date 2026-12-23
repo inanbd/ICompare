@@ -50,7 +50,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         new(FolderCompareMode.Contents, "Contents of all files"),
     ];
 
-    public override bool ComparesFolders => true;
+    public override TabKind Kind => TabKind.Folders;
 
     public override bool HasSession => Browser is not null;
 

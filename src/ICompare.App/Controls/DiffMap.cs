@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using ICompare.Core;
 using ICompare.Core.Editing;
+using ICompare.Core.Merge;
 
 namespace ICompare.App.Controls;
 
@@ -42,7 +43,7 @@ public sealed class DiffMap : FrameworkElement
         set => SetValue(ViewportRowsProperty, value);
     }
 
-    private TextCompareSession? Session => Editor?.Session;
+    private ITextSession? Session => Editor?.Session;
 
     /// <summary>Pixels per row. A file that fits on screen is not stretched, so its marks sit next to their rows.</summary>
     private double Scale => ActualHeight / Math.Max(Session!.Rows.RowCount, ViewportRows);
@@ -70,19 +71,34 @@ public sealed class DiffMap : FrameworkElement
         {
             int hunk = rows.FindHunkAfter((long)Math.Floor(y / scale) - 1);
             if (hunk < 0) break;
-            if (hunk == drawn && ++hunk == session.Diff.Hunks.Length) break;
+            if (hunk == drawn && ++hunk == rows.HunkCount) break;
             drawn = hunk;
-            long first = rows.GetHunkRow(hunk);
-            double top = Math.Max(y, Math.Floor(first * scale));
-            double height = Math.Max(2, Math.Ceiling(rows.GetHunkRowCount(hunk) * scale));
-            drawing.DrawRectangle(colors.GetMark(DiffColors.GetKind(session.Diff.Hunks[hunk])), null, new Rect(3, top, Math.Max(0, ActualWidth - 6), height));
-            y = top + height;
+            y = Draw(hunk, y);
+        }
+
+        // Conflicts matter most, so other changes must not hide them.
+        if (session is MergeSession { OpenCount: > 0 } merge)
+        {
+            double end = 0;
+            for (int i = 0; i < merge.Hunks.Length; i++)
+            {
+                if (merge.Hunks[i].IsOpen && (rows.GetHunkRow(i) + rows.GetHunkRowCount(i)) * scale >= end) end = Draw(i, end);
+            }
         }
 
         double viewTop = TopRow * scale;
         double viewHeight = Math.Max(4, Math.Min(ViewportRows, rows.RowCount) * scale);
         drawing.DrawRectangle(colors.CurrentRow, new Pen(colors.Accent, 1),
             new Rect(0.5, Math.Min(viewTop, ActualHeight - viewHeight) + 0.5, Math.Max(0, ActualWidth - 1), Math.Max(0, viewHeight - 1)));
+
+        // Returns where the mark ends.
+        double Draw(int hunk, double minimum)
+        {
+            double top = Math.Max(minimum, Math.Floor(rows.GetHunkRow(hunk) * scale));
+            double height = Math.Max(2, Math.Ceiling(rows.GetHunkRowCount(hunk) * scale));
+            drawing.DrawRectangle(colors.GetMark(session, hunk), null, new Rect(3, top, Math.Max(0, ActualWidth - 6), height));
+            return top + height;
+        }
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)

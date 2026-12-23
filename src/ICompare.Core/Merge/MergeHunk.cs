@@ -33,6 +33,19 @@ public enum MergeChoice
     Edited,
 }
 
+/// <summary>How far the work on a part of the text is.</summary>
+public enum MergeState
+{
+    /// <summary>A conflict that the user has to decide.</summary>
+    Open,
+
+    /// <summary>The changes fit together, so they were merged without asking.</summary>
+    Automatic,
+
+    /// <summary>The user chose a version, or typed something.</summary>
+    Decided,
+}
+
 /// <summary>A run of lines. The count may be zero, and then the start is the next line.</summary>
 public readonly record struct LineRange(int Start, int Count)
 {
@@ -56,14 +69,44 @@ public sealed class MergeHunk
     /// <summary>The number of lines in the result.</summary>
     public int ResultCount { get; init; }
 
+    public MergeState State => (Kind, Choice) switch
+    {
+        (MergeKind.Conflict, MergeChoice.None) => MergeState.Open,
+        (MergeKind.Left or MergeKind.Both, MergeChoice.Left) or (MergeKind.Right, MergeChoice.Right) => MergeState.Automatic,
+        _ => MergeState.Decided,
+    };
+
     /// <summary>True for a conflict that the user has to decide.</summary>
-    public bool IsOpen => Kind == MergeKind.Conflict && Choice == MergeChoice.None;
+    public bool IsOpen => State == MergeState.Open;
 
     /// <summary>How the lines of the inputs are put next to each other.</summary>
     internal ImmutableArray<MergeRun> Runs { get; init; } = [];
 
     /// <summary>The side whose lines stand next to the lines of the result, or null to start at the top.</summary>
     internal CompareSide? ResultFollows { get; init; }
+
+    /// <summary>True if the result contains the lines of this side.</summary>
+    public bool IsTaken(CompareSide side) => Choice switch
+    {
+        MergeChoice.None or MergeChoice.Edited => false,
+        MergeChoice.Left when Kind == MergeKind.Both => side is CompareSide.Left or CompareSide.Right,
+        _ => GetSides(Choice).Contains(side),
+    };
+
+    /// <summary>The side that a line of the result comes from, or null if there is no answer.</summary>
+    /// <param name="line">Counted from the start of the hunk.</param>
+    public CompareSide? GetOrigin(int line)
+    {
+        if (Choice is MergeChoice.None or MergeChoice.Edited) return null;
+        foreach (var side in GetSides(Choice))
+        {
+            int count = GetRange(side).Count;
+            if (line < count) return side;
+            line -= count;
+        }
+
+        return null;
+    }
 
     public LineRange GetRange(CompareSide side) => side switch
     {

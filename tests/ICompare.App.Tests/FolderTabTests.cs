@@ -188,7 +188,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Same(tab, viewModel.SelectedTab);
 
         viewModel.AddTabCommand.Execute(null);
-        Assert.True(viewModel.SelectedTab!.ComparesFolders);
+        Assert.Equal(TabKind.Folders, viewModel.SelectedTab!.Kind);
         viewModel.SelectedTab = tab;
         DoubleClick(surface, Find(tab, "Program.cs"));
         await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is TextCompareViewModel { HasSession: true, IsBusy: false });
@@ -290,14 +290,14 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
     public Task ChangesTheKindOfATab() => ShowAsync(async (window, viewModel) =>
     {
         WriteProject();
-        Assert.False(viewModel.SelectedTab!.ComparesFolders);
+        Assert.Equal(TabKind.Files, viewModel.SelectedTab!.Kind);
         var folders = Find<RadioButton>(window, button => Equals(button.Content, "Folders"));
         folders.Command.Execute(folders.CommandParameter);
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "start-folders");
         Dialogs.Folder = LeftRoot;
         viewModel.SelectedTab.BrowseLeftCommand.Execute(null);
-        Assert.Equal((LeftRoot, true, 1), (viewModel.SelectedTab.LeftPath, viewModel.SelectedTab.ComparesFolders, viewModel.Tabs.Count));
+        Assert.Equal((LeftRoot, TabKind.Folders, 1), (viewModel.SelectedTab.LeftPath, viewModel.SelectedTab.Kind, viewModel.Tabs.Count));
 
         // The paths decide in the end.
         viewModel.SelectedTab.LeftPath = Path.Combine(LeftRoot, "README.md");

@@ -34,7 +34,7 @@ public partial class FolderCompareView : UserControl
         if (e.Source is ButtonBase && InputManager.Current.MostRecentInputDevice is MouseDevice) Surface.Focus();
     }
 
-    private void OnPathsSubmitted(object? sender, EventArgs e) => Surface.Focus();
+    private void OnPathSubmitted(object sender, RoutedEventArgs e) => Surface.Focus();
 
     private void OnFilterKeyDown(object sender, KeyEventArgs e)
     {

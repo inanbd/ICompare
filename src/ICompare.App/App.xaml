@@ -2,9 +2,11 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:views="clr-namespace:ICompare.App.Views"
              ThemeMode="System">
     <Application.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <controls:EqualityConverter x:Key="IsEqual" />
         <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
         <!-- A line between groups of toolbar buttons -->
@@ -12,6 +14,73 @@
             <Setter Property="Width" Value="1" />
             <Setter Property="Margin" Value="4,6,8,6" />
             <Setter Property="Background" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+        </Style>
+
+        <!-- The encoding and line endings of a file, after its path -->
+        <Style x:Key="FormatText" TargetType="TextBlock">
+            <Setter Property="Margin" Value="8,0,4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+
+        <!-- What tabs with text have around the element that draws it, which is the content -->
+        <Style x:Key="TextFrame" TargetType="ContentControl">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <DockPanel>
+                            <!-- Files changed by another program -->
+                            <Border DockPanel.Dock="Top" Padding="12,6" Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                                    Visibility="{Binding IsOutdated, Converter={StaticResource BoolToVisibility}}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Reload" Command="{Binding CompareCommand}" />
+                                    <TextBlock Text="A file was changed by another program. What you see may be out of date." VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                            </Border>
+
+                            <!-- Status bar -->
+                            <DockPanel DockPanel.Dock="Bottom" Margin="12,6">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding PositionText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding SummaryText}" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock Text="{Binding Notice}" Margin="24,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Assertive"
+                                           Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                            </DockPanel>
+
+                            <Grid>
+                                <Grid Visibility="{Binding HasSession, Converter={StaticResource BoolToVisibility}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="22" />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <controls:DiffMap Editor="{Binding Editor}" TopRow="{Binding Content.TopRow, RelativeSource={RelativeSource TemplatedParent}}"
+                                                      ViewportRows="{Binding Content.ViewportRows, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    <ContentPresenter Grid.Column="1" />
+                                    <ScrollBar Grid.Column="2" Orientation="Vertical" SmallChange="1"
+                                               Value="{Binding Content.TopRow, RelativeSource={RelativeSource TemplatedParent}}"
+                                               Maximum="{Binding Content.MaxTopRow, RelativeSource={RelativeSource TemplatedParent}}"
+                                               ViewportSize="{Binding Content.ViewportRows, RelativeSource={RelativeSource TemplatedParent}}"
+                                               LargeChange="{Binding Content.ViewportRows, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    <ScrollBar Grid.Column="1" Grid.Row="1" Orientation="Horizontal" SmallChange="4"
+                                               Value="{Binding Content.HorizontalOffset, RelativeSource={RelativeSource TemplatedParent}}"
+                                               Maximum="{Binding Content.MaxHorizontalOffset, RelativeSource={RelativeSource TemplatedParent}}"
+                                               ViewportSize="{Binding Content.ViewportColumns, RelativeSource={RelativeSource TemplatedParent}}"
+                                               LargeChange="{Binding Content.ViewportColumns, RelativeSource={RelativeSource TemplatedParent}}" />
+                                </Grid>
+
+                                <views:StartPage />
+                                <views:ProgressPanel />
+                            </Grid>
+                        </DockPanel>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style TargetType="controls:IconButton">

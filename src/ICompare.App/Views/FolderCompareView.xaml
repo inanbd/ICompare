@@ -58,7 +58,7 @@
             </StackPanel>
         </WrapPanel>
 
-        <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" Submitted="OnPathsSubmitted" />
+        <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted" />
 
         <!-- Status bar -->
         <DockPanel DockPanel.Dock="Bottom" Margin="12,6">
