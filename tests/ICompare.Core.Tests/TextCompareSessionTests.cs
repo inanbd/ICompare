@@ -1,0 +1,147 @@
+using System.Text;
+using ICompare.Core.Diff;
+using ICompare.Core.Text;
+
+namespace ICompare.Core.Tests;
+
+public sealed class TextCompareSessionTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("icompare-tests").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private string Write(string name, byte[] bytes)
+    {
+        string path = Path.Combine(_folder, name);
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    private Task<TextCompareSession> Open(string left, string right, CompareOptions? options = null) =>
+        Open(Encoding.UTF8.GetBytes(left), Encoding.UTF8.GetBytes(right), options);
+
+    private Task<TextCompareSession> Open(byte[] left, byte[] right, CompareOptions? options = null) =>
+        TextCompareSession.OpenAsync(Write("left.txt", left), Write("right.txt", right), options ?? CompareOptions.Default);
+
+    [Fact]
+    public async Task CopiesUndoesRedoesAndSaves()
+    {
+        using var session = await Open("a\nb\nc\nd\n", "a\nB\nc\n");
+        Assert.Equal(2, session.Diff.Hunks.Length);
+
+        session.CopyHunk(0, CompareSide.Right);
+        Assert.Single(session.Diff.Hunks);
+        Assert.True(session.IsModified(CompareSide.Right));
+        Assert.False(session.IsModified(CompareSide.Left));
+
+        await session.UndoAsync();
+        Assert.False(session.IsModified(CompareSide.Right));
+        Assert.Equal(2, session.Diff.Hunks.Length);
+        await session.RedoAsync();
+        session.CopyAllHunks(CompareSide.Right);
+        await session.SaveAsync(CompareSide.Right);
+
+        Assert.False(session.IsModified(CompareSide.Right));
+        Assert.False(session.IsChangedOnDisk(CompareSide.Right));
+        Assert.Equal("a\nb\nc\nd\n", File.ReadAllText(session.GetPath(CompareSide.Right)));
+        Assert.Equal(2, Directory.GetFiles(_folder).Length);
+
+        // The original text is still available for undo after the file was replaced.
+        await session.UndoAsync();
+        await session.UndoAsync();
+        Assert.True(session.IsModified(CompareSide.Right));
+        await session.SaveAsync(CompareSide.Right);
+        Assert.Equal("a\nB\nc\n", File.ReadAllText(session.GetPath(CompareSide.Right)));
+    }
+
+    [Fact]
+    public async Task CopyingHunkByHunkMatchesAFreshComparison()
+    {
+        var random = new Random(8);
+        for (int round = 0; round < 150; round++)
+        {
+            using var session = await Open(RandomText(), RandomText());
+            while (!session.Diff.Hunks.IsEmpty)
+            {
+                session.CopyHunk(random.Next(session.Diff.Hunks.Length), random.Next(2) == 0 ? CompareSide.Left : CompareSide.Right);
+                TextComparerTests.AssertRowsCoverEveryLine(session.Diff, session.Left, session.Right);
+                AssertHunksDescribeDocuments(session);
+            }
+
+            Assert.Empty(TextComparer.Compare(session.Left, session.Right, CompareOptions.Default).Hunks);
+        }
+
+        string RandomText() => string.Concat(Enumerable.Range(0, random.Next(15)).Select(_ => (char)('a' + random.Next(6)) + "\n"));
+    }
+
+    private static void AssertHunksDescribeDocuments(TextCompareSession session)
+    {
+        ulong[] Lines(TextDocument document) =>
+            Enumerable.Range(0, document.LineCount).Select(i => document.GetLineText(i) is [var c] ? (ulong)c : 0UL).ToArray();
+        SequenceDifferTests.AssertValid(Lines(session.Left), Lines(session.Right), [.. session.Diff.Hunks]);
+    }
+
+    [Fact]
+    public async Task CopiedLinesAdoptTheTargetsLineEnding()
+    {
+        using var session = await Open("a\nnew\nb\n", "a\r\nb\r\n");
+        session.CopyAllHunks(CompareSide.Right);
+        await session.SaveAsync(CompareSide.Right);
+        Assert.Equal("a\r\nnew\r\nb\r\n", File.ReadAllText(session.GetPath(CompareSide.Right)));
+    }
+
+    [Fact]
+    public async Task CopiedLinesAreConvertedToTheTargetsEncoding()
+    {
+        using var session = await Open(Encoding.UTF8.GetBytes("é\nç\n"), [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("é\n")]);
+        session.CopyAllHunks(CompareSide.Right);
+        await session.SaveAsync(CompareSide.Right);
+        Assert.Equal([0xFF, 0xFE, .. Encoding.Unicode.GetBytes("é\nç\n")], File.ReadAllBytes(session.GetPath(CompareSide.Right)));
+    }
+
+    [Fact]
+    public async Task RefusesToSaveCharactersTheEncodingLacks()
+    {
+        byte[] original = TextFormat.Windows1252.Encoding.GetBytes("é\nb\n");
+        using var session = await Open(Encoding.UTF8.GetBytes("é\n漢\n"), original);
+        session.CopyAllHunks(CompareSide.Right);
+
+        var error = await Assert.ThrowsAsync<UnrepresentableTextException>(() => session.SaveAsync(CompareSide.Right));
+        Assert.Equal(1, error.Line);
+        Assert.Equal(original, File.ReadAllBytes(session.GetPath(CompareSide.Right)));
+        Assert.Equal(2, Directory.GetFiles(_folder).Length);
+
+        await session.SaveAsync(CompareSide.Right, TextFormat.Utf8);
+        Assert.Equal("é\n漢\n", File.ReadAllText(session.GetPath(CompareSide.Right)));
+    }
+
+    [Fact]
+    public async Task DetectsChangesByOtherPrograms()
+    {
+        using var session = await Open("a\n", "b\n");
+        session.CopyAllHunks(CompareSide.Right);
+        File.AppendAllText(session.GetPath(CompareSide.Right), "added elsewhere\n");
+
+        await Assert.ThrowsAsync<SourceChangedException>(() => session.SaveAsync(CompareSide.Right));
+        await session.SaveAsync(CompareSide.Right, overwriteExternalChanges: true);
+        Assert.Equal("a\n", File.ReadAllText(session.GetPath(CompareSide.Right)));
+    }
+
+    [Fact]
+    public async Task ChangingOptionsKeepsEditsAndHistory()
+    {
+        using var session = await Open("A\nx\nb\n", "a\ny\nb\n");
+        Assert.Single(session.Diff.Hunks);
+        session.CopyAllHunks(CompareSide.Right);
+        await session.SetOptionsAsync(new CompareOptions { IgnoreCase = true });
+        Assert.Empty(session.Diff.Hunks);
+
+        await session.UndoAsync();
+        Assert.Equal([new DiffHunk(1, 1, 1, 1)], session.Diff.Hunks.ToArray());
+        Assert.False(session.IsModified(CompareSide.Right));
+    }
+
+    [Fact]
+    public async Task MissingFileReportsAnError() => await Assert.ThrowsAsync<FileNotFoundException>(
+        () => TextCompareSession.OpenAsync(Path.Combine(_folder, "nope"), Path.Combine(_folder, "nope2"), CompareOptions.Default));
+}
