@@ -117,7 +117,7 @@ try {
     git commit --quiet -m 'First'
     'two' | Set-Content 'changed file.txt'
     Remove-Item deleted.txt
-    'one' | Set-Content added.txt
+    'quite another text, or Git would call it a renamed file' | Set-Content added.txt
     git add --intent-to-add added.txt
 
     # Git waits for each window before it shows the next file.
