@@ -284,9 +284,7 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
     {
         // Without a blinking cursor, drawing the same thing twice gives the same picture.
         Keyboard.ClearFocus();
-        window.Height += 150;
-        window.Width += 90;
-        await WpfFixture.SettleAsync();
+        await ResizeAsync(window, UsualSize.Width + 90, UsualSize.Height + 150);
         var resized = GetPixels(surface);
         surface.InvalidateVisual();
         await WpfFixture.SettleAsync();

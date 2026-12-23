@@ -43,6 +43,7 @@ public abstract class WindowTests(WpfFixture wpf) : IDisposable
         try
         {
             await WpfFixture.SettleAsync();
+            await ResizeAsync(window, UsualSize.Width, UsualSize.Height);
             await test(window, viewModel);
         }
         finally
@@ -51,6 +52,21 @@ public abstract class WindowTests(WpfFixture wpf) : IDisposable
             window.Close();
         }
     });
+
+    /// <summary>The size of the content of a new window on a normal screen.</summary>
+    protected static readonly Size UsualSize = new(1264, 761);
+
+    /// <summary>
+    /// Changes the size of what is in a window. Windows does not let the window itself become larger than the screen,
+    /// which is small on a build server, so the content reaches beyond its edges instead.
+    /// </summary>
+    protected static Task ResizeAsync(Window window, double width, double height)
+    {
+        var content = (FrameworkElement)window.Content;
+        double right = content.ActualWidth + content.Margin.Right - width, bottom = content.ActualHeight + content.Margin.Bottom - height;
+        content.Margin = new Thickness(0, 0, right, bottom);
+        return WpfFixture.SettleAsync();
+    }
 
     protected static T Find<T>(DependencyObject root, Func<T, bool>? condition = null) where T : DependencyObject
     {

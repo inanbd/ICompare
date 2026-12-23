@@ -120,18 +120,19 @@ public sealed class HexSurface : RowSurface
     }
 
     /// <summary>Where things are in a pane, counted in characters.</summary>
+    /// <remarks>The spaces are just small enough for 16 bytes on each side in a window of the usual size.</remarks>
     private readonly record struct Columns(int OffsetDigits, int BytesPerRow)
     {
-        private const int Margin = 1;
-        private const int Gap = 2;
+        private const double Margin = 0.5;
+        private const double Gap = 1.5;
 
-        public int Offset => Margin;
-        public int Bytes => Offset + OffsetDigits + Gap;
-        public int Text => GetByte(BytesPerRow - 1) + 2 + Gap;
-        public int Total => Text + BytesPerRow + Margin;
+        public double Offset => Margin;
+        public double Bytes => Offset + OffsetDigits + Gap;
+        public double Text => GetByte(BytesPerRow - 1) + 2 + Gap;
+        public double Total => Text + BytesPerRow + Margin;
 
         /// <summary>Where the two digits of a byte start. There is some more space in the middle of a row.</summary>
-        public int GetByte(int index) => Bytes + index * 3 + index / GroupSize;
+        public double GetByte(int index) => Bytes + index * 3 + index / GroupSize * 0.5;
     }
 
     private double GetPaneLeft(CompareSide side) => side == CompareSide.Left ? 0 : PaneWidth + CenterWidth;
@@ -153,7 +154,7 @@ public sealed class HexSurface : RowSurface
         if (Session is not { } session) return;
 
         var columns = new Columns(OffsetDigits, session.Rows.BytesPerRow);
-        double gutter = (columns.Bytes - 1) * CharWidth;
+        double gutter = (columns.Bytes - 0.75) * CharWidth;
         foreach (var side in (ReadOnlySpan<CompareSide>)[CompareSide.Left, CompareSide.Right])
         {
             drawing.DrawRectangle(colors.Gutter, null, new Rect(GetPaneLeft(side), 0, gutter, ActualHeight));
@@ -187,13 +188,33 @@ public sealed class HexSurface : RowSurface
 
     private void DrawHeader(DrawingContext drawing, DiffColors colors, in Columns columns)
     {
-        var numbers = new StringBuilder("Offset".PadRight(columns.Bytes - columns.Offset));
-        for (int i = 0; i < columns.BytesPerRow; i++) AppendNumber(numbers, i, i);
-        string header = numbers.ToString().PadRight(columns.Text - columns.Offset) + "Text";
+        short[] numbers = [.. Enumerable.Range(0, columns.BytesPerRow).Select(i => (short)i)];
         foreach (var side in (ReadOnlySpan<CompareSide>)[CompareSide.Left, CompareSide.Right])
         {
-            var text = Format(header, Session!.Side == side ? colors.Text : colors.LineNumber);
-            drawing.DrawText(text, new Point(GetPaneLeft(side) + columns.Offset * CharWidth, 3 + (RowHeight - text.Height) / 2));
+            var brush = Session!.Side == side ? colors.Text : colors.LineNumber;
+            double left = GetPaneLeft(side), y = 3 + (RowHeight - Format("0", brush).Height) / 2;
+            drawing.DrawText(Format("Offset", brush), new Point(left + columns.Offset * CharWidth, y));
+            DrawNumbers(drawing, columns, numbers, brush, left, y);
+            drawing.DrawText(Format("Text", brush), new Point(left + columns.Text * CharWidth, y));
+        }
+    }
+
+    /// <summary>Draws the digits of the bytes in a row.</summary>
+    private void DrawNumbers(DrawingContext drawing, in Columns columns, short[] bytes, Brush brush, double left, double y)
+    {
+        var digits = new StringBuilder();
+        for (int start = 0; start < bytes.Length; start += GroupSize)
+        {
+            digits.Clear();
+            foreach (short value in bytes.AsSpan(start, Math.Min(GroupSize, bytes.Length - start)))
+            {
+                if (value == ByteRow.NoByte) digits.Append("  ");
+                else if (value == ByteRow.Unreadable) digits.Append("??");
+                else digits.Append(Digits[value >> 4]).Append(Digits[value & 15]);
+                digits.Append(' ');
+            }
+
+            drawing.DrawText(Format(digits.ToString(), brush), new Point(left + columns.GetByte(start) * CharWidth, y));
         }
     }
 
@@ -223,15 +244,8 @@ public sealed class HexSurface : RowSurface
             drawing.DrawText(Format(offset, colors.LineNumber), new Point(left + columns.Offset * CharWidth, textY));
         }
 
-        StringBuilder numbers = new(), text = new();
-        for (int i = 0; i < bytes.Length; i++)
-        {
-            AppendNumber(numbers, i, bytes[i]);
-            text.Append(ToCharacter(bytes[i]));
-        }
-
-        drawing.DrawText(Format(numbers.ToString(), colors.Text), new Point(left + columns.Bytes * CharWidth, textY));
-        drawing.DrawText(Format(text.ToString(), colors.Text), new Point(left + columns.Text * CharWidth, textY));
+        DrawNumbers(drawing, columns, bytes, colors.Text, left, textY);
+        drawing.DrawText(Format(string.Concat(bytes.Select(ToCharacter)), colors.Text), new Point(left + columns.Text * CharWidth, textY));
 
         // The cursor, and what belongs to it on the other side.
         long caret = session.Caret - row.Cell;
@@ -257,21 +271,11 @@ public sealed class HexSurface : RowSurface
         }
     }
 
-    /// <summary>Adds the digits of a byte, at the place that <see cref="Columns.GetByte"/> tells.</summary>
-    private static void AppendNumber(StringBuilder output, int index, int value)
-    {
-        if (index > 0 && index % GroupSize == 0) output.Append(' ');
-        if (value == ByteRow.NoByte) output.Append("  ");
-        else if (value == ByteRow.Unreadable) output.Append("??");
-        else output.Append(Digits[value >> 4]).Append(Digits[value & 15]);
-        output.Append(' ');
-    }
-
-    private static char ToCharacter(int value) => value switch
+    private static char ToCharacter(short value) => value switch
     {
         ByteRow.NoByte => ' ',
         ByteRow.Unreadable => '?',
-        >= ' ' and < 0x7F => (char)value,
+        >= 0x20 and < 0x7F => (char)value,
         _ => '·',
     };
 
@@ -297,9 +301,9 @@ public sealed class HexSurface : RowSurface
         var columns = new Columns(OffsetDigits, session.Rows.BytesPerRow);
         double column = (position.X - GetPaneLeft(found)) / CharWidth;
         int index = 0;
-        if (column >= columns.Text - 1)
+        if (column >= columns.Text - 0.75)
         {
-            index = (int)(column - columns.Text);
+            index = (int)Math.Floor(column - columns.Text);
         }
         else
         {

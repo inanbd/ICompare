@@ -162,13 +162,11 @@ public sealed class HexTabTests(WpfFixture wpf) : WindowTests(wpf)
     {
         tab.NextCommand.Execute(null);
         long cell = tab.Session!.Caret;
-        window.Width = 800;
-        await WpfFixture.SettleAsync();
+        await ResizeAsync(window, 800, UsualSize.Height);
         Assert.Equal((8, cell), (tab.Session.Rows.BytesPerRow, tab.Session.Caret));
         Assert.InRange(tab.Session.Rows.GetRow(cell), surface.TopRow, surface.TopRow + surface.ViewportRows - 1);
         WpfFixture.Capture(window, "hex-narrow");
-        window.Width = 1280;
-        await WpfFixture.SettleAsync();
+        await ResizeAsync(window, UsualSize.Width, UsualSize.Height);
         Assert.Equal(16, tab.Session.Rows.BytesPerRow);
     });
 
