@@ -5,6 +5,9 @@ namespace ICompare.Core.Folders;
 /// <summary>Moves items to the Recycle Bin.</summary>
 public interface IRecycleBin
 {
+    /// <summary>False if files in this folder can only be deleted for good, as on network drives.</summary>
+    bool IsAvailable(string folder);
+
     /// <summary>Items that cannot be moved are left where they are; the caller checks what is gone.</summary>
     void Recycle(IReadOnlyList<string> paths);
 }

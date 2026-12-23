@@ -12,7 +12,7 @@ public partial class App : Application
     {
         DispatcherUnhandledException += OnUnhandledException;
 
-        var viewModel = new MainViewModel(new Dialogs());
+        var viewModel = new MainViewModel(new Dialogs(), new RecycleBin());
         MainWindow = new MainWindow { DataContext = viewModel };
         MainWindow.Show();
         if (args.Length > 0) viewModel.Open(args[0], args.ElementAtOrDefault(1) ?? "");

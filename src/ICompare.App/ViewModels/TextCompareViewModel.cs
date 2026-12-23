@@ -9,25 +9,12 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that compares two text files.</summary>
-public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableObject, IDisposable
+public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) : ComparisonViewModel(dialogs, tabs)
 {
     private static readonly TimeSpan RefineDelay = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan NoticeDuration = TimeSpan.FromSeconds(6);
 
-    private CancellationTokenSource? _running;
     private CancellationTokenSource? _refining;
-    private CancellationTokenSource? _notice;
     private bool _applyingOptions;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(IsEmpty))]
-    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(SwapCommand))]
-    public partial string LeftPath { get; set; } = "";
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(IsEmpty))]
-    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(SwapCommand))]
-    public partial string RightPath { get; set; } = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSession))]
@@ -45,20 +32,6 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
     }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(
-        nameof(CompareCommand), nameof(SwapCommand), nameof(NextCommand), nameof(PreviousCommand), nameof(CopyToLeftCommand),
-        nameof(CopyToRightCommand), nameof(CopyAllToLeftCommand), nameof(CopyAllToRightCommand), nameof(UndoCommand),
-        nameof(RedoCommand), nameof(SaveCommand), nameof(SaveLeftCommand), nameof(SaveRightCommand))]
-    public partial bool IsBusy { get; private set; }
-
-    /// <summary>Like <see cref="IsBusy"/>, but only once the wait is long enough to notice.</summary>
-    [ObservableProperty]
-    public partial bool ShowsProgress { get; private set; }
-
-    [ObservableProperty]
-    public partial double Progress { get; private set; }
-
-    [ObservableProperty]
     public partial bool IgnoreCase { get; set; }
 
     [ObservableProperty]
@@ -70,14 +43,6 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
     /// <summary>Hides equal lines, except for a few around each difference.</summary>
     [ObservableProperty]
     public partial bool ShowOnlyDifferences { get; set; }
-
-    /// <summary>A short message in the status bar that goes away by itself.</summary>
-    [ObservableProperty]
-    public partial string Notice { get; private set; } = "";
-
-    /// <summary>True if this is the visible tab. Set by <see cref="MainViewModel"/>.</summary>
-    [ObservableProperty]
-    public partial bool IsSelected { get; set; }
 
     /// <summary>True if a file changed on disk since it was opened.</summary>
     [ObservableProperty]
@@ -91,11 +56,11 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         new(WhitespaceMode.IgnoreAll, "Ignore all whitespace"),
     ];
 
-    public bool HasSession => Session is not null;
+    public override bool ComparesFolders => false;
 
-    public bool IsEmpty => LeftPath.Length == 0 && RightPath.Length == 0;
+    public override bool HasSession => Session is not null;
 
-    public bool HasUnsavedChanges => IsLeftModified || IsRightModified;
+    public override bool HasUnsavedChanges => IsLeftModified || IsRightModified;
 
     public bool IsLeftModified => Session?.IsModified(CompareSide.Left) == true;
 
@@ -104,16 +69,6 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
     public string LeftFormat => DescribeFormat(CompareSide.Left);
 
     public string RightFormat => DescribeFormat(CompareSide.Right);
-
-    public string Title
-    {
-        get
-        {
-            string left = GetFileName(LeftPath), right = GetFileName(RightPath);
-            string title = IsEmpty ? "New comparison" : left == right ? left : $"{left} ↔ {right}";
-            return HasUnsavedChanges ? "• " + title : title;
-        }
-    }
 
     public string SummaryText
     {
@@ -143,27 +98,16 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
 
     private int CurrentHunk => CurrentRow?.Hunk ?? -1;
 
-    public void Dispose()
+    public override void Dispose()
     {
-        _running?.Cancel();
+        base.Dispose();
         _refining?.Cancel();
         _searching?.Cancel();
-        _notice?.Cancel();
         Session?.Dispose();
     }
 
-    [RelayCommand]
-    private void BrowseLeft() => LeftPath = dialogs.PickFile(LeftPath) ?? LeftPath;
-
-    [RelayCommand]
-    private void BrowseRight() => RightPath = dialogs.PickFile(RightPath) ?? RightPath;
-
-    [RelayCommand(CanExecute = nameof(CanCompare))]
-    private async Task CompareAsync()
+    protected override async Task OpenAsync(string left, string right)
     {
-        if (HasUnsavedChanges && !await ConfirmCloseAsync()) return;
-
-        string left = CleanPath(LeftPath), right = CleanPath(RightPath);
         await RunAsync(async (progress, cancellationToken) =>
         {
             var session = await TextCompareSession.OpenAsync(left, right, GetOptions(), progress, cancellationToken);
@@ -204,20 +148,6 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
             OnSessionChanged();
         });
     }
-
-    private bool CanCompare() => !IsBusy && LeftPath.Length > 0 && RightPath.Length > 0;
-
-    [RelayCommand(CanExecute = nameof(CanSwap))]
-    private async Task SwapAsync()
-    {
-        (LeftPath, RightPath) = (RightPath, LeftPath);
-        if (HasSession && CanCompare()) await CompareAsync();
-    }
-
-    private bool CanSwap() => !IsBusy && !IsEmpty;
-
-    [RelayCommand]
-    private void Cancel() => _running?.Cancel();
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
     private void Next() => SelectedRow = Session!.Rows.GetHunkRow(Session.Rows.FindHunkAfter(SelectedRow));
@@ -303,25 +233,25 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
             if (problem is null) return finished;
             if (problem is UnrepresentableTextException)
             {
-                if (!dialogs.Confirm(problem.Message, "Save the file as UTF-8 instead?")) return false;
+                if (!Dialogs.Confirm(problem.Message, "Save the file as UTF-8 instead?")) return false;
                 format = TextFormat.Utf8;
             }
             else
             {
-                if (!dialogs.Confirm(problem.Message, "Overwrite the newer file?")) return false;
+                if (!Dialogs.Confirm(problem.Message, "Overwrite the newer file?")) return false;
                 overwrite = true;
             }
         }
     }
 
     /// <summary>Offers to save changes. Returns false if the tab must stay open.</summary>
-    public async Task<bool> ConfirmCloseAsync()
+    public override async Task<bool> ConfirmCloseAsync()
     {
         if (!HasUnsavedChanges) return true;
         var names = new List<string>();
         if (IsLeftModified) names.Add(GetFileName(Session!.GetPath(CompareSide.Left)));
         if (IsRightModified) names.Add(GetFileName(Session!.GetPath(CompareSide.Right)));
-        return dialogs.AskToSave($"Save changes to {string.Join(" and ", names)}?") switch
+        return Dialogs.AskToSave($"Save changes to {string.Join(" and ", names)}?") switch
         {
             SaveChoice.Save => await SaveAsync(),
             SaveChoice.Discard => true,
@@ -330,7 +260,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
     }
 
     /// <summary>Notices edits made by other programs. Called when the window becomes active.</summary>
-    public async Task CheckForExternalChangesAsync()
+    public override async Task CheckForExternalChangesAsync()
     {
         if (Session is not { } session || IsBusy) return;
         try
@@ -352,7 +282,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         {
             if (Editor.GetSelectedText() is { } text)
             {
-                if (text.Length > 0) dialogs.SetClipboardText(text);
+                if (text.Length > 0) Dialogs.SetClipboardText(text);
                 return true;
             }
 
@@ -360,7 +290,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         }
         catch (IOException e)
         {
-            dialogs.ShowError(e.Message);
+            Dialogs.ShowError(e.Message);
         }
 
         return false;
@@ -375,7 +305,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
 
     public void Paste()
     {
-        if (dialogs.GetClipboardText() is { Length: > 0 } text) Editor?.Paste(text);
+        if (Dialogs.GetClipboardText() is { Length: > 0 } text) Editor?.Paste(text);
     }
 
     /// <summary>Shows all lines again, starting from a row that stands for hidden ones.</summary>
@@ -426,46 +356,24 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         }
     }
 
-    /// <summary>Runs one operation at a time and reports errors. Returns true if it succeeded.</summary>
-    /// <param name="locksEditor">Block typing meanwhile. Saving does not need it, because it works on a snapshot.</param>
-    private async Task<bool> RunAsync(Func<IProgress<double>, CancellationToken, Task> operation, bool locksEditor = true)
+    protected override void OnBusyChanged(bool locksEditor)
     {
-        if (IsBusy) return false;
-        using var running = new CancellationTokenSource();
-        _running = running;
-        Progress = 0;
-        IsBusy = true;
-        if (Editor is not null) Editor.IsLocked = locksEditor;
-        ShowProgressAfterDelay(running.Token);
-        try
-        {
-            await operation(new Progress<double>(value => Progress = value), running.Token);
-            return true;
-        }
-        catch (Exception) when (running.IsCancellationRequested)
-        {
-            // Includes read errors caused by closing the files of a tab that was still busy.
-            return false;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
-        {
-            dialogs.ShowError(e.Message);
-            return false;
-        }
-        finally
-        {
-            _running = null;
-            IsBusy = false;
-            if (Editor is not null) Editor.IsLocked = false;
-            ShowsProgress = false;
-            if (Session is not null && Session.Options != GetOptions()) ApplyOptions();
-        }
+        base.OnBusyChanged(locksEditor);
+        if (Editor is not null) Editor.IsLocked = IsBusy && locksEditor;
+        if (!IsBusy && Session is not null && Session.Options != GetOptions()) ApplyOptions();
     }
 
-    private async void ShowProgressAfterDelay(CancellationToken cancellationToken)
+    protected override void UpdateCommands()
     {
-        await Task.Delay(300);
-        if (_running is { } running && running.Token == cancellationToken) ShowsProgress = IsBusy;
+        base.UpdateCommands();
+        foreach (var command in new IRelayCommand[]
+        {
+            NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, CopyAllToLeftCommand, CopyAllToRightCommand,
+            UndoCommand, RedoCommand, SaveCommand, SaveLeftCommand, SaveRightCommand,
+        })
+        {
+            command.NotifyCanExecuteChanged();
+        }
     }
 
     /// <summary>Compares the whole files again once the user stops typing.</summary>
@@ -486,22 +394,6 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
         {
             // The differences on screen are still correct, so this is not worth interrupting the user.
             ShowNotice(e.Message);
-        }
-    }
-
-    private async void ShowNotice(string text)
-    {
-        _notice?.Cancel();
-        var notice = _notice = new CancellationTokenSource();
-        Notice = text;
-        try
-        {
-            await Task.Delay(NoticeDuration, notice.Token);
-            Notice = "";
-        }
-        catch (OperationCanceledException)
-        {
-            // Replaced by a newer message.
         }
     }
 
@@ -529,14 +421,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
             OnPropertyChanged(property);
         }
 
-        foreach (var command in new IRelayCommand[]
-        {
-            NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, CopyAllToLeftCommand, CopyAllToRightCommand,
-            UndoCommand, RedoCommand, SaveCommand, SaveLeftCommand, SaveRightCommand,
-        })
-        {
-            command.NotifyCanExecuteChanged();
-        }
+        UpdateCommands();
     }
 
     private string DescribeFormat(CompareSide side)
@@ -551,14 +436,5 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs) : ObservableO
             _ => "No line breaks",
         };
         return $"{Session.GetFormat(side).DisplayName}  {ending}";
-    }
-
-    /// <summary>Accepts paths pasted from Explorer's "Copy as path", which adds quotes.</summary>
-    private static string CleanPath(string path) => path.Trim().Trim('"');
-
-    private static string GetFileName(string path)
-    {
-        string name = path[(path.TrimEnd('\\', '/').LastIndexOfAny(['\\', '/']) + 1)..];
-        return name.Length == 0 ? "?" : name;
     }
 }

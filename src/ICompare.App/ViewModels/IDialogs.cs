@@ -7,10 +7,15 @@ public enum SaveChoice
     Cancel,
 }
 
-/// <summary>Questions to the user. Replaced by a fake in tests.</summary>
+/// <summary>Everything that opens another window. Replaced by a fake in tests.</summary>
 public interface IDialogs
 {
     string? PickFile(string? currentPath);
+
+    string? PickFolder(string? currentPath);
+
+    /// <summary>Shows what is about to happen to the user's files. Returns true if it should be done.</summary>
+    bool ConfirmPlan(PlanPreview preview);
 
     bool Confirm(string message, string action);
 
@@ -21,4 +26,6 @@ public interface IDialogs
     void SetClipboardText(string text);
 
     string? GetClipboardText();
+
+    void ShowInExplorer(string path);
 }

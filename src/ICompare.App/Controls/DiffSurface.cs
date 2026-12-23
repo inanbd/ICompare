@@ -16,20 +16,13 @@ namespace ICompare.App.Controls;
 /// read and drawn, which makes the size of the files irrelevant. What keys do to the text is decided by
 /// <see cref="TextEditor"/>; this class only translates positions on screen.
 /// </summary>
-public sealed class DiffSurface : DiffElement
+public sealed class DiffSurface : RowSurface
 {
-    private const double FontSize = 13;
     private const double CenterWidth = 48;
     private const double GutterPadding = 8;
     private const double MarkWidth = 14;
     private const double TextMargin = 4;
     private const int MaxIrregularLength = 4000;
-
-    private static readonly Typeface Typeface =
-        new(new FontFamily("Cascadia Mono, Consolas, Courier New"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-
-    private static readonly Typeface IconTypeface =
-        new(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     public static readonly DependencyProperty HorizontalOffsetProperty = DependencyProperty.Register(
         nameof(HorizontalOffset), typeof(double), typeof(DiffSurface),
@@ -55,20 +48,12 @@ public sealed class DiffSurface : DiffElement
     public static readonly DependencyProperty CopyToRightCommandProperty = DependencyProperty.Register(
         nameof(CopyToRightCommand), typeof(ICommand), typeof(DiffSurface));
 
-    private static readonly DependencyPropertyKey ViewportRowsKey = DependencyProperty.RegisterReadOnly(
-        nameof(ViewportRows), typeof(double), typeof(DiffSurface), new PropertyMetadata(0.0));
-
-    private static readonly DependencyPropertyKey MaxTopRowKey = DependencyProperty.RegisterReadOnly(
-        nameof(MaxTopRow), typeof(double), typeof(DiffSurface), new PropertyMetadata(0.0));
-
     private static readonly DependencyPropertyKey ViewportColumnsKey = DependencyProperty.RegisterReadOnly(
         nameof(ViewportColumns), typeof(double), typeof(DiffSurface), new PropertyMetadata(0.0));
 
     private static readonly DependencyPropertyKey MaxHorizontalOffsetKey = DependencyProperty.RegisterReadOnly(
         nameof(MaxHorizontalOffset), typeof(double), typeof(DiffSurface), new PropertyMetadata(0.0));
 
-    public static readonly DependencyProperty ViewportRowsProperty = ViewportRowsKey.DependencyProperty;
-    public static readonly DependencyProperty MaxTopRowProperty = MaxTopRowKey.DependencyProperty;
     public static readonly DependencyProperty ViewportColumnsProperty = ViewportColumnsKey.DependencyProperty;
     public static readonly DependencyProperty MaxHorizontalOffsetProperty = MaxHorizontalOffsetKey.DependencyProperty;
 
@@ -80,17 +65,11 @@ public sealed class DiffSurface : DiffElement
     private TextSelection _shownSelection;
     private DisplayRows? _rows;
     private int _longestLine;
-    private double _charWidth;
-    private double _rowHeight;
-    private double _wheelRemainder;
     private (long Row, int Index) _dragged;
-    private bool _scrollWhenSized;
 
     public DiffSurface()
+        : base("Cascadia Mono, Consolas, Courier New")
     {
-        Focusable = true;
-        FocusVisualStyle = null;
-        ClipToBounds = true;
         AddVisualChild(_caret);
         _caretTimer.Tick += (_, _) => _caret.Opacity = 1 - _caret.Opacity;
         _dragTimer.Tick += (_, _) => ScrollWhileDragging();
@@ -99,12 +78,12 @@ public sealed class DiffSurface : DiffElement
             _caretTimer.Stop();
             _dragTimer.Stop();
         };
-        MeasureFont();
     }
 
     /// <summary>Raised when the user double-clicks a row that stands for hidden lines.</summary>
     public event EventHandler<long>? HiddenLinesRequested;
 
+    /// <summary>The comparison to show, together with its cursor.</summary>
     public TextEditor? Editor
     {
         get => (TextEditor?)GetValue(EditorProperty);
@@ -142,44 +121,35 @@ public sealed class DiffSurface : DiffElement
         set => SetValue(CopyToRightCommandProperty, value);
     }
 
-    public double ViewportRows => (double)GetValue(ViewportRowsProperty);
-    public double MaxTopRow => (double)GetValue(MaxTopRowProperty);
     public double ViewportColumns => (double)GetValue(ViewportColumnsProperty);
     public double MaxHorizontalOffset => (double)GetValue(MaxHorizontalOffsetProperty);
 
-    private long RowCount => Session?.Rows.RowCount ?? 0;
+    protected override long RowCount => Session?.Rows.RowCount ?? 0;
+
+    protected override long CurrentRow => Editor?.Row ?? 0;
+
+    private TextCompareSession? Session => Editor?.Session;
 
     protected override int VisualChildrenCount => 1;
 
     protected override Visual GetVisualChild(int index) => _caret;
 
-    private double PixelsPerDip => VisualTreeHelper.GetDpi(this).PixelsPerDip;
-
-    protected override void OnSessionChanged()
-    {
-        Refresh();
-        base.OnSessionChanged();
-    }
-
     private static void OnEditorChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
     {
         var surface = (DiffSurface)element;
         if (e.OldValue is TextEditor old) old.Moved -= surface.OnCursorMoved;
-        if (e.NewValue is not TextEditor current) return;
-        current.Moved += surface.OnCursorMoved;
+        if (e.NewValue is TextEditor current) current.Moved += surface.OnCursorMoved;
         surface.Refresh();
-        surface._shownSelection = current.Selection;
-        surface.ScrollToCaret();
+        surface._shownSelection = surface.Editor?.Selection ?? default;
+        surface.ScrollToCurrent();
     }
 
     private void OnCursorMoved(object? sender, EventArgs e)
     {
-        if (!ReferenceEquals(Editor?.Session, Session)) return;
-
         // Other rows with the same cursor mean that the text was compared again or lines were hidden. The
         // user may have scrolled away since, so follow the cursor only when it moved.
         bool hasOtherRows = Refresh();
-        if (!hasOtherRows || Editor!.Selection != _shownSelection) ScrollToCaret();
+        if (!hasOtherRows || Editor!.Selection != _shownSelection) ScrollToCurrent();
         _shownSelection = Editor!.Selection;
         InvalidateVisual();
     }
@@ -214,47 +184,17 @@ public sealed class DiffSurface : DiffElement
         return row < 0 ? (side, -1, 0) : (side, rows[row].GetLine(side), row - top);
     }
 
-    protected override double CoerceTopRow(double value) => Math.Clamp(Math.Floor(value), 0, MaxTopRow);
-
-    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
-    {
-        base.OnRenderSizeChanged(sizeInfo);
-        UpdateScrollRange();
-        if (!_scrollWhenSized) return;
-        _scrollWhenSized = false;
-        ScrollToCaret();
-    }
-
-    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
-    {
-        base.OnDpiChanged(oldDpi, newDpi);
-        MeasureFont();
-        UpdateScrollRange();
-        InvalidateVisual();
-    }
-
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
-    private void MeasureFont()
+    protected override void UpdateScrollRange()
     {
-        // A long sample keeps the rounding error per column far below a pixel.
-        var sample = Format(new string('0', 100), Brushes.Black);
-        _charWidth = sample.Width / 100;
-        _rowHeight = Math.Ceiling(sample.Height * 1.15);
-    }
-
-    private void UpdateScrollRange()
-    {
-        double visible = Math.Max(1, Math.Floor(ActualHeight / _rowHeight));
-        SetValue(ViewportRowsKey, visible);
-        SetValue(MaxTopRowKey, Math.Max(0, RowCount - visible));
-        CoerceValue(TopRowProperty);
+        base.UpdateScrollRange();
         UpdateHorizontalRange();
     }
 
     private void UpdateHorizontalRange()
     {
-        double columns = Math.Max(1, Math.Floor(GetPane(CompareSide.Left).Text.Width / _charWidth) - 1);
+        double columns = Math.Max(1, Math.Floor(GetPane(CompareSide.Left).Text.Width / CharWidth) - 1);
         SetValue(ViewportColumnsKey, columns);
         SetValue(MaxHorizontalOffsetKey, Math.Max(0, _longestLine - columns));
     }
@@ -264,7 +204,7 @@ public sealed class DiffSurface : DiffElement
     private Pane GetPane(CompareSide side)
     {
         int lines = Session is null ? 1 : Math.Max(Session.Left.LineCount, Session.Right.LineCount);
-        double gutter = Math.Max(3, lines.ToString(CultureInfo.InvariantCulture).Length) * _charWidth + 2 * GutterPadding + MarkWidth;
+        double gutter = Math.Max(3, lines.ToString(CultureInfo.InvariantCulture).Length) * CharWidth + 2 * GutterPadding + MarkWidth;
         double width = Math.Max(0, Math.Floor((ActualWidth - CenterWidth) / 2));
         double left = side == CompareSide.Left ? 0 : width + CenterWidth;
         gutter = Math.Min(gutter, width);
@@ -284,19 +224,18 @@ public sealed class DiffSurface : DiffElement
         drawing.DrawRectangle(colors.Gutter, null, new Rect(centerLeft, 0, CenterWidth, ActualHeight));
         drawing.DrawRectangle(colors.Gutter, null, right.Gutter);
 
-        // The two properties are bound separately, so one can still belong to the previous comparison.
-        var editor = ReferenceEquals(Editor?.Session, session) ? Editor : null;
+        var editor = Editor!;
         long first = (long)TopRow;
-        long last = Math.Min(RowCount - 1, first + (long)Math.Ceiling(ActualHeight / _rowHeight));
+        long last = Math.Min(RowCount - 1, first + (long)Math.Ceiling(ActualHeight / RowHeight));
         int longest = _longestLine;
         for (long index = first; index <= last; index++)
         {
-            double y = (index - first) * _rowHeight;
+            double y = (index - first) * RowHeight;
             var row = _rows[index];
             if (row.Row.Kind == RowKind.Hidden)
             {
                 DrawHiddenRow(drawing, colors, row.Row.HiddenLines, y);
-                if (editor?.Row == index) drawing.DrawRectangle(colors.CurrentRow, null, new Rect(0, y, ActualWidth, _rowHeight));
+                if (editor.Row == index) drawing.DrawRectangle(colors.CurrentRow, null, new Rect(0, y, ActualWidth, RowHeight));
                 continue;
             }
 
@@ -306,12 +245,12 @@ public sealed class DiffSurface : DiffElement
 
             if (row.Row.Hunk >= 0 && session.Rows.GetHunkRow(row.Row.Hunk) == index)
             {
-                DrawIcon(drawing, "\uE72A", colors.Accent, centerLeft + CenterWidth * 0.25, y); // Forward
-                DrawIcon(drawing, "\uE72B", colors.Accent, centerLeft + CenterWidth * 0.75, y); // Back
+                DrawIcon(drawing, "\uE72A", 11, colors.Accent, centerLeft + CenterWidth * 0.25, y); // Forward
+                DrawIcon(drawing, "\uE72B", 11, colors.Accent, centerLeft + CenterWidth * 0.75, y); // Back
             }
         }
 
-        if (editor is not null) DrawHunkFrame(drawing, colors, editor.Row, first);
+        DrawHunkFrame(drawing, colors, editor.Row, first);
         DrawCaret(colors, editor);
         if (longest != _longestLine)
         {
@@ -323,20 +262,20 @@ public sealed class DiffSurface : DiffElement
 
     private void DrawHiddenRow(DrawingContext drawing, DiffColors colors, int lines, double y)
     {
-        drawing.DrawRectangle(colors.Gutter, null, new Rect(0, y, ActualWidth, _rowHeight));
+        drawing.DrawRectangle(colors.Gutter, null, new Rect(0, y, ActualWidth, RowHeight));
         var text = Format($"⋯  {lines:N0} equal lines  (double-click to show all)", colors.LineNumber);
         text.MaxTextWidth = Math.Max(1, ActualWidth - 2 * GutterPadding);
         text.MaxLineCount = 1;
         text.Trimming = TextTrimming.CharacterEllipsis;
-        drawing.DrawText(text, new Point(Math.Max(GutterPadding, (ActualWidth - text.Width) / 2), y + (_rowHeight - text.Height) / 2));
+        drawing.DrawText(text, new Point(Math.Max(GutterPadding, (ActualWidth - text.Width) / 2), y + (RowHeight - text.Height) / 2));
     }
 
     private void DrawSide(
-        DrawingContext drawing, DiffColors colors, Pane pane, DisplayRow row, CompareSide side, TextEditor? editor, long index, double y)
+        DrawingContext drawing, DiffColors colors, Pane pane, DisplayRow row, CompareSide side, TextEditor editor, long index, double y)
     {
         var kind = row.Row.Kind;
-        bool isCurrent = editor?.Row == index;
-        var area = new Rect(pane.Text.X, y, pane.Text.Width, _rowHeight);
+        bool isCurrent = editor.Row == index;
+        var area = new Rect(pane.Text.X, y, pane.Text.Width, RowHeight);
         if (row.GetLine(side) is not { } line)
         {
             drawing.DrawRectangle(colors.Gap, null, area);
@@ -356,8 +295,8 @@ public sealed class DiffSurface : DiffElement
 
         int number = row.Row.GetLine(side);
         var numberText = Format((number + 1).ToString(CultureInfo.InvariantCulture), isCurrent ? colors.Text : colors.LineNumber);
-        double textY = y + (_rowHeight - numberText.Height) / 2;
-        drawing.PushClip(new RectangleGeometry(new Rect(pane.Gutter.X, y, pane.Gutter.Width, _rowHeight)));
+        double textY = y + (RowHeight - numberText.Height) / 2;
+        drawing.PushClip(new RectangleGeometry(new Rect(pane.Gutter.X, y, pane.Gutter.Width, RowHeight)));
         drawing.DrawText(numberText, new Point(pane.Gutter.Right - MarkWidth - GutterPadding - numberText.Width, textY));
         if (kind != RowKind.Equal)
         {
@@ -368,12 +307,12 @@ public sealed class DiffSurface : DiffElement
 
         drawing.Pop();
         drawing.PushClip(new RectangleGeometry(area));
-        DrawText(drawing, colors, line, side, number, editor?.Selection, area, textY);
+        DrawText(drawing, colors, line, side, number, editor.Selection, area, textY);
         drawing.Pop();
     }
 
     private void DrawText(
-        DrawingContext drawing, DiffColors colors, DisplayLine line, CompareSide side, int number, TextSelection? selection, Rect area, double textY)
+        DrawingContext drawing, DiffColors colors, DisplayLine line, CompareSide side, int number, TextSelection selection, Rect area, double textY)
     {
         var origin = new Point(GetTextX(side), textY);
         int visibleStart = 0, visibleEnd = Math.Min(line.Text.Length, MaxIrregularLength);
@@ -381,26 +320,26 @@ public sealed class DiffSurface : DiffElement
         {
             // Every character has the same width, so only the visible part of a long line is drawn.
             visibleStart = Math.Min((int)HorizontalOffset, line.Text.Length);
-            visibleEnd = Math.Min(line.Text.Length, visibleStart + (int)(area.Width / _charWidth) + 2);
+            visibleEnd = Math.Min(line.Text.Length, visibleStart + (int)(area.Width / CharWidth) + 2);
         }
 
         var text = visibleStart < visibleEnd ? Format(line.Text[visibleStart..visibleEnd], colors.Text) : null;
         foreach (var span in line.Highlights) Fill(colors.ChangedText, span);
         foreach (var match in GetMatches(side, number)) Fill(colors.Match, line.ToColumns(new TextSpan(match.Start, match.Length)));
-        if (selection is { IsEmpty: false } selected && selected.Side == side && number >= selected.Start.Line && number <= selected.End.Line)
+        if (!selection.IsEmpty && selection.Side == side && number >= selection.Start.Line && number <= selection.End.Line)
         {
-            int from = number == selected.Start.Line ? selected.Start.Column : 0;
-            int to = number == selected.End.Line ? selected.End.Column : line.Length;
+            int from = number == selection.Start.Line ? selection.Start.Column : 0;
+            int to = number == selection.End.Line ? selection.End.Column : line.Length;
             Fill(colors.Selection, line.ToColumns(new TextSpan(from, Math.Max(0, to - from))));
-            if (number < selected.End.Line)
+            if (number < selection.End.Line)
             {
                 // Show that the line break is part of the selection.
                 double end = origin.X + GetWidth(line, line.ToColumn(line.Length));
-                drawing.DrawRectangle(colors.Selection, null, new Rect(end, area.Y, _charWidth / 2, _rowHeight));
+                drawing.DrawRectangle(colors.Selection, null, new Rect(end, area.Y, CharWidth / 2, RowHeight));
             }
         }
 
-        if (text is not null) drawing.DrawText(text, new Point(origin.X + visibleStart * _charWidth, textY));
+        if (text is not null) drawing.DrawText(text, new Point(origin.X + visibleStart * CharWidth, textY));
 
         void Fill(Brush brush, TextSpan columns)
         {
@@ -408,7 +347,7 @@ public sealed class DiffSurface : DiffElement
             if (from >= to) return;
             if (line.IsUniform)
             {
-                drawing.DrawRectangle(brush, null, new Rect(origin.X + from * _charWidth, area.Y, (to - from) * _charWidth, _rowHeight));
+                drawing.DrawRectangle(brush, null, new Rect(origin.X + from * CharWidth, area.Y, (to - from) * CharWidth, RowHeight));
             }
             else
             {
@@ -430,8 +369,8 @@ public sealed class DiffSurface : DiffElement
     {
         int hunk = row < RowCount ? Session!.Rows[row].Hunk : -1;
         if (hunk < 0) return;
-        double top = (Session!.Rows.GetHunkRow(hunk) - first) * _rowHeight;
-        double bottom = top + Session.Rows.GetHunkRowCount(hunk) * _rowHeight;
+        double top = (Session!.Rows.GetHunkRow(hunk) - first) * RowHeight;
+        double bottom = top + Session.Rows.GetHunkRowCount(hunk) * RowHeight;
         foreach (double edge in (ReadOnlySpan<double>)[top, bottom - 1])
         {
             if (edge >= -1 && edge <= ActualHeight) drawing.DrawRectangle(colors.Accent, null, new Rect(0, edge, ActualWidth, 1));
@@ -439,10 +378,10 @@ public sealed class DiffSurface : DiffElement
     }
 
     /// <summary>Draws the caret on its own, so that blinking does not redraw the text.</summary>
-    private void DrawCaret(DiffColors colors, TextEditor? editor)
+    private void DrawCaret(DiffColors colors, TextEditor editor)
     {
         using var drawing = _caret.RenderOpen();
-        if (editor is null || !IsKeyboardFocused) return;
+        if (!IsKeyboardFocused) return;
         long row = Session!.Rows.GetRow(editor.Side, editor.Selection.Caret.Line);
         if (row < TopRow || row > TopRow + ViewportRows + 1 || row >= RowCount || _rows![row].GetLine(editor.Side) is not { } line) return;
 
@@ -450,7 +389,7 @@ public sealed class DiffSurface : DiffElement
         var area = GetPane(editor.Side).Text;
         if (x < area.X || x > area.Right) return;
         double width = Math.Max(1, SystemParameters.CaretWidth);
-        drawing.DrawRectangle(colors.Text, null, new Rect(Math.Round(x), (row - TopRow) * _rowHeight + 1, width, _rowHeight - 2));
+        drawing.DrawRectangle(colors.Text, null, new Rect(Math.Round(x), (row - TopRow) * RowHeight + 1, width, RowHeight - 2));
 
         // Keep it visible while the user types.
         _caret.Opacity = 1;
@@ -484,58 +423,35 @@ public sealed class DiffSurface : DiffElement
         InvalidateVisual();
     }
 
-    private void DrawIcon(DrawingContext drawing, string glyph, Brush brush, double centerX, double y)
-    {
-        var icon = new FormattedText(glyph, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, IconTypeface, 11, brush, PixelsPerDip);
-        drawing.DrawText(icon, new Point(centerX - icon.Width / 2, y + (_rowHeight - icon.Height) / 2));
-    }
-
-    private FormattedText Format(string text, Brush brush) =>
-        new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface, FontSize, brush, null, TextFormattingMode.Display, PixelsPerDip);
-
     /// <summary>Where the first character of every line on a side is drawn.</summary>
-    private double GetTextX(CompareSide side) => GetPane(side).Text.X + TextMargin - HorizontalOffset * _charWidth;
+    private double GetTextX(CompareSide side) => GetPane(side).Text.X + TextMargin - HorizontalOffset * CharWidth;
 
     /// <summary>The distance from the start of a line to a column.</summary>
     private double GetWidth(DisplayLine line, int column) => line.IsUniform
-        ? column * _charWidth
+        ? column * CharWidth
         : Format(line.Text[..Math.Min(column, MaxIrregularLength)], Brushes.Black).WidthIncludingTrailingWhitespace;
 
-    private void ScrollToCaret()
+    protected override bool ScrollToCurrent()
     {
-        if (Editor is not { } editor || _rows is null || editor.Row >= RowCount) return;
-        if (ActualHeight == 0)
-        {
-            // The first comparison is ready before the element is shown for the first time.
-            _scrollWhenSized = true;
-            return;
-        }
-
-        // Scroll line by line when moving with the arrow keys, but show some context after a jump.
-        long row = editor.Row;
-        double distance = row < TopRow ? TopRow - row : row - (TopRow + ViewportRows - 1);
-        double margin = distance <= 2 ? 0 : Math.Min(5, Math.Floor(ViewportRows / 4));
-        if (row < TopRow) TopRow = row - margin;
-        else if (distance > 0) TopRow = row - ViewportRows + 1 + margin;
+        if (Editor is not { } editor || _rows is null || editor.Row >= RowCount || !base.ScrollToCurrent()) return false;
 
         var caret = editor.Selection.Caret;
-        if (_rows[row].GetLine(editor.Side) is not { } line || _rows[row].Row.GetLine(editor.Side) != caret.Line) return;
-        double column = GetWidth(line, line.ToColumn(caret.Column)) / _charWidth;
+        long row = editor.Row;
+        if (_rows[row].GetLine(editor.Side) is not { } line || _rows[row].Row.GetLine(editor.Side) != caret.Line) return true;
+        double column = GetWidth(line, line.ToColumn(caret.Column)) / CharWidth;
         _longestLine = Math.Max(_longestLine, (int)Math.Ceiling(column));
         UpdateHorizontalRange();
         if (column < HorizontalOffset) HorizontalOffset = Math.Max(0, column - 8);
         else if (column > HorizontalOffset + ViewportColumns) HorizontalOffset = Math.Min(MaxHorizontalOffset, Math.Ceiling(column - ViewportColumns) + 8);
+        return true;
     }
-
-    private long GetRow(Point position) =>
-        Math.Clamp((long)TopRow + (long)Math.Floor(position.Y / _rowHeight), 0, Math.Max(0, RowCount - 1));
 
     /// <summary>The character boundary closest to a point, in the row at that height.</summary>
     internal int GetIndex(Point position, CompareSide side)
     {
         if (_rows![GetRow(position)].GetLine(side) is not { } line) return 0;
         double x = position.X - GetTextX(side);
-        if (line.IsUniform) return line.ToIndex((int)Math.Round(x / _charWidth));
+        if (line.IsUniform) return line.ToIndex((int)Math.Round(x / CharWidth));
 
         int low = 0, high = Math.Min(line.Text.Length, MaxIrregularLength);
         while (low < high)
@@ -554,7 +470,7 @@ public sealed class DiffSurface : DiffElement
         long row = Session!.Rows.GetRow(side, line);
         var display = _rows![row].GetLine(side)!;
         double start = GetWidth(display, display.ToColumn(index)), end = GetWidth(display, display.ToColumn(index + 1));
-        return new Rect(GetTextX(side) + start, (row - TopRow) * _rowHeight, end - start, _rowHeight);
+        return new Rect(GetTextX(side) + start, (row - TopRow) * RowHeight, end - start, RowHeight);
     }
 
     private CompareSide GetSide(Point position) =>
@@ -578,7 +494,7 @@ public sealed class DiffSurface : DiffElement
     /// <summary>Handles a click. Returns true if moving the mouse now selects text.</summary>
     internal bool Press(Point position, int clicks, bool extend)
     {
-        if (Session is not { } session || Editor is not { } editor || position.Y >= (RowCount - TopRow) * _rowHeight) return false;
+        if (Session is not { } session || Editor is not { } editor || IsBelowRows(position)) return false;
         long row = GetRow(position);
         if (session.Rows[row].Kind == RowKind.Hidden)
         {
@@ -631,7 +547,7 @@ public sealed class DiffSurface : DiffElement
             return;
         }
 
-        bool isText = !IsInCenter(position) && position.X >= GetPane(GetSide(position)).Text.X && position.Y < (RowCount - TopRow) * _rowHeight;
+        bool isText = !IsInCenter(position) && position.X >= GetPane(GetSide(position)).Text.X && !IsBelowRows(position);
         Cursor = isText && Session!.Rows[GetRow(position)].Kind != RowKind.Hidden ? Cursors.IBeam : Cursors.Arrow;
     }
 
@@ -666,21 +582,7 @@ public sealed class DiffSurface : DiffElement
         _dragTimer.Stop();
     }
 
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
-    {
-        base.OnMouseWheel(e);
-        e.Handled = true;
-
-        // Touchpads send many small steps, so keep what is left after whole rows.
-        int lines = SystemParameters.WheelScrollLines < 0 ? (int)ViewportRows : SystemParameters.WheelScrollLines;
-        _wheelRemainder -= e.Delta / 120.0 * lines;
-        double whole = Math.Truncate(_wheelRemainder);
-        _wheelRemainder -= whole;
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) ScrollHorizontally(whole * 2);
-        else TopRow += whole;
-    }
-
-    private void ScrollHorizontally(double columns) => HorizontalOffset = Math.Clamp(HorizontalOffset + columns, 0, MaxHorizontalOffset);
+    protected override void ScrollHorizontally(double columns) => HorizontalOffset = Math.Clamp(HorizontalOffset + columns, 0, MaxHorizontalOffset);
 
     protected override void OnTextInput(TextCompositionEventArgs e)
     {

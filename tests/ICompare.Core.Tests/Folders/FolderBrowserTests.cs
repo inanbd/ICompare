@@ -135,6 +135,18 @@ public sealed class FolderBrowserTests : IDisposable
     }
 
     [Fact]
+    public async Task KeepsItsPlaceWhenFoldersAreComparedAgain()
+    {
+        var browser = await Open();
+        browser.ExpandDifferences(100);
+        browser.GoTo(TestFolders.Find(browser.Session, "b/only.txt"));
+        File.Delete(Path.Combine(_folders.Left, "b", "deep", "z.txt"));
+        var next = new FolderBrowser(await _folders.Open());
+        next.Restore(browser);
+        Assert.Equal("a b .deep ..same.txt .*only.txt c d.txt e.txt", Show(next));
+    }
+
+    [Fact]
     public async Task FindsNamesByTheirBeginning()
     {
         var browser = await Open();

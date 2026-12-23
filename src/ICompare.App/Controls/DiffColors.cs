@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using ICompare.Core.Diff;
+using Microsoft.Win32;
 
 namespace ICompare.App.Controls;
 
@@ -73,6 +74,20 @@ internal sealed class DiffColors
     {
         var text = (element.TryFindResource("TextFillColorPrimaryBrush") as SolidColorBrush)?.Color ?? SystemColors.WindowTextColor;
         return text.R + text.G + text.B > 3 * 128 ? Dark : Light;
+    }
+
+    /// <summary>Draws an element again when the user switches between light and dark.</summary>
+    public static void RedrawOnChange(FrameworkElement element)
+    {
+        // The event is static, so it would keep the element alive after its tab is closed.
+        element.Loaded += (_, _) =>
+        {
+            SystemEvents.UserPreferenceChanged -= Redraw;
+            SystemEvents.UserPreferenceChanged += Redraw;
+        };
+        element.Unloaded += (_, _) => SystemEvents.UserPreferenceChanged -= Redraw;
+
+        void Redraw(object sender, UserPreferenceChangedEventArgs e) => element.Dispatcher.BeginInvoke(element.InvalidateVisual);
     }
 
     public Brush GetMark(RowKind kind) => kind switch

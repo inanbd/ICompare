@@ -31,7 +31,12 @@ public sealed class FolderBrowser
     public FolderBrowser(FolderCompareSession session)
     {
         Session = session;
-        session.Changed += (_, _) => Rebuild();
+        session.Changed += (_, change) =>
+        {
+            // Results arrive several times a second, so do not go through all rows if they stay the same.
+            if (change == FolderChange.Items || _showsOnlyDifferences) Rebuild();
+            else Changed?.Invoke(this, EventArgs.Empty);
+        };
         Rebuild();
     }
 
@@ -41,6 +46,9 @@ public sealed class FolderBrowser
     public FolderCompareSession Session { get; }
 
     public IReadOnlyList<FolderRow> Rows => _rows;
+
+    /// <summary>Changes whenever the rows do.</summary>
+    public int Version { get; private set; }
 
     /// <summary>The row with the keyboard focus. Zero if there are no rows.</summary>
     public int CurrentRow { get; private set; }
@@ -140,6 +148,29 @@ public sealed class FolderBrowser
         Rebuild();
     }
 
+    /// <summary>Opens the same folders and goes to the same item as in an earlier comparison of the same folders.</summary>
+    public void Restore(FolderBrowser previous)
+    {
+        FolderItem? current = null;
+        Copy(previous.Session.Root, Session.Root);
+        Rebuild(current);
+
+        void Copy(FolderNode from, FolderNode to)
+        {
+            foreach (var old in from.Children)
+            {
+                bool isExpanded = previous.IsExpanded(old);
+                if (!isExpanded && !ReferenceEquals(old, previous.Current)) continue;
+                var match = to.Children.FirstOrDefault(item => item is FolderNode == old is FolderNode && string.Equals(item.Name, old.Name, StringComparison.OrdinalIgnoreCase));
+                if (match is null) continue;
+                if (ReferenceEquals(old, previous.Current)) current = match;
+                if (!isExpanded) continue;
+                _expanded.Add((FolderNode)match);
+                Copy((FolderNode)old, (FolderNode)match);
+            }
+        }
+    }
+
     /// <summary>Closes the current folder, or goes to the folder around the current item.</summary>
     public void MoveOut()
     {
@@ -186,6 +217,9 @@ public sealed class FolderBrowser
     {
         var item = Current;
         if (item is null) return null;
+
+        // Nothing is selected in the beginning, and then the first item has not been visited yet.
+        if (_selection.Count == 0 && direction > 0 && Find(item, direction) is { } first) return first;
 
         // From inside a one-sided folder, go on from the outermost one.
         for (var folder = item.Parent; folder?.Parent is not null; folder = folder.Parent)
@@ -260,7 +294,8 @@ public sealed class FolderBrowser
         return Math.Max(0, _rows.Count - 1);
     }
 
-    private int FindRow(FolderItem item) => _rows.FindIndex(row => ReferenceEquals(row.Item, item));
+    /// <summary>The row of an item, or -1 if it is not visible.</summary>
+    public int FindRow(FolderItem item) => _rows.FindIndex(row => ReferenceEquals(row.Item, item));
 
     /// <param name="current">The item to make current, or null to keep it.</param>
     private void Rebuild(FolderItem? current = null)
@@ -270,6 +305,7 @@ public sealed class FolderBrowser
         bool hadSelection = _selection.Count > 0;
         (_rows, _previousRows) = (_previousRows, _rows);
         _rows.Clear();
+        Version++;
         int currentRow = -1, anchorRow = -1;
 
         // Items that are no longer visible must not stay selected, or the user would change them without noticing.

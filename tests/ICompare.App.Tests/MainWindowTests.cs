@@ -14,7 +14,8 @@ using ICompare.Core.Editing;
 
 namespace ICompare.App.Tests;
 
-public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>, IDisposable
+[Collection(nameof(WpfFixture))]
+public sealed class MainWindowTests(WpfFixture wpf) : WindowTests(wpf)
 {
     private const string LeftCode = """
         using System;
@@ -74,53 +75,17 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         }
         """;
 
-    private readonly string _folder = Directory.CreateTempSubdirectory("icompare-ui").FullName;
-    private readonly FakeDialogs _dialogs = new();
-
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
-
-    private string Write(string name, string text)
-    {
-        string path = Path.Combine(_folder, name);
-        File.WriteAllText(path, text);
-        return path;
-    }
-
     /// <summary>Opens the main window, optionally with a comparison, and closes it after the test.</summary>
-    private Task WithWindow(string? left, string? right, Func<MainWindow, TextCompareViewModel, Task> test) => wpf.RunAsync(async () =>
+    private Task WithWindow(string? left, string? right, Func<MainWindow, TextCompareViewModel, Task> test) => ShowAsync(async (window, viewModel) =>
     {
-        var viewModel = new MainViewModel(_dialogs);
-        var window = new MainWindow { DataContext = viewModel };
-        window.Show();
-        try
+        if (left is not null && right is not null)
         {
-            if (left is not null && right is not null)
-            {
-                viewModel.Open(Write("PriceCalculator.old.cs", left), Write("PriceCalculator.cs", right));
-                await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is { HasSession: true, IsBusy: false });
-            }
+            viewModel.Open(Write("PriceCalculator.old.cs", left), Write("PriceCalculator.cs", right));
+            await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is { HasSession: true, IsBusy: false });
+        }
 
-            await WpfFixture.SettleAsync();
-            await test(window, viewModel.SelectedTab!);
-        }
-        finally
-        {
-            _dialogs.SaveChoice = SaveChoice.Discard;
-            window.Close();
-        }
+        await test(window, (TextCompareViewModel)viewModel.SelectedTab!);
     });
-
-    private static T Find<T>(DependencyObject root, Func<T, bool>? condition = null) where T : DependencyObject
-    {
-        var queue = new Queue<DependencyObject>([root]);
-        while (queue.TryDequeue(out var current))
-        {
-            if (current is T found && condition?.Invoke(found) != false) return found;
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(current); i++) queue.Enqueue(VisualTreeHelper.GetChild(current, i));
-        }
-
-        throw new InvalidOperationException($"No {typeof(T).Name} found.");
-    }
 
     [Theory]
     [InlineData("light")]
@@ -136,7 +101,7 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         var bitmap = WpfFixture.Capture(window, "diff-" + theme);
         Assert.True(CountColors(bitmap) > 20, "The window looks empty.");
         Assert.StartsWith("5 differences", tab.SummaryText);
-        Assert.Empty(_dialogs.Errors);
+        Assert.Empty(Dialogs.Errors);
     });
 
     [Fact]
@@ -164,7 +129,7 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         await tab.SaveCommand.ExecuteAsync(null);
         Assert.False(tab.HasUnsavedChanges);
         Assert.Equal(File.ReadAllText(tab.LeftPath), File.ReadAllText(tab.RightPath));
-        Assert.Empty(_dialogs.Errors);
+        Assert.Empty(Dialogs.Errors);
     });
 
     [Fact]
@@ -207,11 +172,11 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         Assert.StartsWith("Windows-1252", tab.RightFormat);
         tab.CopyAllToRightCommand.Execute(null);
 
-        _dialogs.Confirms = false;
+        Dialogs.Confirms = false;
         await tab.SaveCommand.ExecuteAsync(null);
         Assert.True(tab.IsRightModified);
 
-        _dialogs.Confirms = true;
+        Dialogs.Confirms = true;
         await tab.SaveCommand.ExecuteAsync(null);
         Assert.False(tab.IsRightModified);
         Assert.StartsWith("UTF-8", tab.RightFormat);
@@ -220,9 +185,6 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
 
     private static void Type(DiffSurface surface, string text) =>
         TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, surface, text));
-
-    private static void Press(UIElement element, Key key) => element.RaiseEvent(
-        new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(element)!, 0, key) { RoutedEvent = Keyboard.KeyDownEvent });
 
     /// <summary>A point just inside the left edge of a character.</summary>
     private static Point At(DiffSurface surface, CompareSide side, int line, int index)
@@ -257,7 +219,7 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         await WpfFixture.WaitUntilAsync(() => !tab.Session.IsApproximate);
         while (tab.UndoCommand.CanExecute(null)) await tab.UndoCommand.ExecuteAsync(null);
         Assert.False(tab.HasUnsavedChanges);
-        Assert.Empty(_dialogs.Errors);
+        Assert.Empty(Dialogs.Errors);
     });
 
     [Fact]
@@ -275,7 +237,7 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         surface.Press(At(surface, CompareSide.Left, 0, 1), 1, false);
         surface.DragTo(At(surface, CompareSide.Left, 1, 2));
         ApplicationCommands.Copy.Execute(null, surface);
-        Assert.Equal("int x = 10;\r\n漢字", _dialogs.Clipboard);
+        Assert.Equal("int x = 10;\r\n漢字", Dialogs.Clipboard);
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "selection");
 
@@ -291,7 +253,7 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
         ApplicationCommands.SelectAll.Execute(null, surface);
         ApplicationCommands.Paste.Execute(null, surface);
         Assert.Equal((2, "漢字"), (tab.Session.Left.LineCount, tab.Session.Left.GetLineText(1)));
-        Assert.Empty(_dialogs.Errors);
+        Assert.Empty(Dialogs.Errors);
     });
 
     [Fact]
@@ -390,39 +352,26 @@ public sealed class MainWindowTests(WpfFixture wpf) : IClassFixture<WpfFixture>,
     [Fact]
     public Task ReportsMissingFiles() => WithWindow(null, null, async (_, tab) =>
     {
-        tab.LeftPath = Path.Combine(_folder, "missing.txt");
+        tab.LeftPath = Path.Combine(Folder, "missing.txt");
         tab.RightPath = $"\"{Write("there.txt", "text")}\"";
         await tab.CompareCommand.ExecuteAsync(null);
         Assert.False(tab.HasSession);
-        Assert.Contains("missing.txt", Assert.Single(_dialogs.Errors));
+        Assert.Contains("missing.txt", Assert.Single(Dialogs.Errors));
     });
 
     [Fact]
-    public Task KeepsATabOpenWhenClosingIsCancelled() => wpf.RunAsync(async () =>
+    public Task KeepsATabOpenWhenClosingIsCancelled() => WithWindow("1\n", "2\n", async (window, tab) =>
     {
-        var viewModel = new MainViewModel(_dialogs);
-        viewModel.Open(Write("a.txt", "1\n"), Write("b.txt", "2\n"));
-        var tab = viewModel.SelectedTab!;
-        await WpfFixture.WaitUntilAsync(() => tab is { HasSession: true, IsBusy: false });
+        var viewModel = (MainViewModel)window.DataContext;
         tab.CopyAllToRightCommand.Execute(null);
 
-        _dialogs.SaveChoice = SaveChoice.Cancel;
+        Dialogs.SaveChoice = SaveChoice.Cancel;
         await viewModel.CloseTabCommand.ExecuteAsync(null);
         Assert.Contains(tab, viewModel.Tabs);
 
-        _dialogs.SaveChoice = SaveChoice.Save;
+        Dialogs.SaveChoice = SaveChoice.Save;
         await viewModel.CloseTabCommand.ExecuteAsync(null);
         Assert.DoesNotContain(tab, viewModel.Tabs);
-        Assert.Equal("1\n", File.ReadAllText(Path.Combine(_folder, "b.txt")));
+        Assert.Equal("1\n", File.ReadAllText(tab.RightPath));
     });
-
-    private static int CountColors(BitmapSource bitmap)
-    {
-        int stride = bitmap.PixelWidth * 4;
-        var pixels = new byte[stride * bitmap.PixelHeight];
-        bitmap.CopyPixels(pixels, stride, 0);
-        var colors = new HashSet<int>();
-        for (int i = 0; i < pixels.Length; i += 4) colors.Add(BitConverter.ToInt32(pixels, i));
-        return colors.Count;
-    }
 }

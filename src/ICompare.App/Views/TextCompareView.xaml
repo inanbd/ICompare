@@ -5,15 +5,11 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             xmlns:views="clr-namespace:ICompare.App.Views"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance viewModels:TextCompareViewModel}"
              DataContextChanged="OnDataContextChanged" KeyDown="OnViewKeyDown">
     <UserControl.Resources>
-        <Style x:Key="Divider" TargetType="Border">
-            <Setter Property="Width" Value="1" />
-            <Setter Property="Margin" Value="4,6,8,6" />
-            <Setter Property="Background" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
-        </Style>
         <Style x:Key="SearchOption" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
             <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="Padding" Value="8,4" />
@@ -56,30 +52,22 @@
             </StackPanel>
         </WrapPanel>
 
-        <!-- File paths -->
-        <Grid DockPanel.Dock="Top" Margin="8,0,8,6">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition />
-                <ColumnDefinition Width="16" />
-                <ColumnDefinition />
-            </Grid.ColumnDefinitions>
-            <DockPanel>
-                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE838;" Label="Choose left file" Margin="4,0,0,0" Command="{Binding BrowseLeftCommand}" />
-                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE74E;" Label="Save left file" Margin="4,0,0,0" Command="{Binding SaveLeftCommand}"
-                                     Visibility="{Binding IsLeftModified, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock DockPanel.Dock="Right" Text="{Binding LeftFormat}" Style="{StaticResource FormatText}" />
-                <TextBox Text="{Binding LeftPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Left file" ToolTip="{Binding LeftPath}"
-                         KeyDown="OnPathKeyDown" TextChanged="OnPathChanged" SizeChanged="OnPathResized" AllowDrop="False" VerticalContentAlignment="Center" />
-            </DockPanel>
-            <DockPanel Grid.Column="2">
-                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE838;" Label="Choose right file" Margin="4,0,0,0" Command="{Binding BrowseRightCommand}" />
-                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE74E;" Label="Save right file" Margin="4,0,0,0" Command="{Binding SaveRightCommand}"
-                                     Visibility="{Binding IsRightModified, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock DockPanel.Dock="Right" Text="{Binding RightFormat}" Style="{StaticResource FormatText}" />
-                <TextBox Text="{Binding RightPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Right file" ToolTip="{Binding RightPath}"
-                         KeyDown="OnPathKeyDown" TextChanged="OnPathChanged" SizeChanged="OnPathResized" AllowDrop="False" VerticalContentAlignment="Center" />
-            </DockPanel>
-        </Grid>
+        <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" Submitted="OnPathsSubmitted">
+            <views:PathBar.LeftExtras>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding LeftFormat}" Style="{StaticResource FormatText}" />
+                    <controls:IconButton Glyph="&#xE74E;" Label="Save left file" Margin="4,0,0,0" Command="{Binding SaveLeftCommand}"
+                                         Visibility="{Binding IsLeftModified, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </views:PathBar.LeftExtras>
+            <views:PathBar.RightExtras>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding RightFormat}" Style="{StaticResource FormatText}" />
+                    <controls:IconButton Glyph="&#xE74E;" Label="Save right file" Margin="4,0,0,0" Command="{Binding SaveRightCommand}"
+                                         Visibility="{Binding IsRightModified, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </views:PathBar.RightExtras>
+        </views:PathBar>
 
         <!-- Find bar -->
         <Border DockPanel.Dock="Top" Margin="8,0,8,6" Visibility="{Binding IsSearchOpen, Converter={StaticResource BoolToVisibility}}">
@@ -129,10 +117,10 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <controls:DiffMap Session="{Binding Session}" TopRow="{Binding TopRow, ElementName=Surface}"
+                <controls:DiffMap Editor="{Binding Editor}" TopRow="{Binding TopRow, ElementName=Surface}"
                                   ViewportRows="{Binding ViewportRows, ElementName=Surface}" />
 
-                <controls:DiffSurface x:Name="Surface" Grid.Column="1" Session="{Binding Session}" Editor="{Binding Editor}"
+                <controls:DiffSurface x:Name="Surface" Grid.Column="1" Editor="{Binding Editor}"
                                       LeftMatches="{Binding LeftMatches}" RightMatches="{Binding RightMatches}"
                                       CopyToLeftCommand="{Binding CopyToLeftCommand}" CopyToRightCommand="{Binding CopyToRightCommand}"
                                       HiddenLinesRequested="OnHiddenLinesRequested">
@@ -163,33 +151,8 @@
                            LargeChange="{Binding ViewportColumns, ElementName=Surface}" SmallChange="4" />
             </Grid>
 
-            <!-- Start page -->
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
-                <StackPanel.Style>
-                    <Style TargetType="StackPanel">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding HasSession}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <TextBlock Text="Compare two text files" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                <TextBlock Text="Drop two files here, or choose them above." Margin="0,8,0,16" TextAlignment="Center" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <Button Content="Compare" Style="{DynamicResource AccentButtonStyle}" HorizontalAlignment="Center" MinWidth="120" Command="{Binding CompareCommand}" />
-            </StackPanel>
-
-            <!-- Progress -->
-            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,16" CornerRadius="8" BorderThickness="1"
-                    Background="{DynamicResource ApplicationBackgroundBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                    Visibility="{Binding ShowsProgress, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel Width="260">
-                    <TextBlock Text="Working…" />
-                    <ProgressBar Maximum="1" Value="{Binding Progress, Mode=OneWay}" Margin="0,10,0,12" AutomationProperties.Name="Progress" />
-                    <Button Content="Cancel" HorizontalAlignment="Right" Command="{Binding CancelCommand}" />
-                </StackPanel>
-            </Border>
+            <views:StartPage />
+            <views:ProgressPanel />
         </Grid>
     </DockPanel>
 </UserControl>

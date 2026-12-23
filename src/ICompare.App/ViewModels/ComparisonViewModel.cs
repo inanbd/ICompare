@@ -1,0 +1,260 @@
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace ICompare.App.ViewModels;
+
+/// <summary>What a tab can ask of the window it is in.</summary>
+public interface ITabs
+{
+    /// <summary>Starts a comparison in a new tab, or in the current one if that is empty.</summary>
+    void Open(string left, string right);
+
+    /// <summary>Puts a tab for folders in the place of one for files, or the other way round. Keeps the paths.</summary>
+    /// <returns>The new tab, or null if the old one has been closed.</returns>
+    ComparisonViewModel? Replace(ComparisonViewModel tab);
+}
+
+/// <summary>What all kinds of comparisons have in common: two paths, one long operation at a time, and messages.</summary>
+public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) : ObservableObject, IDisposable
+{
+    private static readonly TimeSpan ProgressDelay = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan NoticeDuration = TimeSpan.FromSeconds(6);
+
+    private CancellationTokenSource? _running;
+    private CancellationTokenSource? _notice;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(IsEmpty))]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(SwapCommand))]
+    public partial string LeftPath { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(IsEmpty))]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(SwapCommand))]
+    public partial string RightPath { get; set; } = "";
+
+    /// <summary>True if this is the visible tab. Set by <see cref="MainViewModel"/>.</summary>
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsBusy { get; private set; }
+
+    /// <summary>Like <see cref="IsBusy"/>, but only once the wait is long enough to notice.</summary>
+    [ObservableProperty]
+    public partial bool ShowsProgress { get; private set; }
+
+    [ObservableProperty]
+    public partial double Progress { get; private set; }
+
+    /// <summary>True if it is not known how much there is to do.</summary>
+    [ObservableProperty]
+    public partial bool IsProgressUnknown { get; private set; }
+
+    [ObservableProperty]
+    public partial string ProgressText { get; private set; } = "";
+
+    /// <summary>A short message in the status bar that goes away by itself.</summary>
+    [ObservableProperty]
+    public partial string Notice { get; private set; } = "";
+
+    public abstract bool ComparesFolders { get; }
+
+    public bool IsEmpty => LeftPath.Length == 0 && RightPath.Length == 0;
+
+    public virtual bool HasUnsavedChanges => false;
+
+    /// <summary>True once there is something to show instead of the start page.</summary>
+    public abstract bool HasSession { get; }
+
+    public string Title
+    {
+        get
+        {
+            string left = GetFileName(LeftPath), right = GetFileName(RightPath);
+            string title = IsEmpty ? "New comparison" : left == right ? left : $"{left} ↔ {right}";
+            return HasUnsavedChanges ? "• " + title : title;
+        }
+    }
+
+    protected IDialogs Dialogs => dialogs;
+
+    protected ITabs Tabs => tabs;
+
+    public virtual void Dispose()
+    {
+        _running?.Cancel();
+        _notice?.Cancel();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>Offers to save changes. Returns false if the tab must stay open.</summary>
+    public virtual Task<bool> ConfirmCloseAsync() => Task.FromResult(true);
+
+    /// <summary>Notices edits made by other programs. Called when the window becomes active.</summary>
+    public virtual Task CheckForExternalChangesAsync() => Task.CompletedTask;
+
+    /// <summary>Compares two paths of the right kind and shows the result.</summary>
+    protected abstract Task OpenAsync(string left, string right);
+
+    /// <summary>Checks again which commands are possible.</summary>
+    protected virtual void UpdateCommands()
+    {
+        CompareCommand.NotifyCanExecuteChanged();
+        SwapCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>Called when a long operation starts or ends.</summary>
+    /// <param name="locksEditor">False if the user can go on working meanwhile.</param>
+    protected virtual void OnBusyChanged(bool locksEditor) => UpdateCommands();
+
+    [RelayCommand]
+    private void BrowseLeft() => LeftPath = Pick(LeftPath, RightPath) ?? LeftPath;
+
+    [RelayCommand]
+    private void BrowseRight() => RightPath = Pick(RightPath, LeftPath) ?? RightPath;
+
+    private string? Pick(string current, string other) =>
+        ComparesFolders || Directory.Exists(CleanPath(other)) ? dialogs.PickFolder(current) : dialogs.PickFile(current);
+
+    // Comparing again must be possible while files are still being read in the background.
+    [RelayCommand(CanExecute = nameof(CanCompare), AllowConcurrentExecutions = true)]
+    private async Task CompareAsync()
+    {
+        if (!await ConfirmCloseAsync()) return;
+        string left = CleanPath(LeftPath), right = CleanPath(RightPath);
+
+        // Asking a network drive that is gone can take seconds.
+        var (leftIsFolder, rightIsFolder, areFiles) = await Task.Run(() => (Directory.Exists(left), Directory.Exists(right), File.Exists(left) && File.Exists(right)));
+        if (ComparesFolders ? areFiles : leftIsFolder && rightIsFolder)
+        {
+            if (tabs.Replace(this) is { } other) await other.CompareCommand.ExecuteAsync(null);
+        }
+        else if (leftIsFolder != rightIsFolder && (File.Exists(left) || File.Exists(right)))
+        {
+            dialogs.ShowError("Choose two files or two folders, not one of each.");
+        }
+        else
+        {
+            await OpenAsync(left, right);
+        }
+    }
+
+    private bool CanCompare() => !IsBusy && LeftPath.Length > 0 && RightPath.Length > 0;
+
+    [RelayCommand(CanExecute = nameof(CanSwap), AllowConcurrentExecutions = true)]
+    private async Task SwapAsync()
+    {
+        if (!await ConfirmCloseAsync()) return;
+        (LeftPath, RightPath) = (RightPath, LeftPath);
+        if (HasSession && CanCompare()) await OpenAsync(CleanPath(LeftPath), CleanPath(RightPath));
+    }
+
+    private bool CanSwap() => !IsBusy && !IsEmpty;
+
+    /// <summary>Switches a tab without a comparison between files and folders.</summary>
+    [RelayCommand]
+    private void ChangeKind(bool folders)
+    {
+        if (folders != ComparesFolders && !IsBusy) tabs.Replace(this);
+    }
+
+    [RelayCommand]
+    private void Cancel() => _running?.Cancel();
+
+    /// <summary>Runs one operation at a time and reports errors. Returns true if it succeeded.</summary>
+    protected async Task<bool> RunAsync(Func<OperationProgress, CancellationToken, Task> operation, bool locksEditor = true)
+    {
+        if (IsBusy) return false;
+        using var running = new CancellationTokenSource();
+        var progress = new OperationProgress();
+        _running = running;
+        IsBusy = true;
+        OnBusyChanged(locksEditor);
+        ShowProgressAsync(running, progress);
+        try
+        {
+            await operation(progress, running.Token);
+            return true;
+        }
+        catch (Exception) when (running.IsCancellationRequested)
+        {
+            // Includes read errors caused by closing the files of a tab that was still busy.
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException)
+        {
+            dialogs.ShowError(e.Message);
+            return false;
+        }
+        finally
+        {
+            _running = null;
+            IsBusy = false;
+            ShowsProgress = false;
+            OnBusyChanged(locksEditor: false);
+        }
+    }
+
+    protected async void ShowNotice(string text)
+    {
+        _notice?.Cancel();
+        var notice = _notice = new CancellationTokenSource();
+        Notice = text;
+        try
+        {
+            await Task.Delay(NoticeDuration, notice.Token);
+            Notice = "";
+        }
+        catch (OperationCanceledException)
+        {
+            // Replaced by a newer message.
+        }
+    }
+
+    private async void ShowProgressAsync(CancellationTokenSource running, OperationProgress progress)
+    {
+        // Progress is looked at now and then, because it can be reported thousands of times a second.
+        await Task.Delay(ProgressDelay);
+        while (_running == running)
+        {
+            Progress = progress.Fraction;
+            IsProgressUnknown = progress.Fraction == 0 && progress.Count > 0;
+            ProgressText = progress.Count > 0 ? $"{progress.Count:N0} items found…" : "Working…";
+            ShowsProgress = !progress.IsWaitingForUser;
+            await Task.Delay(ProgressInterval);
+        }
+    }
+
+    /// <summary>Accepts paths pasted from Explorer's "Copy as path", which adds quotes.</summary>
+    private static string CleanPath(string path) => path.Trim().Trim('"');
+
+    protected static string GetFileName(string path)
+    {
+        string trimmed = CleanPath(path).TrimEnd('\\', '/');
+        string name = trimmed[(trimmed.LastIndexOfAny(['\\', '/']) + 1)..];
+        return name.Length == 0 ? "?" : name;
+    }
+}
+
+/// <summary>Holds the latest progress until the window looks at it. Can be reported to from any thread.</summary>
+public sealed class OperationProgress : IProgress<double>, IProgress<int>
+{
+    private double _fraction;
+    private int _count;
+
+    /// <summary>The finished part, from 0 to 1.</summary>
+    public double Fraction => Volatile.Read(ref _fraction);
+
+    /// <summary>How many items were found so far.</summary>
+    public int Count => Volatile.Read(ref _count);
+
+    /// <summary>True while a question is open, when there is no progress to show.</summary>
+    public bool IsWaitingForUser { get; set; }
+
+    void IProgress<double>.Report(double value) => Volatile.Write(ref _fraction, value);
+
+    void IProgress<int>.Report(int value) => Volatile.Write(ref _count, value);
+}

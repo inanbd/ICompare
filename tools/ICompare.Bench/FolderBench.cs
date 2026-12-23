@@ -66,6 +66,8 @@ internal static class FolderBench
 
     private sealed class NoRecycleBin : IRecycleBin
     {
+        public bool IsAvailable(string folder) => false;
+
         public void Recycle(IReadOnlyList<string> paths) => throw new NotSupportedException();
     }
 }

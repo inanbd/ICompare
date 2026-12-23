@@ -28,10 +28,9 @@ public sealed class TestFolders : IDisposable, IRecycleBin
 
     public void Dispose()
     {
-        foreach (var info in new DirectoryInfo(_base).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
-        {
-            if (info.LinkTarget is null) info.Attributes &= ~FileAttributes.ReadOnly;
-        }
+        // Links must be skipped, because Windows would follow them, even in circles.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var info in new DirectoryInfo(_base).EnumerateFileSystemInfos("*", options)) info.Attributes &= ~FileAttributes.ReadOnly;
 
         Directory.Delete(_base, recursive: true);
     }
@@ -94,6 +93,8 @@ public sealed class TestFolders : IDisposable, IRecycleBin
         });
         return string.Join('\n', lines);
     }
+
+    bool IRecycleBin.IsAvailable(string folder) => true;
 
     void IRecycleBin.Recycle(IReadOnlyList<string> paths)
     {

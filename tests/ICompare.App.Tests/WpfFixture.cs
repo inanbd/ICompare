@@ -6,6 +6,9 @@ using System.Windows.Threading;
 
 namespace ICompare.App.Tests;
 
+[CollectionDefinition(nameof(WpfFixture))]
+public sealed class WpfCollection : ICollectionFixture<WpfFixture>;
+
 /// <summary>Runs one WPF application on its own thread for all tests, because a process can only have one.</summary>
 public sealed class WpfFixture : IDisposable
 {

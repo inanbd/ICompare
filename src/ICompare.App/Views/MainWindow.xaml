@@ -67,7 +67,7 @@
                     </Style>
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
-                    <DataTemplate DataType="{x:Type viewModels:TextCompareViewModel}">
+                    <DataTemplate DataType="{x:Type viewModels:ComparisonViewModel}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding Title}" MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             <controls:IconButton Glyph="&#xE711;" Label="Close (Ctrl+W)" Margin="6,0,0,0" Padding="6" FontSize="10"
@@ -86,11 +86,14 @@
                     <Grid />
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
+            <ItemsControl.Resources>
                 <DataTemplate DataType="{x:Type viewModels:TextCompareViewModel}">
                     <views:TextCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>
-            </ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type viewModels:FolderCompareViewModel}">
+                    <views:FolderCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
+                </DataTemplate>
+            </ItemsControl.Resources>
         </ItemsControl>
     </DockPanel>
 </Window>

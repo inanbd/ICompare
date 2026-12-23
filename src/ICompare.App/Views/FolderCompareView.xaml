@@ -1,0 +1,102 @@
+<UserControl x:Class="ICompare.App.Views.FolderCompareView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             xmlns:folders="clr-namespace:ICompare.Core.Folders;assembly=ICompare.Core"
+             xmlns:views="clr-namespace:ICompare.App.Views"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:FolderCompareViewModel}"
+             DataContextChanged="OnDataContextChanged">
+    <DockPanel>
+        <!-- Toolbar -->
+        <WrapPanel DockPanel.Dock="Top" Margin="8,6" ButtonBase.Click="OnToolbarClick">
+            <controls:IconButton Glyph="&#xE74A;" Label="Previous difference (F7)" Command="{Binding PreviousCommand}" />
+            <controls:IconButton Glyph="&#xE74B;" Label="Next difference (F8)" Command="{Binding NextCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE72B;" Label="Copy selected items to left (Alt+Left)" Command="{Binding CopyToLeftCommand}" />
+            <controls:IconButton Glyph="&#xE72A;" Label="Copy selected items to right (Alt+Right)" Command="{Binding CopyToRightCommand}" />
+            <controls:IconButton Glyph="&#xE74D;" Label="Delete selected items on the side that was clicked last (Del)" Command="{Binding DeleteCommand}" />
+            <Menu Background="Transparent" VerticalAlignment="Center">
+                <MenuItem AutomationProperties.Name="Synchronise">
+                    <MenuItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="15" VerticalAlignment="Center" />
+                            <TextBlock Text="Synchronise" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </MenuItem.Header>
+                    <MenuItem Header="Update right: copy new and newer files" Command="{Binding SynchronizeCommand}" CommandParameter="{x:Static folders:SyncMode.UpdateRight}" />
+                    <MenuItem Header="Update left: copy new and newer files" Command="{Binding SynchronizeCommand}" CommandParameter="{x:Static folders:SyncMode.UpdateLeft}" />
+                    <MenuItem Header="Update both sides" Command="{Binding SynchronizeCommand}" CommandParameter="{x:Static folders:SyncMode.UpdateBoth}" />
+                    <Separator />
+                    <MenuItem Header="Mirror to right: make right exactly like left" Command="{Binding SynchronizeCommand}" CommandParameter="{x:Static folders:SyncMode.MirrorToRight}" />
+                    <MenuItem Header="Mirror to left: make left exactly like right" Command="{Binding SynchronizeCommand}" CommandParameter="{x:Static folders:SyncMode.MirrorToLeft}" />
+                </MenuItem>
+            </Menu>
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE710;" Label="Open all folders" Command="{Binding ExpandAllCommand}" />
+            <controls:IconButton Glyph="&#xE738;" Label="Close all folders" Command="{Binding CollapseAllCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE8AB;" Label="Swap sides" Command="{Binding SwapCommand}" />
+            <controls:IconButton Glyph="&#xE72C;" Label="Compare again (F5)" Command="{Binding CompareCommand}" />
+
+            <!-- One group, so that a narrow window moves all of it to a second row -->
+            <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
+                <ComboBox ItemsSource="{x:Static viewModels:FolderCompareViewModel.Modes}"
+                          SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Mode}"
+                          MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="How to compare files" />
+                <TextBlock Text="Names" Margin="0,0,6,0" VerticalAlignment="Center" />
+                <TextBox x:Name="FilterBox" Width="160" Margin="0,2,12,2" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Name filter" KeyDown="OnFilterKeyDown" LostKeyboardFocus="OnFilterLostFocus">
+                    <TextBox.ToolTip>
+                        <TextBlock>*.cs;*.xaml compares only these files.<LineBreak />-bin;-*.tmp leaves these files and folders out.<LineBreak />Press Enter to apply.</TextBlock>
+                    </TextBox.ToolTip>
+                </TextBox>
+                <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
+            </StackPanel>
+        </WrapPanel>
+
+        <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" Submitted="OnPathsSubmitted" />
+
+        <!-- Status bar -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="12,6">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding SelectionText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <controls:IconButton DockPanel.Dock="Left" Glyph="&#xE71A;" Content="Stop" Label="Stop reading files" FontSize="11" Padding="6,0" Margin="0,0,8,0"
+                                 Command="{Binding StopCommand}" Visibility="{Binding IsComparing, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock DockPanel.Dock="Left" Text="{Binding SummaryText}" />
+            <TextBlock Text="{Binding Notice}" Margin="24,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Assertive"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+        </DockPanel>
+
+        <Grid>
+            <Grid Visibility="{Binding HasSession, Converter={StaticResource BoolToVisibility}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <controls:FolderSurface x:Name="Surface" Browser="{Binding Browser}" ActiveSide="{Binding ActiveSide}"
+                                        OpenCommand="{Binding OpenItemCommand}" DeleteCommand="{Binding DeleteCommand}">
+                    <controls:FolderSurface.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Open" InputGestureText="Enter" Command="{Binding OpenItemCommand}" />
+                            <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
+                            <Separator />
+                            <MenuItem Header="Copy to left" InputGestureText="Alt+Left" Command="{Binding CopyToLeftCommand}" />
+                            <MenuItem Header="Copy to right" InputGestureText="Alt+Right" Command="{Binding CopyToRightCommand}" />
+                            <Separator />
+                            <MenuItem Header="Delete on the left" Command="{Binding DeleteLeftCommand}" />
+                            <MenuItem Header="Delete on the right" Command="{Binding DeleteRightCommand}" />
+                        </ContextMenu>
+                    </controls:FolderSurface.ContextMenu>
+                </controls:FolderSurface>
+                <ScrollBar Grid.Column="1" Orientation="Vertical" Value="{Binding TopRow, ElementName=Surface}"
+                           Maximum="{Binding MaxTopRow, ElementName=Surface}" ViewportSize="{Binding ViewportRows, ElementName=Surface}"
+                           LargeChange="{Binding ViewportRows, ElementName=Surface}" SmallChange="1" />
+            </Grid>
+            <views:StartPage />
+            <views:ProgressPanel />
+        </Grid>
+    </DockPanel>
+</UserControl>

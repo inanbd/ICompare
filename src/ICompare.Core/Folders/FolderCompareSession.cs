@@ -2,6 +2,16 @@ using System.Collections.Concurrent;
 
 namespace ICompare.Core.Folders;
 
+/// <summary>What changed in a comparison.</summary>
+public enum FolderChange
+{
+    /// <summary>Items have another status, but they are the same items.</summary>
+    Statuses,
+
+    /// <summary>Items were added, removed or renamed.</summary>
+    Items,
+}
+
 /// <summary>
 /// Two compared folders. Methods must be called from one thread at a time; the slow ones work in the
 /// background and change the items only on the thread that called them.
@@ -16,8 +26,7 @@ public sealed class FolderCompareSession
         Options = options;
     }
 
-    /// <summary>Raised when the status of items changed or items were added or removed.</summary>
-    public event EventHandler? Changed;
+    public event EventHandler<FolderChange>? Changed;
 
     /// <summary>The two compared folders.</summary>
     public FolderNode Root { get; }
@@ -58,7 +67,7 @@ public sealed class FolderCompareSession
         }
 
         if (changed.Count == 0) return;
-        Changed?.Invoke(this, EventArgs.Empty);
+        Changed?.Invoke(this, FolderChange.Statuses);
         await CompareContentsAsync(changed.Where(file => file.Status == ItemStatus.Pending).ToList(), null, cancellationToken);
 
         static FileDetails? Read(FolderItem file, CompareSide side)
@@ -124,7 +133,7 @@ public sealed class FolderCompareSession
         }
 
         FolderScanner.Summarize(EnumerateItems(Root).OfType<FolderNode>().Prepend(Root), new NameFilter(Options.Filter).HasIncludes);
-        Changed?.Invoke(this, EventArgs.Empty);
+        Changed?.Invoke(this, FolderChange.Items);
         return result;
 
         static bool IsGone(FolderItem item) => item.LeftName is null && item.RightName is null;
@@ -179,7 +188,7 @@ public sealed class FolderCompareSession
             }
 
             progress?.Report(total == 0 ? 1 : Math.Min(1, (double)Interlocked.Read(ref done) / total));
-            if (any) Changed?.Invoke(this, EventArgs.Empty);
+            if (any) Changed?.Invoke(this, FolderChange.Statuses);
         }
 
         (FolderItem, ItemStatus, string?) Compare(FolderItem file)

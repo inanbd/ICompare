@@ -41,27 +41,27 @@ public partial class MainWindow : Window
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = GetFiles(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = GetPaths(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        var files = GetFiles(e);
-        if (files.Length == 0 || ViewModel?.SelectedTab is not { } tab) return;
+        var paths = GetPaths(e);
+        if (paths.Length == 0 || ViewModel?.SelectedTab is not { } tab) return;
         e.Handled = true;
-        if (files.Length >= 2)
+        if (paths.Length >= 2)
         {
-            ViewModel.Open(files[0], files[1]);
+            ViewModel.Open(paths[0], paths[1]);
             return;
         }
 
-        // One file goes to the side it was dropped on.
-        if (e.GetPosition(this).X < ActualWidth / 2) tab.LeftPath = files[0];
-        else tab.RightPath = files[0];
+        // One file or folder goes to the side it was dropped on.
+        if (e.GetPosition(this).X < ActualWidth / 2) tab.LeftPath = paths[0];
+        else tab.RightPath = paths[0];
         if (tab.CompareCommand.CanExecute(null)) tab.CompareCommand.Execute(null);
     }
 
-    private static string[] GetFiles(DragEventArgs e) =>
-        e.Data.GetData(DataFormats.FileDrop) is string[] paths ? [.. paths.Where(File.Exists)] : [];
+    private static string[] GetPaths(DragEventArgs e) =>
+        e.Data.GetData(DataFormats.FileDrop) is string[] paths ? [.. paths.Where(Path.Exists)] : [];
 }

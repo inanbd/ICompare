@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -25,6 +26,16 @@ internal sealed class Dialogs : IDialogs
 
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
+
+    public string? PickFolder(string? currentPath)
+    {
+        var dialog = new OpenFolderDialog { Title = "Choose a folder to compare" };
+        if (Directory.Exists(currentPath)) dialog.InitialDirectory = currentPath;
+        return dialog.ShowDialog() == true ? dialog.FolderName : null;
+    }
+
+    public bool ConfirmPlan(PlanPreview preview) =>
+        new PlanWindow { DataContext = preview, Owner = Application.Current.MainWindow }.ShowDialog() == true;
 
     public bool Confirm(string message, string action) =>
         MessageBox.Show($"{message}\n\n{action}", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
@@ -64,4 +75,7 @@ internal sealed class Dialogs : IDialogs
             return null;
         }
     }
+
+    // File names cannot contain quotes, so nothing can break out of them.
+    public void ShowInExplorer(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
 }

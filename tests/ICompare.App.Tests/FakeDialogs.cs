@@ -10,7 +10,19 @@ internal sealed class FakeDialogs : IDialogs
     public SaveChoice SaveChoice { get; set; } = SaveChoice.Discard;
     public string? Clipboard { get; set; }
 
+    /// <summary>Every plan that was shown to the user.</summary>
+    public List<PlanPreview> Plans { get; } = [];
+    public string? Folder { get; set; }
+
     public string? PickFile(string? currentPath) => null;
+
+    public string? PickFolder(string? currentPath) => Folder;
+
+    public bool ConfirmPlan(PlanPreview preview)
+    {
+        Plans.Add(preview);
+        return Confirms;
+    }
 
     public bool Confirm(string message, string action)
     {
@@ -29,4 +41,6 @@ internal sealed class FakeDialogs : IDialogs
     public void SetClipboardText(string text) => Clipboard = text;
 
     public string? GetClipboardText() => Clipboard;
+
+    public void ShowInExplorer(string path) => Questions.Add(path);
 }
