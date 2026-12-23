@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Security;
 using System.Windows;
@@ -8,8 +9,9 @@ namespace ICompare.App;
 
 internal static class Program
 {
-    /// <summary>How often to look for a running window before giving up. It can be closed at any moment.</summary>
-    private const int MaxAttempts = 3;
+    /// <summary>How long to look for a window that takes the comparison before opening a new one.</summary>
+    private static readonly TimeSpan SearchTime = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
 
     /// <summary>See <see cref="StartRequest.Help"/> for the arguments.</summary>
     [STAThread]
@@ -44,16 +46,32 @@ internal static class Program
             return 1;
         }
 
+        return RunOrHandOver(request);
+    }
+
+    /// <summary>Opens a window, unless there is one already that takes the comparison.</summary>
+    private static int RunOrHandOver(StartRequest request)
+    {
         string name = WindowChannel.DefaultName;
-        bool isEmpty = request is { Action: StartAction.Open, Left: "", Right: "" };
-        for (int i = 0; i < MaxAttempts; i++)
+        var channel = WindowChannel.TryOpen(name);
+        if (request.Left.Length + request.Right.Length > 0)
         {
-            using var channel = WindowChannel.TryOpen(name);
-            if (channel is not null || isEmpty) return Run(request, channel);
-            if (WindowChannel.TrySendAsync(name, request).GetAwaiter().GetResult()) return 0;
+            try
+            {
+                // The other window can be busy or just closing, so this may take more than one attempt.
+                for (long start = Stopwatch.GetTimestamp(); channel is null && Stopwatch.GetElapsedTime(start) < SearchTime; channel = WindowChannel.TryOpen(name))
+                {
+                    if (WindowChannel.TrySendAsync(name, request).GetAwaiter().GetResult()) return 0;
+                    Thread.Sleep(RetryDelay);
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Windows keeps programs that run as administrator apart from the others.
+            }
         }
 
-        return Run(request, null);
+        using (channel) return Run(request, channel);
     }
 
     private static int Run(StartRequest request, WindowChannel? channel)

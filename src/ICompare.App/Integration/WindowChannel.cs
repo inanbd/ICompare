@@ -16,6 +16,8 @@ namespace ICompare.App.Integration;
 /// </summary>
 internal sealed class WindowChannel : IDisposable
 {
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(1);
+
     /// <summary>The first window can take a while to appear on a slow computer.</summary>
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan ReceiveTimeout = TimeSpan.FromSeconds(5);
@@ -50,14 +52,15 @@ internal sealed class WindowChannel : IDisposable
         }
     }
 
-    /// <summary>Hands a comparison to the program that receives them. Returns false if there is none.</summary>
+    /// <summary>Hands a comparison to the program that receives them. Returns false if it is missing or busy.</summary>
+    /// <exception cref="UnauthorizedAccessException">That program runs as administrator and this one does not, or the other way round.</exception>
     public static async Task<bool> TrySendAsync(string name, StartRequest request)
     {
         using var timeout = new CancellationTokenSource(SendTimeout);
         try
         {
             using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
+            await pipe.ConnectAsync(ConnectTimeout, timeout.Token).ConfigureAwait(false);
 
             // Only the program that the user has just started may come to the front, so it passes that on.
             if (GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint receiver)) AllowSetForegroundWindow(receiver);
@@ -65,7 +68,7 @@ internal sealed class WindowChannel : IDisposable
             await pipe.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request) + "\n"), timeout.Token).ConfigureAwait(false);
             return await pipe.ReadAsync(new byte[1], timeout.Token).ConfigureAwait(false) == 1;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException)
         {
             return false;
         }

@@ -245,8 +245,8 @@ public sealed class DiffSurface : RowSurface
 
             if (row.Row.Hunk >= 0 && session.Rows.GetHunkRow(row.Row.Hunk) == index)
             {
-                DrawIcon(drawing, "\uE72A", 11, colors.Accent, centerLeft + CenterWidth * 0.25, y); // Forward
-                DrawIcon(drawing, "\uE72B", 11, colors.Accent, centerLeft + CenterWidth * 0.75, y); // Back
+                if (session.HasFile(CompareSide.Right)) DrawIcon(drawing, "\uE72A", 11, colors.Accent, centerLeft + CenterWidth * 0.25, y); // Forward
+                if (session.HasFile(CompareSide.Left)) DrawIcon(drawing, "\uE72B", 11, colors.Accent, centerLeft + CenterWidth * 0.75, y); // Back
             }
         }
 

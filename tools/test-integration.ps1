@@ -68,10 +68,12 @@ $folder = (New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "i
 $env:GIT_CONFIG_GLOBAL = Join-Path $folder 'git-settings'
 try {
     Write-Host "`n--- Explorer"
+    $files = 1
     foreach ($name in 'version 9', 'version 10', 'version 11') {
         $null = New-Item -ItemType Directory (Join-Path $folder $name)
         "text of $name" | Set-Content (Join-Path $folder "$name.txt")
-        "text of $name" | Set-Content (Join-Path $folder $name 'inside.txt')
+        "text of $name" * $files | Set-Content (Join-Path $folder $name 'inside.txt')
+        $files++
     }
 
     Invoke-App '--enable', 'explorer'
