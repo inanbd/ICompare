@@ -32,7 +32,7 @@
                 <views:ViewPicker />
                 <ComboBox ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}"
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Whitespace}"
-                          MinWidth="200" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
+                          MinWidth="180" Margin="0,2,8,2" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
                 <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" Margin="0,0,12,0" VerticalAlignment="Center" />
                 <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" Margin="0,0,12,0" VerticalAlignment="Center" />
                 <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />

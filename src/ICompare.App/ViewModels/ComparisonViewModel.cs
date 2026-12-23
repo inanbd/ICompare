@@ -12,6 +12,9 @@ public enum TabKind
 
     /// <summary>Two files, byte by byte.</summary>
     Hex,
+
+    /// <summary>Two pictures.</summary>
+    Image,
     Folders,
 
     /// <summary>Two versions of a file and the base they started from.</summary>
@@ -82,6 +85,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     [
         new(TabKind.Text, "Text"),
         new(TabKind.Hex, "Hex"),
+        new(TabKind.Image, "Picture"),
     ];
 
     /// <summary>The kind of tab, without the difference between ways to show files.</summary>
@@ -220,6 +224,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         if (!IsFile(left) || !IsFile(right) || IsKindChosen) return Kind;
         return FileKinds.Detect(left, right) switch
         {
+            FileKind.Image => TabKind.Image,
             FileKind.Binary => TabKind.Hex,
             _ => TabKind.Text,
         };
@@ -294,7 +299,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         }
     }
 
-    protected async void ShowNotice(string text)
+    internal async void ShowNotice(string text)
     {
         _notice?.Cancel();
         var notice = _notice = new CancellationTokenSource();

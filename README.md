@@ -2,8 +2,8 @@
 
 A free, open-source file comparison tool for Windows, built to stay fast on very large files.
 
-> **Status:** early development. Text, binary and folder comparison and 3-way merge work; viewers for
-> pictures and tables are planned.
+> **Status:** early development. Comparing text, pictures, binary files and folders works, and so does 3-way merge;
+> a viewer for tables is planned.
 
 ## What works today
 
@@ -21,14 +21,25 @@ A free, open-source file comparison tool for Windows, built to stay fast on very
 
 ### Binary files
 
-- See the bytes of two files side by side, as numbers and as characters. Files that are not text open this way by
-  themselves, and *Show as* in the toolbar switches between text and bytes
+- See the bytes of two files side by side, as numbers and as characters. This is how all files open that are neither
+  text nor pictures, and a list in the toolbar switches to it for any file
 - Inserted and deleted bytes are recognised, so everything after them is still next to its counterpart
 - Two files of 1 GB are compared in one to five seconds on a fast disk
 - Search both files for bytes (`4D 5A 90`) or text, or go to an offset
 - Show only the differences, and copy bytes as numbers or as text
 
 Binary files are only shown. They cannot be edited here.
+
+### Pictures
+
+- See two pictures side by side with the differences painted over them, on top of each other with a slider between
+  them, or only what differs
+- Zoom and move both at once: turn the mouse wheel, drag, or double-click to switch between all and actual size
+- Go from one changed area to the next, however small, and read the colours of both pictures under the mouse
+- Set a tolerance to ignore small differences, such as those that saving as JPEG makes
+- Know if the files differ although the pictures look the same
+- PNG, JPEG, GIF (first picture), BMP, TIFF (all pages) and icons, plus WebP, HEIF and AVIF if Windows has the extension
+  for them. Colour profiles are ignored, and colours are compared with 8 bits per channel
 
 ### Folders
 
@@ -88,6 +99,8 @@ If you move `ICompare.exe`, turn both on again.
 | Ctrl+F | Find |
 | Ctrl+G | In binary files: go to an offset |
 | Tab | In binary files: go to the other side |
+| + / - / 0 / 1 | In pictures: larger, smaller, show all, actual size |
+| Shift+Left / Shift+Right | In pictures: move the slider |
 | F3 / Shift+F3 | Next / previous match |
 | Shift+Tab | Leave the text, for using the app without a mouse |
 | F5 | Compare again |
@@ -109,7 +122,7 @@ result was saved without open conflicts, and with 1 otherwise. `--help` lists al
 
 ## Roadmap
 
-1. Viewers for images and CSV/Excel tables
+1. Viewer for CSV and Excel tables
 2. ZIP and 7z archives as folders
 
 ## Building

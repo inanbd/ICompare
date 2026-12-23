@@ -1,3 +1,4 @@
+using ICompare.Core.Images;
 using ICompare.Core.Text;
 
 namespace ICompare.Core;
@@ -6,6 +7,9 @@ namespace ICompare.Core;
 public enum FileKind
 {
     Text,
+    Image,
+
+    /// <summary>Everything else.</summary>
     Binary,
 }
 
@@ -33,7 +37,8 @@ public static class FileKinds
             int length = 0;
             while (length < sample.Length && RandomAccess.Read(file, sample.AsSpan(length), length) is > 0 and var count) length += count;
             if (length == 0) return null;
-            return EncodingDetector.Detect(sample.AsSpan(0, length)).LooksBinary ? FileKind.Binary : FileKind.Text;
+            var start = sample.AsSpan(0, length);
+            return ImageFormats.Detect(start) is not null ? FileKind.Image : EncodingDetector.Detect(start).LooksBinary ? FileKind.Binary : FileKind.Text;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

@@ -1,9 +1,10 @@
+using System.Windows;
 using System.Windows.Automation.Peers;
 
 namespace ICompare.App.Controls;
 
-/// <summary>Lets screen readers read the current row of a surface.</summary>
-internal sealed class RowSurfacePeer(RowSurface owner, Func<string> describe) : FrameworkElementAutomationPeer(owner)
+/// <summary>Lets screen readers read what is current on a surface that draws everything itself.</summary>
+internal sealed class SurfacePeer(FrameworkElement owner, Func<string> describe) : FrameworkElementAutomationPeer(owner)
 {
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Document;
 

@@ -1,0 +1,55 @@
+<views:FileTabView x:Class="ICompare.App.Views.ImageCompareView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             xmlns:views="clr-namespace:ICompare.App.Views"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:ImageCompareViewModel}">
+    <DockPanel>
+        <!-- Toolbar -->
+        <WrapPanel DockPanel.Dock="Top" Margin="8,6" ButtonBase.Click="OnToolbarClick">
+            <controls:IconButton Glyph="&#xE74A;" Label="Previous difference (F7)" Command="{Binding PreviousCommand}" />
+            <controls:IconButton Glyph="&#xE74B;" Label="Next difference (F8)" Command="{Binding NextCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE71F;" Label="Smaller (-)" Command="{x:Static controls:ImageSurface.ZoomOutCommand}" CommandTarget="{Binding ElementName=Surface}" />
+            <TextBlock Text="{Binding ZoomText, ElementName=Surface}" MinWidth="48" TextAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Zoom" />
+            <controls:IconButton Glyph="&#xE8A3;" Label="Larger (+)" Command="{x:Static controls:ImageSurface.ZoomInCommand}" CommandTarget="{Binding ElementName=Surface}" />
+            <controls:IconButton Glyph="&#xE9A6;" Label="Show all (0)" Command="{x:Static controls:ImageSurface.FitCommand}" CommandTarget="{Binding ElementName=Surface}" />
+            <controls:IconButton Content="1:1" Label="Actual size (1)" Command="{x:Static controls:ImageSurface.ActualSizeCommand}" CommandTarget="{Binding ElementName=Surface}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE8AB;" Label="Swap sides" Command="{Binding SwapCommand}" />
+            <controls:IconButton Glyph="&#xE72C;" Label="Compare again (F5)" Command="{Binding CompareCommand}" />
+            <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
+                <views:ViewPicker />
+                <ComboBox ItemsSource="{Binding Pages}" SelectedIndex="{Binding Page}" MinWidth="90" Margin="0,2,12,2" VerticalAlignment="Center"
+                          AutomationProperties.Name="Page" Visibility="{Binding HasPages, Converter={StaticResource BoolToVisibility}}" />
+                <ComboBox ItemsSource="{x:Static viewModels:ImageCompareViewModel.Layouts}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                          SelectedValue="{Binding Layout}" MinWidth="150" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="Layout" />
+                <CheckBox Content="Highlight" IsChecked="{Binding HighlightDifferences}" Margin="0,0,12,0" VerticalAlignment="Center"
+                          ToolTip="Paint the differences over the pictures" />
+                <TextBlock Text="Tolerance" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <Slider Value="{Binding Tolerance}" Maximum="100" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Width="130"
+                        VerticalAlignment="Center" AutomationProperties.Name="Tolerance"
+                        ToolTip="Ignores small differences, such as those that saving as JPEG makes. The largest possible difference is 255." />
+                <TextBlock Text="{Binding Tolerance}" MinWidth="24" Margin="8,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+        </WrapPanel>
+
+        <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted">
+            <views:PathBar.LeftExtras>
+                <TextBlock Text="{Binding LeftFormat}" Style="{StaticResource FormatText}" />
+            </views:PathBar.LeftExtras>
+            <views:PathBar.RightExtras>
+                <TextBlock Text="{Binding RightFormat}" Style="{StaticResource FormatText}" />
+            </views:PathBar.RightExtras>
+        </views:PathBar>
+
+        <ContentControl Style="{StaticResource FileFrame}">
+            <controls:ImageSurface x:Name="Surface" Pictures="{Binding Session}" Layout="{Binding Layout}" Highlight="{Binding Highlight}"
+                                   HighlightsDifferences="{Binding HighlightDifferences}" Differences="{Binding Differences}" Area="{Binding Area, Mode=OneWay}" />
+        </ContentControl>
+    </DockPanel>
+</views:FileTabView>

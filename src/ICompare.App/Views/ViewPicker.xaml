@@ -7,9 +7,7 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance viewModels:FileTabViewModel}"
              Focusable="False" VerticalAlignment="Center">
-    <StackPanel Orientation="Horizontal">
-        <TextBlock Text="Show as" Margin="0,0,6,0" VerticalAlignment="Center" />
-        <ComboBox ItemsSource="{x:Static viewModels:ComparisonViewModel.FileViews}" SelectedValuePath="Key" DisplayMemberPath="Value"
-                  SelectedValue="{Binding FileView}" MinWidth="90" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="Show as" />
-    </StackPanel>
+    <ComboBox ItemsSource="{x:Static viewModels:ComparisonViewModel.FileViews}" SelectedValuePath="Key" DisplayMemberPath="Value"
+              SelectedValue="{Binding FileView}" MinWidth="100" Margin="0,2,8,2" VerticalAlignment="Center"
+              ToolTip="How to show the files. This is picked by what they contain, until you choose something else." AutomationProperties.Name="Show as" />
 </UserControl>

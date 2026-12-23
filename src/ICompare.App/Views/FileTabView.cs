@@ -40,12 +40,21 @@ public abstract class FileTabView : UserControl
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (e.OldValue is ComparisonViewModel old) old.PropertyChanged -= OnViewModelChanged;
-        if (e.NewValue is ComparisonViewModel current) current.PropertyChanged += OnViewModelChanged;
+        if (e.NewValue is not ComparisonViewModel current) return;
+        current.PropertyChanged += OnViewModelChanged;
+
+        // Small files can be open before there is a view for them.
+        if (current.HasSession) FocusContent();
     }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // Let the user go on with the keyboard right after a comparison. The files are not visible before the next layout.
-        if (e.PropertyName == _property && !KeepsFocus) Dispatcher.BeginInvoke(() => _content.Focus(), DispatcherPriority.Loaded);
+        if (e.PropertyName == _property) FocusContent();
+    }
+
+    /// <summary>Lets the user go on with the keyboard right after a comparison. The files are not visible before the next layout.</summary>
+    private void FocusContent()
+    {
+        if (!KeepsFocus) Dispatcher.BeginInvoke(() => _content.Focus(), DispatcherPriority.Loaded);
     }
 }

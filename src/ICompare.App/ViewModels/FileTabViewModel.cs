@@ -8,10 +8,6 @@ public abstract partial class FileTabViewModel(IDialogs dialogs, ITabs tabs) : C
 {
     private int _openCount;
 
-    /// <summary>Hides what is equal, except for a little around each difference.</summary>
-    [ObservableProperty]
-    public partial bool ShowOnlyDifferences { get; set; }
-
     /// <summary>True if a file changed on disk since it was opened.</summary>
     [ObservableProperty]
     public partial bool IsOutdated { get; private set; }
@@ -49,9 +45,4 @@ public abstract partial class FileTabViewModel(IDialogs dialogs, ITabs tabs) : C
         _openCount++;
         IsOutdated = false;
     }
-
-    /// <summary>Called when the user wants to see more or less.</summary>
-    protected abstract void OnShowOnlyDifferencesChanged();
-
-    partial void OnShowOnlyDifferencesChanged(bool value) => OnShowOnlyDifferencesChanged();
 }

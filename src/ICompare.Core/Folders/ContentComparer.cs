@@ -4,7 +4,7 @@ using Microsoft.Win32.SafeHandles;
 namespace ICompare.Core.Folders;
 
 /// <summary>Compares files byte by byte.</summary>
-internal static class ContentComparer
+public static class ContentComparer
 {
     private const int BlockSize = 256 * 1024;
 

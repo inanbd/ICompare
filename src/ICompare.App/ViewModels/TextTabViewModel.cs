@@ -8,7 +8,7 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>What the tabs that show text have in common: a cursor, the clipboard, searching and saving.</summary>
-public abstract partial class TextTabViewModel : FileTabViewModel
+public abstract partial class TextTabViewModel : RowTabViewModel
 {
     protected TextTabViewModel(IDialogs dialogs, ITabs tabs)
         : base(dialogs, tabs) => Search = new SearchViewModel(ShowNotice);

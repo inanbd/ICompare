@@ -9,7 +9,7 @@ using ICompare.Core.Binary;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that compares two files byte by byte. It only shows them; the files are never changed.</summary>
-public sealed partial class HexCompareViewModel : FileTabViewModel
+public sealed partial class HexCompareViewModel : RowTabViewModel
 {
     public HexCompareViewModel(IDialogs dialogs, ITabs tabs)
         : base(dialogs, tabs) => Search = new HexSearchViewModel(search => RunAsync((progress, cancellationToken) => search(progress, cancellationToken)));

@@ -98,6 +98,9 @@
                 <DataTemplate DataType="{x:Type viewModels:HexCompareViewModel}">
                     <views:HexCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>
+                <DataTemplate DataType="{x:Type viewModels:ImageCompareViewModel}">
+                    <views:ImageCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
+                </DataTemplate>
                 <DataTemplate DataType="{x:Type viewModels:MergeViewModel}">
                     <views:MergeView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>

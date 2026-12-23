@@ -48,7 +48,7 @@ public sealed class HexSurface : RowSurface
 
     protected override double HeaderHeight => RowHeight + 6;
 
-    protected override AutomationPeer OnCreateAutomationPeer() => new RowSurfacePeer(this, Describe);
+    protected override AutomationPeer OnCreateAutomationPeer() => new SurfacePeer(this, Describe);
 
     private static void OnSessionChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
     {
