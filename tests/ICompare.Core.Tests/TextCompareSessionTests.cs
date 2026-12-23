@@ -113,18 +113,36 @@ public sealed class TextCompareSessionTests : IDisposable
 
         await session.SaveAsync(CompareSide.Right, TextFormat.Utf8);
         Assert.Equal("é\n漢\n", File.ReadAllText(session.GetPath(CompareSide.Right)));
+        Assert.Same(TextFormat.Utf8, session.GetFormat(CompareSide.Right));
     }
 
     [Fact]
-    public async Task DetectsChangesByOtherPrograms()
+    public async Task CanOverwriteAFileThatWasReplaced()
     {
         using var session = await Open("a\n", "b\n");
         session.CopyAllHunks(CompareSide.Right);
-        File.AppendAllText(session.GetPath(CompareSide.Right), "added elsewhere\n");
+        string path = session.GetPath(CompareSide.Right);
+        File.Move(Write("newer.txt", "written elsewhere\n"u8.ToArray()), path, overwrite: true);
 
-        await Assert.ThrowsAsync<SourceChangedException>(() => session.SaveAsync(CompareSide.Right));
+        var error = await Assert.ThrowsAsync<SourceChangedException>(() => session.SaveAsync(CompareSide.Right));
+        Assert.True(error.CanOverwrite);
         await session.SaveAsync(CompareSide.Right, overwriteExternalChanges: true);
-        Assert.Equal("a\n", File.ReadAllText(session.GetPath(CompareSide.Right)));
+        Assert.Equal("a\n", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task NeverSavesFromAFileThatWasModifiedInPlace()
+    {
+        using var session = await Open("a\nsame\n", "b\nsame\n");
+        session.CopyAllHunks(CompareSide.Right);
+        string path = session.GetPath(CompareSide.Right);
+        File.WriteAllText(path, "completely different content\n");
+
+        var error = await Assert.ThrowsAsync<SourceChangedException>(() => session.SaveAsync(CompareSide.Right));
+        Assert.False(error.CanOverwrite);
+        await Assert.ThrowsAsync<SourceChangedException>(() => session.SaveAsync(CompareSide.Right, overwriteExternalChanges: true));
+        Assert.Equal("completely different content\n", File.ReadAllText(path));
+        Assert.Equal(2, Directory.GetFiles(_folder).Length);
     }
 
     [Fact]

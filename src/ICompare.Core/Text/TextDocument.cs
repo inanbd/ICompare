@@ -53,6 +53,9 @@ public sealed class TextDocument
         _pieces.Length == 1 && ReferenceEquals(_pieces[0].Source, Primary)
         && _pieces[0].FirstLine == 0 && _pieces[0].Count == Primary.LineCount;
 
+    /// <summary>False if a file that this document takes lines from was modified in place.</summary>
+    public bool IsIntact => _pieces.Select(piece => piece.Source).Distinct().All(source => source.Bytes.IsIntact);
+
     /// <summary>Decodes one line, reading at most <paramref name="maxBytes"/> bytes.</summary>
     public string GetLineText(int line, int maxBytes = int.MaxValue)
     {

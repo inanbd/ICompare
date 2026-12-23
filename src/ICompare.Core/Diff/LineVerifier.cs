@@ -22,15 +22,11 @@ internal static class LineVerifier
         CancellationToken cancellationToken)
     {
         var mismatches = new ConcurrentBag<DiffHunk>();
-        Parallel.ForEach(
+        Parallelism.ForEach(
             EqualRegions(left, right, hunks),
-            new ParallelOptions { CancellationToken = cancellationToken },
+            cancellationToken,
             () => new Worker(options, raw, left, right, mismatches),
-            (region, _, worker) =>
-            {
-                worker.Verify(region);
-                return worker;
-            },
+            (region, worker) => worker.Verify(region),
             worker => worker.Dispose());
 
         if (mismatches.IsEmpty) return hunks;

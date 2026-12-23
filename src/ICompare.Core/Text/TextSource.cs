@@ -108,9 +108,9 @@ public sealed class TextSource : IDisposable
         // previous block and reads three bytes past its end to finish its last character.
         long length = source.Length;
         bool valid = true;
-        Parallel.For(0, lines.BlockCount, new ParallelOptions { CancellationToken = cancellationToken }, (block, state) =>
+        Parallelism.For(lines.BlockCount, cancellationToken, (block, state) =>
         {
-            long offset = (long)block * lines.BlockSize;
+            long offset = block * lines.BlockSize;
             int size = (int)Math.Min(lines.BlockSize, length - offset);
             int available = (int)Math.Min(size + 3L, length - offset);
             byte[] buffer = ArrayPool<byte>.Shared.Rent(available);

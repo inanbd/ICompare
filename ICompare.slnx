@@ -4,6 +4,7 @@
     <Project Path="src/ICompare.Core/ICompare.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ICompare.App.Tests/ICompare.App.Tests.csproj" />
     <Project Path="tests/ICompare.Core.Tests/ICompare.Core.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

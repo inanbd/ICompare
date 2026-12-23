@@ -88,7 +88,7 @@ public static class TextComparer
 
         bool same = true;
         long blocks = (length + CompareBlockSize - 1) / CompareBlockSize;
-        Parallel.For(0, blocks, new ParallelOptions { CancellationToken = cancellationToken }, (block, state) =>
+        Parallelism.For(blocks, cancellationToken, (block, state) =>
         {
             long offset = block * CompareBlockSize;
             int size = (int)Math.Min(CompareBlockSize, length - offset);

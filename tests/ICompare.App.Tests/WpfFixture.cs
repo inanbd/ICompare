@@ -1,0 +1,83 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace ICompare.App.Tests;
+
+/// <summary>Runs one WPF application on its own thread for all tests, because a process can only have one.</summary>
+public sealed class WpfFixture : IDisposable
+{
+    private readonly Dispatcher _dispatcher;
+    private readonly Thread _thread;
+
+    public WpfFixture()
+    {
+        var ready = new TaskCompletionSource<Dispatcher>();
+        _thread = new Thread(() =>
+        {
+            try
+            {
+                var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                app.InitializeComponent();
+                app.Dispatcher.BeginInvoke(() => ready.SetResult(app.Dispatcher));
+                app.Run();
+            }
+            catch (Exception e)
+            {
+                ready.TrySetException(e);
+            }
+        });
+        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.Start();
+        _dispatcher = ready.Task.GetAwaiter().GetResult();
+    }
+
+    public Task RunAsync(Func<Task> test) => _dispatcher.InvokeAsync(test).Task.Unwrap();
+
+    /// <summary>Waits until bindings, layout and drawing are done.</summary>
+    public static async Task SettleAsync()
+    {
+        for (int i = 0; i < 3; i++) await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+    }
+
+    public static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        for (int i = 0; i < 200 && !condition(); i++) await Task.Delay(50);
+        Assert.True(condition(), "Timed out.");
+        await SettleAsync();
+    }
+
+    /// <summary>Saves a picture of the window's content. CI publishes the folder, so the design can be reviewed.</summary>
+    public static BitmapSource Capture(Window window, string name)
+    {
+        var content = (FrameworkElement)window.Content;
+        const double scale = 1.5;
+        var size = new Size(content.ActualWidth, content.ActualHeight);
+        var visual = new DrawingVisual();
+        using (var drawing = visual.RenderOpen())
+        {
+            drawing.DrawRectangle(window.Background is SolidColorBrush { Color.A: 255 } brush ? brush
+                : window.TryFindResource("ApplicationBackgroundBrush") as Brush ?? Brushes.White, null, new Rect(size));
+            drawing.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top },
+                null, new Rect(size));
+        }
+
+        var bitmap = new RenderTargetBitmap((int)(size.Width * scale), (int)(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        string folder = Environment.GetEnvironmentVariable("ICOMPARE_SCREENSHOTS") ?? Path.Combine(Path.GetTempPath(), "icompare-screenshots");
+        Directory.CreateDirectory(folder);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(folder, name + ".png"));
+        encoder.Save(file);
+        return bitmap;
+    }
+
+    public void Dispose()
+    {
+        _dispatcher.InvokeShutdown();
+        _thread.Join(TimeSpan.FromSeconds(10));
+    }
+}

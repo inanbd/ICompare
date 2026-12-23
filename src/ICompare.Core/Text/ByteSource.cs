@@ -1,7 +1,14 @@
 namespace ICompare.Core.Text;
 
 /// <summary>Thrown when a file is modified by another program while it is being compared.</summary>
-public sealed class SourceChangedException(string message) : IOException(message);
+public sealed class SourceChangedException(string message, bool canOverwrite = false) : IOException(message)
+{
+    /// <summary>
+    /// True if the opened version is still intact, so saving over the newer file is safe. False if the bytes
+    /// were changed in place; the comparison then no longer describes the file and must be reloaded.
+    /// </summary>
+    public bool CanOverwrite { get; } = canOverwrite;
+}
 
 /// <summary>Size and modification time, used to notice that another program changed a file.</summary>
 public readonly record struct FileStamp(long Length, DateTime ModifiedUtc)
@@ -21,6 +28,9 @@ public abstract class ByteSource : IDisposable
 
     /// <summary>Fills <paramref name="buffer"/> completely, starting at <paramref name="offset"/>.</summary>
     public abstract void Read(long offset, Span<byte> buffer);
+
+    /// <summary>False if the bytes that were opened have since been modified in place.</summary>
+    public virtual bool IsIntact => true;
 
     public virtual void Dispose() { }
 }
@@ -70,6 +80,13 @@ public sealed class FileByteSource : ByteSource
             buffer = buffer[read..];
         }
     }
+
+    /// <remarks>
+    /// This asks the open handle, not the path. Programs that save by swapping in a new file leave the
+    /// opened version readable, while programs that rewrite the file in place do not.
+    /// </remarks>
+    public override bool IsIntact =>
+        RandomAccess.GetLength(_handle) == Stamp.Length && File.GetLastWriteTimeUtc(_handle) == Stamp.ModifiedUtc;
 
     public override void Dispose() => _handle.Dispose();
 }

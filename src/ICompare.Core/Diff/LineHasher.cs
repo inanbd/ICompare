@@ -17,9 +17,9 @@ internal static class LineHasher
         var hashes = new ulong[lines.LineCount];
         int done = 0;
 
-        Parallel.For(0, lines.BlockCount, new ParallelOptions { CancellationToken = cancellationToken }, block =>
+        Parallelism.For(lines.BlockCount, cancellationToken, (block, _) =>
         {
-            var (first, end) = lines.GetBlockLines(block);
+            var (first, end) = lines.GetBlockLines((int)block);
             using var reader = new LineReader(source, options);
             var bounds = new LineBounds[Math.Min(BatchSize, end - first)];
             for (int batch = first; batch < end; batch += BatchSize)

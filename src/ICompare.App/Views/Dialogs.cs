@@ -1,0 +1,53 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using ICompare.App.ViewModels;
+using Microsoft.Win32;
+
+namespace ICompare.App.Views;
+
+internal sealed class Dialogs : IDialogs
+{
+    private const string Title = "ICompare";
+
+    public string? PickFile(string? currentPath)
+    {
+        var dialog = new OpenFileDialog { Title = "Choose a file to compare", Filter = "All files|*.*" };
+        try
+        {
+            if (Path.GetDirectoryName(currentPath) is { Length: > 0 } folder && Directory.Exists(folder)) dialog.InitialDirectory = folder;
+        }
+        catch (ArgumentException)
+        {
+            // The box may hold anything the user typed.
+        }
+
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    public bool Confirm(string message, string action) =>
+        MessageBox.Show($"{message}\n\n{action}", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            == MessageBoxResult.Yes;
+
+    public SaveChoice AskToSave(string message) =>
+        MessageBox.Show(message, Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning) switch
+        {
+            MessageBoxResult.Yes => SaveChoice.Save,
+            MessageBoxResult.No => SaveChoice.Discard,
+            _ => SaveChoice.Cancel,
+        };
+
+    public void ShowError(string message) => MessageBox.Show(message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+
+    public void SetClipboardText(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (ExternalException)
+        {
+            ShowError("The clipboard is in use by another program. Try again.");
+        }
+    }
+}

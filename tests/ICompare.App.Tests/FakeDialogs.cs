@@ -1,0 +1,30 @@
+using ICompare.App.ViewModels;
+
+namespace ICompare.App.Tests;
+
+internal sealed class FakeDialogs : IDialogs
+{
+    public List<string> Errors { get; } = [];
+    public List<string> Questions { get; } = [];
+    public bool Confirms { get; set; } = true;
+    public SaveChoice SaveChoice { get; set; } = SaveChoice.Discard;
+    public string? Clipboard { get; private set; }
+
+    public string? PickFile(string? currentPath) => null;
+
+    public bool Confirm(string message, string action)
+    {
+        Questions.Add(action);
+        return Confirms;
+    }
+
+    public SaveChoice AskToSave(string message)
+    {
+        Questions.Add(message);
+        return SaveChoice;
+    }
+
+    public void ShowError(string message) => Errors.Add(message);
+
+    public void SetClipboardText(string text) => Clipboard = text;
+}

@@ -204,4 +204,27 @@ public class TextComparerTests
         Assert.Equal(new DiffRow(RowKind.RightOnly, -1, 1, 0), rows[1]);
         Assert.Equal(new DiffRow(RowKind.Changed, 1, 2, 0), rows[2]);
     }
+
+    [Fact]
+    public void ReadErrorsKeepTheirType()
+    {
+        var bytes = new FailingSource();
+        var source = TextSource.Open(bytes, TextFormat.Utf8, null, null, default);
+        bytes.Fails = true;
+        Assert.Throws<IOException>(() => TextComparer.Compare(new TextDocument(source), Document("b"), CompareOptions.Default));
+        Assert.Throws<IOException>(() => TextSource.Open(bytes, TextFormat.Utf8, null, null, default));
+    }
+
+    private sealed class FailingSource : ByteSource
+    {
+        public bool Fails { get; set; }
+
+        public override long Length => 10;
+
+        public override void Read(long offset, Span<byte> buffer)
+        {
+            if (Fails) throw new IOException("The network path was not found.");
+            buffer.Fill((byte)'a');
+        }
+    }
 }

@@ -147,9 +147,9 @@ public sealed class LineIndex
         var kinds = new long[4];
         int done = 0;
 
-        Parallel.For(0, blockCount, new ParallelOptions { CancellationToken = cancellationToken }, block =>
+        Parallelism.For(blockCount, cancellationToken, (block, _) =>
         {
-            long offset = (long)block * blockSize;
+            long offset = block * blockSize;
             int size = (int)Math.Min(blockSize, scanLength - offset);
 
             // One extra code unit shows whether a trailing CR is followed by LF; one before, whether a leading LF follows CR.

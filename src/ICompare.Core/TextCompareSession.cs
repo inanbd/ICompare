@@ -24,6 +24,7 @@ public sealed class TextCompareSession : IDisposable
     private readonly TextSource[] _sources;
     private readonly string[] _paths;
     private readonly FileStamp?[] _stamps;
+    private readonly TextFormat[] _formats;
     private readonly TextDocument[] _saved;
     private State _state;
 
@@ -32,6 +33,7 @@ public sealed class TextCompareSession : IDisposable
         _sources = [left, right];
         _paths = [left.Path!, right.Path!];
         _stamps = [((FileByteSource)left.Bytes).Stamp, ((FileByteSource)right.Bytes).Stamp];
+        _formats = [left.Format, right.Format];
         _saved = [state.Left, state.Right];
         _state = state;
     }
@@ -77,6 +79,9 @@ public sealed class TextCompareSession : IDisposable
     public TextDocument GetDocument(CompareSide side) => side == CompareSide.Left ? Left : Right;
 
     public string GetPath(CompareSide side) => _paths[(int)side];
+
+    /// <summary>The encoding the side is saved in.</summary>
+    public TextFormat GetFormat(CompareSide side) => _formats[(int)side];
 
     /// <summary>True if the side has edits that are not saved.</summary>
     public bool IsModified(CompareSide side) => !ReferenceEquals(GetDocument(side), _saved[(int)side]);
@@ -133,22 +138,24 @@ public sealed class TextCompareSession : IDisposable
         SetState(await CompareAsync(Left, Right, options, progress, cancellationToken));
 
     /// <summary>Saves one side to its own file.</summary>
-    /// <param name="format">Encoding to save in, or null to keep the file's encoding.</param>
-    /// <param name="overwriteExternalChanges">Save even if another program changed the file.</param>
+    /// <param name="format">Encoding to save in from now on, or null to keep the current one.</param>
+    /// <param name="overwriteExternalChanges">Save even if another program replaced the file.</param>
     /// <exception cref="SourceChangedException">The file changed on disk.</exception>
     /// <exception cref="UnrepresentableTextException">The encoding cannot store the copied text.</exception>
     public async Task SaveAsync(
         CompareSide side, TextFormat? format = null, bool overwriteExternalChanges = false, CancellationToken cancellationToken = default)
     {
         string path = GetPath(side);
+        var document = GetDocument(side);
+        format ??= GetFormat(side);
         if (!overwriteExternalChanges && IsChangedOnDisk(side))
         {
-            throw new SourceChangedException($"'{path}' was changed by another program.");
+            throw new SourceChangedException($"'{path}' was changed by another program.", document.IsIntact);
         }
 
-        var document = GetDocument(side);
         await Task.Run(() => TextDocumentWriter.Save(document, path, format, cancellationToken), cancellationToken);
         _stamps[(int)side] = FileStamp.Read(path);
+        _formats[(int)side] = format;
         _saved[(int)side] = document;
         Changed?.Invoke(this, EventArgs.Empty);
     }

@@ -1,0 +1,153 @@
+<UserControl x:Class="ICompare.App.Views.TextCompareView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:TextCompareViewModel}">
+    <UserControl.Resources>
+        <Style x:Key="Divider" TargetType="Border">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Margin" Value="4,6,8,6" />
+            <Setter Property="Background" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="FormatText" TargetType="TextBlock">
+            <Setter Property="Margin" Value="8,0,4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <!-- Toolbar -->
+        <WrapPanel DockPanel.Dock="Top" Margin="8,6">
+            <controls:IconButton Glyph="&#xE74A;" Label="Previous difference (F7)" Command="{Binding PreviousCommand}" />
+            <controls:IconButton Glyph="&#xE74B;" Label="Next difference (F8)" Command="{Binding NextCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE72B;" Label="Copy difference to left (Alt+Left)" Command="{Binding CopyToLeftCommand}" />
+            <controls:IconButton Glyph="&#xE72A;" Label="Copy difference to right (Alt+Right)" Command="{Binding CopyToRightCommand}" />
+            <controls:IconButton Glyph="&#xE892;" Label="Copy all differences to left" Command="{Binding CopyAllToLeftCommand}" />
+            <controls:IconButton Glyph="&#xE893;" Label="Copy all differences to right" Command="{Binding CopyAllToRightCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE7A7;" Label="Undo (Ctrl+Z)" Command="{Binding UndoCommand}" />
+            <controls:IconButton Glyph="&#xE7A6;" Label="Redo (Ctrl+Y)" Command="{Binding RedoCommand}" />
+            <controls:IconButton Glyph="&#xE74E;" Label="Save changes (Ctrl+S)" Command="{Binding SaveCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <controls:IconButton Glyph="&#xE8AB;" Label="Swap sides" Command="{Binding SwapCommand}" />
+            <controls:IconButton Glyph="&#xE72C;" Label="Compare again (F5)" Command="{Binding CompareCommand}" />
+            <Border Style="{StaticResource Divider}" />
+            <ComboBox ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}"
+                      SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Whitespace}"
+                      MinWidth="220" Margin="0,0,12,0" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
+            <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" Margin="0,0,12,0" VerticalAlignment="Center" />
+            <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" VerticalAlignment="Center" />
+        </WrapPanel>
+
+        <!-- File paths -->
+        <Grid DockPanel.Dock="Top" Margin="8,0,8,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <DockPanel>
+                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE838;" Label="Choose left file" Margin="4,0,0,0" Command="{Binding BrowseLeftCommand}" />
+                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE74E;" Label="Save left file" Margin="4,0,0,0" Command="{Binding SaveLeftCommand}"
+                                     Visibility="{Binding IsLeftModified, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding LeftFormat}" Style="{StaticResource FormatText}" />
+                <TextBox Text="{Binding LeftPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Left file"
+                         KeyDown="OnPathKeyDown" AllowDrop="False" VerticalContentAlignment="Center" />
+            </DockPanel>
+            <DockPanel Grid.Column="2">
+                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE838;" Label="Choose right file" Margin="4,0,0,0" Command="{Binding BrowseRightCommand}" />
+                <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE74E;" Label="Save right file" Margin="4,0,0,0" Command="{Binding SaveRightCommand}"
+                                     Visibility="{Binding IsRightModified, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding RightFormat}" Style="{StaticResource FormatText}" />
+                <TextBox Text="{Binding RightPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Right file"
+                         KeyDown="OnPathKeyDown" AllowDrop="False" VerticalContentAlignment="Center" />
+            </DockPanel>
+        </Grid>
+
+        <!-- Files changed by another program -->
+        <Border DockPanel.Dock="Top" Padding="12,6" Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                Visibility="{Binding IsOutdated, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Reload" Command="{Binding CompareCommand}" />
+                <TextBlock Text="A file was changed by another program. What you see may be out of date." VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+
+        <!-- Status bar -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="12,6">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding PositionText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{Binding SummaryText}" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
+
+        <Grid>
+            <Grid Visibility="{Binding HasSession, Converter={StaticResource BoolToVisibility}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="22" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <controls:DiffMap Session="{Binding Session}" TopRow="{Binding TopRow, ElementName=Surface}"
+                                  ViewportRows="{Binding ViewportRows, ElementName=Surface}" />
+
+                <controls:DiffSurface x:Name="Surface" Grid.Column="1" Session="{Binding Session}" SelectedRow="{Binding SelectedRow}"
+                                      CopyToLeftCommand="{Binding CopyToLeftCommand}" CopyToRightCommand="{Binding CopyToRightCommand}"
+                                      CopyTextRequested="OnCopyTextRequested">
+                    <controls:DiffSurface.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Copy lines" InputGestureText="Ctrl+C" Click="OnCopyLinesClick" />
+                            <Separator />
+                            <MenuItem Header="Copy difference to left" InputGestureText="Alt+Left" Command="{Binding CopyToLeftCommand}" />
+                            <MenuItem Header="Copy difference to right" InputGestureText="Alt+Right" Command="{Binding CopyToRightCommand}" />
+                        </ContextMenu>
+                    </controls:DiffSurface.ContextMenu>
+                </controls:DiffSurface>
+
+                <ScrollBar Grid.Column="2" Orientation="Vertical" Value="{Binding TopRow, ElementName=Surface}"
+                           Maximum="{Binding MaxTopRow, ElementName=Surface}" ViewportSize="{Binding ViewportRows, ElementName=Surface}"
+                           LargeChange="{Binding ViewportRows, ElementName=Surface}" SmallChange="1" />
+                <ScrollBar Grid.Column="1" Grid.Row="1" Orientation="Horizontal" Value="{Binding HorizontalOffset, ElementName=Surface}"
+                           Maximum="{Binding MaxHorizontalOffset, ElementName=Surface}" ViewportSize="{Binding ViewportColumns, ElementName=Surface}"
+                           LargeChange="{Binding ViewportColumns, ElementName=Surface}" SmallChange="4" />
+            </Grid>
+
+            <!-- Start page -->
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasSession}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="Compare two text files" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="Drop two files here, or choose them above." Margin="0,8,0,16" TextAlignment="Center" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Button Content="Compare" HorizontalAlignment="Center" MinWidth="120" Command="{Binding CompareCommand}" />
+            </StackPanel>
+
+            <!-- Progress -->
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,16" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource ApplicationBackgroundBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                    Visibility="{Binding ShowsProgress, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Width="260">
+                    <TextBlock Text="Working…" />
+                    <ProgressBar Maximum="1" Value="{Binding Progress, Mode=OneWay}" Margin="0,10,0,12" AutomationProperties.Name="Progress" />
+                    <Button Content="Cancel" HorizontalAlignment="Right" Command="{Binding CancelCommand}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>

@@ -1,0 +1,84 @@
+using System.Windows;
+using System.Windows.Media;
+using ICompare.Core.Diff;
+
+namespace ICompare.App.Controls;
+
+/// <summary>The colours of the diff view for a light or a dark theme.</summary>
+internal sealed class DiffColors
+{
+    private static readonly DiffColors Light = new()
+    {
+        Background = Brush(0xFF, 0xFF, 0xFF),
+        Gutter = Brush(0xF5, 0xF5, 0xF5),
+        Text = Brush(0x1B, 0x1B, 0x1B),
+        LineNumber = Brush(0x6E, 0x6E, 0x6E),
+        Gap = Brush(0xEE, 0xEE, 0xEE),
+        Changed = Brush(0xFF, 0xF5, 0xD6),
+        ChangedText = Brush(0xFF, 0xD5, 0x66),
+        LeftOnly = Brush(0xFD, 0xE4, 0xE4),
+        RightOnly = Brush(0xDD, 0xF4, 0xDF),
+        ChangedMark = Brush(0xC7, 0x8A, 0x00),
+        LeftOnlyMark = Brush(0xC9, 0x3B, 0x3B),
+        RightOnlyMark = Brush(0x2E, 0x8B, 0x3D),
+        Accent = Brush(0x00, 0x5F, 0xB8),
+        Selection = Brush(0x00, 0x5F, 0xB8, 0x30),
+    };
+
+    private static readonly DiffColors Dark = new()
+    {
+        Background = Brush(0x1E, 0x1E, 0x1E),
+        Gutter = Brush(0x27, 0x27, 0x27),
+        Text = Brush(0xE6, 0xE6, 0xE6),
+        LineNumber = Brush(0x9A, 0x9A, 0x9A),
+        Gap = Brush(0x2D, 0x2D, 0x2D),
+        Changed = Brush(0x3D, 0x35, 0x1C),
+        ChangedText = Brush(0x7A, 0x5F, 0x0C),
+        LeftOnly = Brush(0x4A, 0x25, 0x27),
+        RightOnly = Brush(0x1F, 0x40, 0x28),
+        ChangedMark = Brush(0xE3, 0xB3, 0x41),
+        LeftOnlyMark = Brush(0xF0, 0x7B, 0x7B),
+        RightOnlyMark = Brush(0x6C, 0xCB, 0x7B),
+        Accent = Brush(0x60, 0xCD, 0xFF),
+        Selection = Brush(0x60, 0xCD, 0xFF, 0x30),
+    };
+
+    public required Brush Background { get; init; }
+    public required Brush Gutter { get; init; }
+    public required Brush Text { get; init; }
+    public required Brush LineNumber { get; init; }
+    public required Brush Gap { get; init; }
+    public required Brush Changed { get; init; }
+    public required Brush ChangedText { get; init; }
+    public required Brush LeftOnly { get; init; }
+    public required Brush RightOnly { get; init; }
+    public required Brush ChangedMark { get; init; }
+    public required Brush LeftOnlyMark { get; init; }
+    public required Brush RightOnlyMark { get; init; }
+    public required Brush Accent { get; init; }
+    public required Brush Selection { get; init; }
+
+    /// <summary>Picks the set that suits the element's current theme, judged by its text colour.</summary>
+    public static DiffColors For(FrameworkElement element)
+    {
+        var text = (element.TryFindResource("TextFillColorPrimaryBrush") as SolidColorBrush)?.Color ?? SystemColors.WindowTextColor;
+        return text.R + text.G + text.B > 3 * 128 ? Dark : Light;
+    }
+
+    public Brush GetMark(RowKind kind) => kind switch
+    {
+        RowKind.LeftOnly => LeftOnlyMark,
+        RowKind.RightOnly => RightOnlyMark,
+        _ => ChangedMark,
+    };
+
+    public static RowKind GetKind(DiffHunk hunk) =>
+        hunk.RightCount == 0 ? RowKind.LeftOnly : hunk.LeftCount == 0 ? RowKind.RightOnly : RowKind.Changed;
+
+    private static SolidColorBrush Brush(byte red, byte green, byte blue, byte alpha = 0xFF)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, red, green, blue));
+        brush.Freeze();
+        return brush;
+    }
+}

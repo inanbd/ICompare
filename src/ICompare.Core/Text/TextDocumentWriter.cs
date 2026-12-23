@@ -33,6 +33,12 @@ public static class TextDocumentWriter
                 stream.Flush(flushToDisk: true);
             }
 
+            // Checked last, so that a change made while the file was being written is noticed too.
+            if (!document.IsIntact)
+            {
+                throw new SourceChangedException("One of the files was modified by another program. Reload the comparison before saving.");
+            }
+
             if (File.Exists(target)) Replace(temporary, target);
             else File.Move(temporary, target);
         }
