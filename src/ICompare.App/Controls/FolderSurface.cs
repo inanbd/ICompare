@@ -165,7 +165,7 @@ public sealed class FolderSurface : RowSurface
             if (isSelected) drawing.DrawRectangle(colors.Selection, null, new Rect(0, y, ActualWidth, RowHeight));
             DrawSide(drawing, colors, left, item, depth, CompareSide.Left, isSelected, y);
             DrawSide(drawing, colors, right, item, depth, CompareSide.Right, isSelected, y);
-            DrawStatus(drawing, colors, item.Status, left.Width + CenterWidth / 2, y);
+            DrawStatus(drawing, item.Status, isSelected ? colors.Text : GetMark(colors, item.Status), left.Width + CenterWidth / 2, y);
             if (index == browser.CurrentRow && IsKeyboardFocused)
             {
                 drawing.DrawRectangle(null, new Pen(colors.Accent, 1), new Rect(0.5, y + 0.5, Math.Max(0, ActualWidth - 1), RowHeight - 1));
@@ -222,7 +222,7 @@ public sealed class FolderSurface : RowSurface
 
         if (!details.IsLink) DrawCell(drawing, Format(details.Size.ToString("N0", CultureInfo.CurrentCulture), colors.Text), pane.Size, y, true);
         bool isNewer = item.Status == (side == CompareSide.Left ? ItemStatus.LeftNewer : ItemStatus.RightNewer);
-        var date = Format(details.ModifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), isNewer ? colors.ChangedMark : colors.Text);
+        var date = Format(details.ModifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), isNewer && !isSelected ? colors.ChangedMark : colors.Text);
         if (isNewer) date.SetFontWeight(FontWeights.SemiBold);
         DrawCell(drawing, date, pane.Date, y, false);
     }
@@ -238,7 +238,7 @@ public sealed class FolderSurface : RowSurface
         drawing.DrawText(text, new Point(column.X + CellPadding, y + (RowHeight - text.Height) / 2));
     }
 
-    private void DrawStatus(DrawingContext drawing, DiffColors colors, ItemStatus status, double centerX, double y)
+    private void DrawStatus(DrawingContext drawing, ItemStatus status, Brush brush, double centerX, double y)
     {
         // The same signs as in a text comparison, so that nobody has to rely on the colours.
         string sign = status switch
@@ -250,7 +250,7 @@ public sealed class FolderSurface : RowSurface
             ItemStatus.Unreadable => "!",
             _ => "≠",
         };
-        var text = Format(sign, GetMark(colors, status));
+        var text = Format(sign, brush);
         if (status != ItemStatus.Same) text.SetFontWeight(FontWeights.Bold);
         drawing.DrawText(text, new Point(centerX - text.Width / 2, y + (RowHeight - text.Height) / 2));
     }

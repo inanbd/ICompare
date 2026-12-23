@@ -210,6 +210,8 @@ public sealed class FolderPlanTests : IDisposable
     {
         _folders.Write(CompareSide.Left, "readonly.txt", "new", 5);
         File.SetAttributes(_folders.Write(CompareSide.Right, "readonly.txt", "old"), FileAttributes.ReadOnly);
+        foreach (string name in new[] { "source.txt", "new.txt" }) File.SetAttributes(_folders.Write(CompareSide.Left, name, "newer", 5), FileAttributes.ReadOnly);
+        _folders.Write(CompareSide.Right, "source.txt", "old");
         _folders.Write(CompareSide.Left, "x", "a file");
         _folders.Write(CompareSide.Right, "x/y.txt", "in a folder");
         var session = await _folders.Open();
@@ -222,8 +224,8 @@ public sealed class FolderPlanTests : IDisposable
         var result = await session.RunAsync(FolderPlan.Synchronize(session.Root, SyncMode.MirrorToRight), _folders);
         Assert.Empty(result.Problems);
         var right = _folders.Read(CompareSide.Right);
-        Assert.Equal(["readonly.txt", "x"], right.Keys);
-        Assert.Equal(("new", "a file"), (right["readonly.txt"].Text, right["x"].Text));
+        Assert.Equal(["new.txt", "readonly.txt", "source.txt", "x"], right.Keys);
+        Assert.Equal(("new", "newer", "newer", "a file"), (right["readonly.txt"].Text, right["source.txt"].Text, right["new.txt"].Text, right["x"].Text));
         Assert.Equal(ItemStatus.Same, session.Root.Status);
     }
 

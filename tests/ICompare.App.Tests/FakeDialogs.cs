@@ -12,6 +12,9 @@ internal sealed class FakeDialogs : IDialogs
 
     /// <summary>Every plan that was shown to the user.</summary>
     public List<PlanPreview> Plans { get; } = [];
+
+    /// <summary>What the list of the last plan showed, because it describes the items as they are now.</summary>
+    public IReadOnlyList<string> Steps { get; private set; } = [];
     public string? Folder { get; set; }
 
     public string? PickFile(string? currentPath) => null;
@@ -21,6 +24,7 @@ internal sealed class FakeDialogs : IDialogs
     public bool ConfirmPlan(PlanPreview preview)
     {
         Plans.Add(preview);
+        Steps = [.. preview.Steps.Select(step => $"{step.Action}: {step.Path}")];
         return Confirms;
     }
 

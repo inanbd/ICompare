@@ -1,3 +1,4 @@
+using ICompare.Core;
 using ICompare.Core.Folders;
 
 namespace ICompare.App.ViewModels;
@@ -14,6 +15,11 @@ internal static class FolderTexts
     };
 
     public static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
+
+    /// <summary>How many files an item stands for on a side.</summary>
+    public static int CountFiles(FolderItem item, CompareSide side) => item is FolderNode folder
+        ? FolderCompareSession.EnumerateItems(folder).Count(child => child is not FolderNode && child.Exists(side))
+        : 1;
 
     /// <summary>Explains the status of one item, for the status bar and for screen readers.</summary>
     public static string Describe(FolderItem item)

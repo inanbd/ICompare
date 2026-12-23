@@ -19,7 +19,7 @@
             <controls:IconButton Glyph="&#xE72B;" Label="Copy selected items to left (Alt+Left)" Command="{Binding CopyToLeftCommand}" />
             <controls:IconButton Glyph="&#xE72A;" Label="Copy selected items to right (Alt+Right)" Command="{Binding CopyToRightCommand}" />
             <controls:IconButton Glyph="&#xE74D;" Label="Delete selected items on the side that was clicked last (Del)" Command="{Binding DeleteCommand}" />
-            <Menu Background="Transparent" VerticalAlignment="Center">
+            <Menu Background="Transparent" VerticalAlignment="Center" IsEnabled="{Binding HasSession}">
                 <MenuItem AutomationProperties.Name="Synchronise">
                     <MenuItem.Header>
                         <StackPanel Orientation="Horizontal">
@@ -36,8 +36,8 @@
                 </MenuItem>
             </Menu>
             <Border Style="{StaticResource Divider}" />
-            <controls:IconButton Glyph="&#xE710;" Label="Open all folders" Command="{Binding ExpandAllCommand}" />
-            <controls:IconButton Glyph="&#xE738;" Label="Close all folders" Command="{Binding CollapseAllCommand}" />
+            <controls:IconButton Glyph="&#xE70D;" Content="All" Label="Open all folders" IsEnabled="{Binding HasSession}" Command="{Binding ExpandAllCommand}" />
+            <controls:IconButton Glyph="&#xE76C;" Content="All" Label="Close all folders" IsEnabled="{Binding HasSession}" Command="{Binding CollapseAllCommand}" />
             <Border Style="{StaticResource Divider}" />
             <controls:IconButton Glyph="&#xE8AB;" Label="Swap sides" Command="{Binding SwapCommand}" />
             <controls:IconButton Glyph="&#xE72C;" Label="Compare again (F5)" Command="{Binding CompareCommand}" />
@@ -47,7 +47,7 @@
                 <ComboBox ItemsSource="{x:Static viewModels:FolderCompareViewModel.Modes}"
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Mode}"
                           MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="How to compare files" />
-                <TextBlock Text="Names" Margin="0,0,6,0" VerticalAlignment="Center" />
+                <TextBlock Text="Filter" Margin="0,0,6,0" VerticalAlignment="Center" />
                 <TextBox x:Name="FilterBox" Width="160" Margin="0,2,12,2" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
                          AutomationProperties.Name="Name filter" KeyDown="OnFilterKeyDown" LostKeyboardFocus="OnFilterLostFocus">
                     <TextBox.ToolTip>

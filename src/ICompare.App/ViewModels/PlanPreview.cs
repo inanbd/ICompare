@@ -36,7 +36,10 @@ public sealed class PlanStep(FileAction action)
 
     public string FullPath => action.Item.GetPath(action.Target);
 
-    public string Size => action.Item is FolderNode ? "" : FormatSize(action.Item.GetDetails(action.Kind == FileActionKind.Delete ? action.Target : Source).Size);
+    /// <summary>The size of a file, or how many files are in a folder that is deleted.</summary>
+    public string Size => action.Item is FolderNode
+        ? IsDelete ? Count(CountFiles(action.Item, action.Target), "file") : ""
+        : FormatSize(action.Item.GetDetails(action.Kind == FileActionKind.Delete ? action.Target : Source).Size);
 
     public bool IsDelete => action.Kind == FileActionKind.Delete;
 }
@@ -121,8 +124,4 @@ public sealed class PlanPreview
             yield return $"{Count(group.Count(), "item")} left out: {group.Key}";
         }
     }
-
-    private static int CountFiles(FolderItem item, CompareSide side) => item is FolderNode folder
-        ? FolderCompareSession.EnumerateItems(folder).Count(child => child is not FolderNode && child.Exists(side))
-        : 1;
 }

@@ -114,8 +114,9 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal(["Copy 3 files (55 bytes) to the right."], preview.Facts);
         Assert.Contains("1 existing file will be replaced, 1 of them newer", Assert.Single(preview.Warnings));
         Assert.True(preview.LosesData);
-        Assert.Equal(["New folder on right", "Copy to right", "Copy to right", "Replace on right"], preview.Steps.Select(step => step.Action));
-        Assert.Equal(Path.Combine("src", "Legacy", "OldOrder.cs"), preview.Steps[1].Path);
+        Assert.Equal(
+            [@"New folder on right: src\Legacy", @"Copy to right: src\Legacy\OldOrder.cs", @"Copy to right: src\Legacy\OldTotals.cs", @"Replace on right: src\Orders\PriceCalculator.cs"],
+            Dialogs.Steps);
 
         Assert.Equal("class OldOrder;", File.ReadAllText(Path.Combine(RightRoot, "src", "Legacy", "OldOrder.cs")));
         Assert.Equal("decimal taxRate = 0.19m;", File.ReadAllText(Path.Combine(RightRoot, "src", "Orders", "PriceCalculator.cs")));
@@ -148,7 +149,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         string bin = Path.Combine(Path.GetPathRoot(Folder)!, "$Recycle.Bin", WindowsIdentity.GetCurrent().User!.Value);
         string recycled = Assert.Single(Directory.GetFiles(bin, "$R*.txt"), path => File.ReadAllText(path) == marker);
         File.Delete(recycled);
-        File.Delete(recycled.Replace("$R", "$I"));
+        File.Delete(Path.Combine(bin, Path.GetFileName(recycled).Replace("$R", "$I")));
     });
 
     [Fact]

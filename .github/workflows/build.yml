@@ -38,6 +38,9 @@ jobs:
         if: success() || failure()
         run: dotnet test tests/ICompare.App.Tests -c Release --no-build
 
+      - name: Time a folder comparison
+        run: dotnet run --project tools/ICompare.Bench -c Release --no-build folders 30000
+
       - name: Publish
         run: dotnet publish src/ICompare.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -o publish
 
