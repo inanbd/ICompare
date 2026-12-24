@@ -5,7 +5,26 @@ A free, open-source file comparison tool for Windows, built to stay fast on very
 > **Status:** early development. Comparing text, documents, tables, pictures, binary files, folders and archives works,
 > also on servers, and so does 3-way merge.
 
+## Download
+
+Take one of the two files from the [latest release](https://github.com/inanbd/ICompare/releases/latest). Both are for
+64-bit Windows 10 and 11, and need nothing else.
+
+- **`ICompare-setup.exe`** installs it, for you only or for all users of the computer. The installer asks which.
+- **`ICompare-portable.exe`** is the whole program in a single file. Save it wherever you like and start it.
+
+The files are not signed, so Windows warns when you start them for the first time: choose *More info* and then
+*Run anyway*.
+
+Once a day, ICompare asks GitHub whether there is a new version, and tells you what is new. Nothing is downloaded or
+changed before you click *Update*; then it replaces itself and starts again. You can turn this off in the settings.
+
 ## What works today
+
+### Start page
+
+- Your last comparisons on the left, with a search; keep the ones you need often at the top
+- Everything that can be compared in the middle, to start with one click
 
 ### Text files
 
@@ -75,6 +94,9 @@ Binary files are only shown. They cannot be edited here.
 
 - Compare two folder trees side by side; 100,000 files on each side are listed in well under a second on a fast disk
 - Compare by size and date, or by contents, which are read in the background
+- Select on one side at a time, and right-click for everything that can be done with it: copy, move, rename, delete,
+  change dates and attributes, open with another view or program, show in Explorer, and Explorer's own menu
+- Compare any two items with each other, or tell ICompare that two files with different names belong together
 - Copy or delete selected items, bring one or both sides up to date, or mirror one side to the other
 - Leave out files and folders by name: `*.cs;*.xaml` compares only these, `-bin;-*.tmp` leaves these out
 - Open a pair of files, or a file that has no partner, in its own tab; the folder tab notices when you have edited it
@@ -154,6 +176,10 @@ If you move `ICompare.exe`, turn both on again.
 | Alt+Left / Alt+Right | Copy difference, or selected files, to the left / right |
 | Alt+Left / Alt+Down / Alt+Right | In merges: take the left / base / right version |
 | Enter / Del | In folders: open / delete the selected item |
+| Ctrl+L / Ctrl+R | In folders: copy the selected items to the left / right |
+| F2 / Ins | In folders: rename / create a folder |
+| F6 / Shift+F6 | In folders: pair with / compare to the item that you click next |
+| Shift+F5 | In folders: look at the selected items again |
 | Left / Right | In folders: close / open a folder |
 | Ctrl+S | Save changed files |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
@@ -210,6 +236,17 @@ tested with `dotnet test tests/ICompare.Core.Tests`.
 | `tools/ICompare.Bench` | Times comparisons of large generated files and folders |
 | `tools/test-integration.ps1` | Tests a published app with the real Explorer menu and Git |
 | `tools/make-icon.py` | Draws the icon |
+| `installer/ICompare.iss` | The installer, for [Inno Setup 6](https://jrsoftware.org/isinfo.php) |
+| `tools/build-release.ps1` | Builds the installer and the portable program |
+| `tools/test-installer.ps1`, `tools/test-update.ps1` | Install, update and remove the real thing, on a computer that is thrown away |
+
+### Publishing a new version
+
+Publish a release on GitHub with a tag like `v1.2.3`, and write what is new into its description, which users see in
+the program. GitHub Actions then runs all tests, builds both files, and adds them to the release after about ten minutes.
+Only then is it offered as an update. Afterwards, the version before it is updated for real, as a last check.
+
+Or start the *Release* workflow by hand and type the version there. Then the release appears only if everything worked.
 
 ## Licence
 
