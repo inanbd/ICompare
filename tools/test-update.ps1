@@ -18,6 +18,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 $null = New-Item $Screenshots -ItemType Directory -Force
 $answer = "$env:APPDATA\ICompare\updates.json"
+$gitHub = $null
 
 function Assert($Condition, [string] $Message) {
     if (-not $Condition) { throw $Message }
@@ -56,6 +57,7 @@ function Start-FakeGitHub([string] $Folder, [version] $Version) {
     $listener = [Net.HttpListener]::new()
     $listener.Prefixes.Add('https://api.github.com:443/')
     $listener.Start()
+    $script:gitHub = $listener
     $null = Start-ThreadJob -ArgumentList $listener, $answer, $Folder, "/repos/$Repository/releases/latest" {
         param($listener, $answer, $folder, $latest)
         while ($listener.IsListening) {
@@ -148,18 +150,24 @@ else {
 $oldVersion = Get-FileVersion "$Old/ICompare-portable.exe"
 Write-Host "From $oldVersion to $newVersion"
 
-Write-Host '--- portable'
-$folder = (New-Item portable -ItemType Directory -Force).FullName
-Copy-Item "$Old/ICompare-portable.exe" "$folder\ICompare.exe"
-Test-Update 'portable' "$folder\ICompare.exe"
-Assert (@(Get-ChildItem $folder).Count -eq 1) 'nothing is left of the old version'
+try {
+    Write-Host '--- portable'
+    $folder = (New-Item portable -ItemType Directory -Force).FullName
+    Copy-Item "$Old/ICompare-portable.exe" "$folder\ICompare.exe"
+    Test-Update 'portable' "$folder\ICompare.exe"
+    Assert (@(Get-ChildItem $folder).Count -eq 1) 'nothing is left of the old version'
 
-foreach ($case in @(@{ Name = 'one-user'; Option = '/CURRENTUSER'; Folder = "$env:LOCALAPPDATA\Programs\ICompare" }, @{ Name = 'all-users'; Option = '/ALLUSERS'; Folder = "$env:ProgramFiles\ICompare" })) {
-    Write-Host "--- $($case.Name)"
-    $setup = Start-Process "$Old/ICompare-setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $case.Option -PassThru -Wait
-    if ($setup.ExitCode) { throw "The installer ended with code $($setup.ExitCode)." }
-    Test-Update $case.Name "$($case.Folder)\ICompare.exe"
-    Start-Process "$($case.Folder)\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
-    for ($i = 0; $i -lt 40 -and (Test-Path $case.Folder); $i++) { Start-Sleep -Milliseconds 250 }
-    Assert (-not (Test-Path $case.Folder)) 'it can be removed'
+    foreach ($case in @(@{ Name = 'one-user'; Option = '/CURRENTUSER'; Folder = "$env:LOCALAPPDATA\Programs\ICompare" }, @{ Name = 'all-users'; Option = '/ALLUSERS'; Folder = "$env:ProgramFiles\ICompare" })) {
+        Write-Host "--- $($case.Name)"
+        $setup = Start-Process "$Old/ICompare-setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $case.Option -PassThru -Wait
+        if ($setup.ExitCode) { throw "The installer ended with code $($setup.ExitCode)." }
+        Test-Update $case.Name "$($case.Folder)\ICompare.exe"
+        Start-Process "$($case.Folder)\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+        for ($i = 0; $i -lt 40 -and (Test-Path $case.Folder); $i++) { Start-Sleep -Milliseconds 250 }
+        Assert (-not (Test-Path $case.Folder)) 'it can be removed'
+    }
+}
+finally {
+    # PowerShell does not end as long as something is listening.
+    if ($gitHub) { $gitHub.Stop() }
 }

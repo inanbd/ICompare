@@ -29,6 +29,10 @@ public partial class App : Application
         var update = new UpdateViewModel(dialogs, source, new UpdateCheck(source, version, SettingsFile.Default), Installation);
         var viewModel = new MainViewModel(dialogs, new RecycleBin(), History.Default, update);
         MainWindow = new MainWindow { DataContext = viewModel };
+
+        // It has to fit on small screens.
+        MainWindow.Width = Math.Min(MainWindow.Width, SystemParameters.WorkArea.Width);
+        MainWindow.Height = Math.Min(MainWindow.Height, SystemParameters.WorkArea.Height);
         MainWindow.Show();
         viewModel.Start(request);
         Exit += (_, e) => e.ApplicationExitCode = viewModel.IsFinished ? 0 : 1;

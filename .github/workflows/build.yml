@@ -82,6 +82,7 @@ jobs:
         run: tools/build-release.ps1 -Version 0.0.2 -Output new
 
       - name: Rehearse the update
+        timeout-minutes: 6
         run: tools/test-update.ps1 -Old old -New new
 
       - uses: actions/upload-artifact@v4

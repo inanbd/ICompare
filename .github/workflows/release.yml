@@ -89,6 +89,7 @@ jobs:
       - name: Update from the version before
         env:
           GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 10
         run: tools/test-update.ps1 -Tag ${{ needs.release.outputs.tag }}
 
       - uses: actions/upload-artifact@v4
