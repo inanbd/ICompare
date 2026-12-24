@@ -11,6 +11,10 @@ public interface IRecycleBin
 
     /// <summary>Items that cannot be moved are left where they are; the caller checks what is gone.</summary>
     void Recycle(IReadOnlyList<string> paths);
+
+    /// <summary>Puts items back where they were.</summary>
+    /// <returns>Why some of them could not be restored.</returns>
+    IReadOnlyList<PlanProblem> Restore(IReadOnlyCollection<RecycledItem> items);
 }
 
 /// <summary>A file that could not be copied or deleted.</summary>
@@ -25,8 +29,9 @@ public sealed record PlanResult(int Copied, int Deleted, IReadOnlyList<PlanProbl
 /// Carries out a plan. Every file is checked right before it is touched: if it is not what the user saw in the
 /// comparison, it is left alone and reported.
 /// </summary>
+/// <param name="undo">Writes down what is done, or null if it does not have to be undone.</param>
 internal sealed class PlanRunner(
-    FolderSource left, FolderSource right, IRecycleBin recycleBin, IProgress<double>? progress, CancellationToken cancellationToken)
+    FolderSource left, FolderSource right, IRecycleBin recycleBin, UndoRecorder? undo, IProgress<double>? progress, CancellationToken cancellationToken)
 {
     private const string Changed = "The file was changed after the comparison. Compare again before you copy or delete it.";
     private const string FolderWasKept = "The folder was kept, because it contains items that were not part of the comparison or could not be deleted.";
@@ -78,14 +83,14 @@ internal sealed class PlanRunner(
     public PlanResult Run(FolderPlan plan)
     {
         _isMove = plan.Moved.Count > 0;
-        _total = plan.CopySize + (plan.CopyCount + plan.DeleteCount) * FileCost;
+        _total = plan.CopySize + (plan.CopyCount + plan.DeleteCount) * FileCost + (undo is null ? 0 : plan.Actions.Select(action => action.Target).Distinct().Sum(side => undo.CanTakeFrom(GetTarget(side).Path) ? 0 : plan.GetLostSize(side, HasRecycleBin(side))));
         bool wasCancelled = false;
         try
         {
             // Deleting comes first, because a folder can be in the way of a file with the same name.
             foreach (var side in plan.Actions.Where(action => action.Kind == FileActionKind.Delete).GroupBy(action => action.Target))
             {
-                if (GetTarget(side.Key).HasRecycleBin) foreach (var action in side) Delete(action.Item, action.Target);
+                if (HasRecycleBin(side.Key)) foreach (var action in side) Delete(action.Item, action.Target);
                 else DeleteForGood(side.Select(action => action.Item), GetTarget(side.Key));
             }
 
@@ -105,6 +110,7 @@ internal sealed class PlanRunner(
             foreach (var action in copies[false]) Copy(action);
             if (_isMove) DeleteOriginals(plan);
             if (_notTried > 0) _problems.Enqueue(new PlanProblem("", $"The drive is full, so {_notTried:N0} more files were not copied."));
+            if (undo?.Problem is { } problem) _problems.Enqueue(new PlanProblem("", problem));
         }
         catch (OperationCanceledException)
         {
@@ -120,6 +126,8 @@ internal sealed class PlanRunner(
     private FolderSource GetSource(CompareSide target) => target == CompareSide.Left ? right : left;
 
     private ChangeableFolder GetTarget(CompareSide side) => (ChangeableFolder)(side == CompareSide.Left ? left : right);
+
+    private bool HasRecycleBin(CompareSide side) => GetTarget(side) is { HasRecycleBin: true, Path: var path } && recycleBin.IsAvailable(path);
 
     private static int GetDepth(FolderItem item) => item.Parent is null ? 0 : GetDepth(item.Parent) + 1;
 
@@ -152,7 +160,9 @@ internal sealed class PlanRunner(
         Try(path, () =>
         {
             ThrowIfBlocked(folder.Parent);
+            bool isNew = undo is not null && GetTarget(side).ReadDetails(path, cancellationToken) is null;
             _changes.Enqueue(new Change(folder, side, folder.Name, GetTarget(side).CreateFolder(path, cancellationToken), false));
+            if (isNew) undo!.CreatedFolder(path);
             _blocked.TryRemove(folder, out _);
         });
     }
@@ -212,7 +222,9 @@ internal sealed class PlanRunner(
             // Copy next to the target and swap it in at the end, so that a failure never leaves half a file. On the same
             // drive, a file that is moved only needs another name.
             string temporary = target.GetTemporaryPath(path);
-            string? movedFrom = _isMove && target is DiskFolder && source.GetPathOnDisk(item) is { } original && IsSameDrive(original, path) ? original : null;
+            string? movedFrom = _isMove && target is DiskFolder && source.GetPathOnDisk(item) is { } original && UndoStore.IsSameDrive(original, path) ? original : null;
+            KeptFile? old = null;
+            bool isTaken = replaces && undo?.CanTakeFrom(path) == true;
             try
             {
                 if (movedFrom is not null)
@@ -226,18 +238,22 @@ internal sealed class PlanRunner(
                 }
 
                 if (target.ReadDetails(temporary, cancellationToken)?.Size != GetSourceDetails(action).Size) throw new IOException("The file was not copied completely.");
-                if (replaces) target.Replace(temporary, path);
+                if (replaces && undo is not null) old = isTaken ? undo.Reserve(existing!.Value) : undo.Keep(target, path, existing!.Value, AdvanceMore, cancellationToken);
+                if (replaces) target.Replace(temporary, path, isTaken ? undo!.GetPath(old!.Value) : null);
                 else target.Move(temporary, path);
             }
             catch
             {
                 if (movedFrom is null) target.DeleteTemporary(temporary);
                 else if (File.Exists(temporary) && !File.Exists(movedFrom)) File.Move(temporary, movedFrom);
+                if (old is not null && !isTaken) undo!.Discard(old.Value);
                 throw;
             }
 
+            var now = target.ReadDetails(path, CancellationToken.None) ?? default;
+            undo?.Written(path, old, now, movedFrom, GetSourceDetails(action));
             if (_isMove) _copies[GetOriginal(item, side)] = path;
-            _changes.Enqueue(new Change(item, side, item.GetName(side) ?? item.Name, target.ReadDetails(path, CancellationToken.None) ?? default, true));
+            _changes.Enqueue(new Change(item, side, item.GetName(side) ?? item.Name, now, true));
             Interlocked.Increment(ref _copied);
         });
         Advance(GetSourceDetails(action).Size + FileCost - reported);
@@ -245,11 +261,11 @@ internal sealed class PlanRunner(
         void Advance(long bytes)
         {
             reported += bytes;
-            progress?.Report(Math.Min(1, (double)Interlocked.Add(ref _done, bytes) / _total));
+            AdvanceMore(bytes);
         }
     }
 
-    private static bool IsSameDrive(string path, string other) => string.Equals(Path.GetPathRoot(path), Path.GetPathRoot(other), StringComparison.OrdinalIgnoreCase);
+    private void AdvanceMore(long bytes) => progress?.Report(Math.Min(1, (double)Interlocked.Add(ref _done, bytes) / _total));
 
     /// <summary>The item that a copy to a side is made of. It is another one if the user picked it in another comparison.</summary>
     private FolderItem GetOriginal(FolderItem item, CompareSide target) => GetSource(target) is PickedItems picked ? picked.Find(item) : item;
@@ -279,12 +295,14 @@ internal sealed class PlanRunner(
     private void DeleteOriginal(ChangeableFolder folder, string path, FileDetails details, MovedItems moved, FolderItem item)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var state = undo is null ? null : UndoState.From(details, folder.ReadMode(path, cancellationToken));
         string aside = folder.GetTemporaryPath(path);
         folder.Move(path, aside);
         try
         {
             if (moved.Target.ReadDetails(moved.Copies[item], CancellationToken.None) is null) throw new IOException("The old and the new place are the same, so the file was left alone.");
             folder.DeleteFile(aside, details, CancellationToken.None);
+            undo?.Moved(path, state!, moved.Copies[item]);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -330,6 +348,7 @@ internal sealed class PlanRunner(
             {
                 // Remove the link itself and never what it points to.
                 GetTarget(side).DeleteFile(path, now, cancellationToken);
+                undo?.Lost(path);
                 Removed(item, side, 1);
             }
             else
@@ -368,6 +387,7 @@ internal sealed class PlanRunner(
         }
 
         Directory.Delete(path, recursive: false);
+        undo?.DeletedFolder(path, folder.GetDetails(side), null, UndoPhase.Delete);
         Removed(folder, side, 0); // Its files have been counted one by one.
     }
 
@@ -436,7 +456,7 @@ internal sealed class PlanRunner(
                 if (!IsUnchanged(details, item.GetDetails(side))) throw new IOException(Changed);
                 if (moved is null)
                 {
-                    target.DeleteFile(path, details, cancellationToken);
+                    DeleteFile(path, details);
                 }
                 else
                 {
@@ -448,6 +468,30 @@ internal sealed class PlanRunner(
             }
 
             return null;
+        }
+
+        void DeleteFile(string path, FileDetails details)
+        {
+            if (undo is null || details.IsLink)
+            {
+                target.DeleteFile(path, details, cancellationToken);
+                undo?.Lost(path);
+                return;
+            }
+
+            KeptFile old;
+            if (undo.CanTakeFrom(path))
+            {
+                old = undo.Reserve(details);
+                target.Move(path, undo.GetPath(old));
+            }
+            else
+            {
+                old = undo.Keep(target, path, details, AdvanceMore, cancellationToken);
+                target.DeleteFile(path, details, cancellationToken);
+            }
+
+            undo.Deleted(path, old);
         }
 
         // The last item of a folder takes the folder with it.
@@ -463,6 +507,7 @@ internal sealed class PlanRunner(
 
         void DeleteFolder(HalfDeleted folder)
         {
+            int? mode = undo is null ? null : target.ReadMode(folder.Path, cancellationToken);
             try
             {
                 target.DeleteFolder(folder.Path, cancellationToken);
@@ -472,6 +517,7 @@ internal sealed class PlanRunner(
                 throw new IOException(FolderWasKept);
             }
 
+            undo?.DeletedFolder(folder.Path, folder.Node.GetDetails(side), mode, moved is null ? UndoPhase.Delete : UndoPhase.DeleteOriginals);
             Removed(folder.Node, side, 0); // Its files have been counted one by one.
         }
     }
@@ -489,6 +535,7 @@ internal sealed class PlanRunner(
         var batch = _toRecycle.ToList();
         _toRecycle.Clear();
         string? error = null;
+        var time = DateTime.UtcNow;
         try
         {
             recycleBin.Recycle([.. batch.Select(entry => entry.Path)]);
@@ -500,8 +547,15 @@ internal sealed class PlanRunner(
 
         foreach (var (item, side, path) in batch)
         {
-            if (Path.Exists(path)) _problems.Enqueue(new PlanProblem(path, error ?? "The item could not be moved to the Recycle Bin."));
-            else Removed(item, side, CountFiles(item, side));
+            if (Path.Exists(path))
+            {
+                _problems.Enqueue(new PlanProblem(path, error ?? "The item could not be moved to the Recycle Bin."));
+                continue;
+            }
+
+            int count = CountFiles(item, side);
+            undo?.Recycled(path, time, item is FolderNode, count);
+            Removed(item, side, count);
         }
     }
 

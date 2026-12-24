@@ -59,9 +59,64 @@ public sealed partial class FolderCompareSession
     public Task RescanAsync(IReadOnlyCollection<FolderItem> items, CancellationToken cancellationToken = default) =>
         RescanAsync(items.Where(item => item.Parent is not null).Select(item => item.Parent!).Distinct().ToList(), items.ToHashSet(), cancellationToken);
 
+    /// <summary>Looks at files and folders again that something else has changed, wherever they are. Paths outside of the compared folders are left out.</summary>
+    public Task RescanPathsAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)
+    {
+        var folders = new HashSet<FolderNode>();
+        var renewed = new HashSet<FolderItem>();
+        var children = new Dictionary<(FolderNode, CompareSide?), ILookup<string?, FolderItem>>();
+        foreach (string path in paths)
+        {
+            foreach (var side in new[] { CompareSide.Left, CompareSide.Right }) Find(path, side);
+        }
+
+        // Everything in a renewed folder is read anyway, and it may not exist any more.
+        return RescanAsync(folders.Where(folder => !IsRenewed(folder)).ToList(), renewed, cancellationToken);
+
+        void Find(string path, CompareSide side)
+        {
+            string root = Root.GetPath(side);
+            if (!FolderItem.Contains(root, path)) return;
+            char[] separators = ServerPath.Is(root) ? ['/'] : ['/', '\\'];
+            var folder = Root;
+            string[] names = path[root.Length..].Split(separators, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < names.Length; i++)
+            {
+                var item = GetChildren(folder, side)[names[i]].OrderByDescending(child => child.GetName(side) == names[i]).FirstOrDefault();
+                if (item is FolderNode subfolder && i < names.Length - 1)
+                {
+                    folder = subfolder;
+                    continue;
+                }
+
+                // What is new on this side can belong to an item on the other one.
+                folders.Add(folder);
+                item ??= GetChildren(folder, null)[names[i]].FirstOrDefault();
+                if (item is not null) renewed.Add(item);
+                return;
+            }
+        }
+
+        ILookup<string?, FolderItem> GetChildren(FolderNode folder, CompareSide? side)
+        {
+            if (children.TryGetValue((folder, side), out var known)) return known;
+            return children[(folder, side)] = folder.Children.ToLookup(child => side is null ? child.Name : child.GetName(side.Value), StringComparer.OrdinalIgnoreCase);
+        }
+
+        bool IsRenewed(FolderItem? item)
+        {
+            for (; item is not null; item = item.Parent)
+            {
+                if (renewed.Contains(item)) return true;
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>Gives an item another name on one side.</summary>
     /// <returns>The item as it is now, or null if the filter leaves it out. With the new name, it can belong to another one on the other side.</returns>
-    public async Task<FolderItem?> RenameAsync(FolderItem item, CompareSide side, string name, CancellationToken cancellationToken = default)
+    public async Task<FolderItem?> RenameAsync(FolderItem item, CompareSide side, string name, CancellationToken cancellationToken = default, UndoRecorder? undo = null)
     {
         var folder = GetChangeable(side);
         string path = item.GetPath(side), newPath = FolderItem.JoinPath(item.Parent!.GetPath(side), name);
@@ -75,6 +130,7 @@ public sealed partial class FolderCompareSession
             bool isSameFile = folder is DiskFolder && string.Equals(name, item.GetName(side), StringComparison.OrdinalIgnoreCase) && OperatingSystem.IsWindows();
             if (!isSameFile) ThrowIfTaken(folder, name, newPath, cancellationToken);
             folder.Rename(path, newPath, details);
+            undo?.Renamed(path, newPath, details.IsFolder());
         }, CancellationToken.None);
         await RescanAsync([item.Parent], Nothing, cancellationToken);
         return Find(item.Parent, side, name);
@@ -82,7 +138,7 @@ public sealed partial class FolderCompareSession
 
     /// <summary>Creates a folder in another one that exists on that side.</summary>
     /// <returns>The new folder, or null if the filter leaves it out.</returns>
-    public async Task<FolderItem?> CreateFolderAsync(FolderNode parent, CompareSide side, string name, CancellationToken cancellationToken = default)
+    public async Task<FolderItem?> CreateFolderAsync(FolderNode parent, CompareSide side, string name, CancellationToken cancellationToken = default, UndoRecorder? undo = null)
     {
         var folder = GetChangeable(side);
         string path = FolderItem.JoinPath(parent.GetPath(side), name);
@@ -91,6 +147,7 @@ public sealed partial class FolderCompareSession
             ThrowIfNotAllowed(name, path);
             ThrowIfTaken(folder, name, path, cancellationToken);
             folder.CreateFolder(path, cancellationToken);
+            undo?.CreatedFolder(path);
         }, CancellationToken.None);
         await RescanAsync([parent], Nothing, cancellationToken);
         return Find(parent, side, name);
@@ -100,18 +157,18 @@ public sealed partial class FolderCompareSession
     /// <param name="set">What the items will have.</param>
     /// <param name="cleared">What they will not have. The others stay as they are.</param>
     public Task<IReadOnlyList<PlanProblem>> SetAttributesAsync(
-        IEnumerable<FolderItem> items, CompareSide side, FileAttributes set, FileAttributes cleared, CancellationToken cancellationToken = default) =>
-        ChangeAsync(items, side, (_, item, path, details) => File.SetAttributes(path, (details.Attributes | set) & ~cleared), cancellationToken);
+        IEnumerable<FolderItem> items, CompareSide side, FileAttributes set, FileAttributes cleared, CancellationToken cancellationToken = default, UndoRecorder? undo = null) =>
+        ChangeAsync(items, side, (_, item, path, details) => File.SetAttributes(path, (details.Attributes | set) & ~cleared), cancellationToken, undo);
 
     /// <summary>Changes when items were modified.</summary>
     /// <param name="modifiedUtc">The new date, or null to take the one that each item has on the other side.</param>
     public Task<IReadOnlyList<PlanProblem>> SetDatesAsync(
-        IEnumerable<FolderItem> items, CompareSide side, DateTime? modifiedUtc, CancellationToken cancellationToken = default)
+        IEnumerable<FolderItem> items, CompareSide side, DateTime? modifiedUtc, CancellationToken cancellationToken = default, UndoRecorder? undo = null)
     {
         var other = side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
         return ChangeAsync(
             items.Where(item => modifiedUtc is not null || item.Exists(other)), side,
-            (folder, item, path, details) => folder.SetModified(path, modifiedUtc ?? item.GetDetails(other).ModifiedUtc, details, cancellationToken), cancellationToken);
+            (folder, item, path, details) => folder.SetModified(path, modifiedUtc ?? item.GetDetails(other).ModifiedUtc, details, cancellationToken), cancellationToken, undo);
     }
 
     /// <summary>Leaves items out of the results, or takes them in again. They stay in the list.</summary>
@@ -183,9 +240,10 @@ public sealed partial class FolderCompareSession
         }, cancellationToken);
 
     /// <summary>Copies or moves items to a folder that is not part of the comparison.</summary>
-    public async Task<PlanResult> RunAsync(FolderTransfer transfer, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    public async Task<PlanResult> RunAsync(
+        FolderTransfer transfer, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default, UndoRecorder? undo = null)
     {
-        var result = await transfer.Session.RunAsync(transfer.Plan, recycleBin, progress, cancellationToken);
+        var result = await transfer.Session.RunAsync(transfer.Plan, recycleBin, progress, cancellationToken, undo);
         if (transfer.Plan.Moved.Count > 0) TakeOutGone();
         return result;
     }
@@ -215,7 +273,7 @@ public sealed partial class FolderCompareSession
 
     /// <summary>Changes details of items, and judges files again whose date is another one now.</summary>
     private async Task<IReadOnlyList<PlanProblem>> ChangeAsync(
-        IEnumerable<FolderItem> items, CompareSide side, Action<ChangeableFolder, FolderItem, string, FileDetails> change, CancellationToken cancellationToken)
+        IEnumerable<FolderItem> items, CompareSide side, Action<ChangeableFolder, FolderItem, string, FileDetails> change, CancellationToken cancellationToken, UndoRecorder? undo)
     {
         var folder = GetChangeable(side);
         var changes = new ConcurrentQueue<(FolderItem Item, FileDetails Details)>();
@@ -251,7 +309,9 @@ public sealed partial class FolderCompareSession
                 if (folder.ReadDetails(path, cancellationToken) is not { } details) throw new FileNotFoundException("It does not exist any more.");
                 if (details.IsLink) throw new IOException("Links are left alone.");
                 change(folder, item, path, details);
-                changes.Enqueue((item, folder.ReadDetails(path, CancellationToken.None) ?? details));
+                var now = folder.ReadDetails(path, CancellationToken.None) ?? details;
+                if (now != details) undo?.Changed(path, details, now);
+                changes.Enqueue((item, now));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {

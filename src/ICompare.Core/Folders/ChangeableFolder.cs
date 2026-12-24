@@ -38,7 +38,22 @@ internal abstract class ChangeableFolder(CompareSide side, string path, FileDeta
     public abstract void Move(string temporary, string path);
 
     /// <summary>Puts a finished file in the place of an existing one, even if that is read-only.</summary>
-    public abstract void Replace(string temporary, string path);
+    /// <param name="kept">Where the old version goes, on the same drive. Null if it is not needed any more.</param>
+    public abstract void Replace(string temporary, string path, string? kept);
+
+    /// <summary>Copies a file to a new one on this computer, with its date.</summary>
+    /// <param name="copied">Called with the number of bytes copied since the last call.</param>
+    public abstract void Export(string path, FileDetails details, string target, Action<long> copied, CancellationToken cancellationToken);
+
+    /// <summary>Copies a file on this computer to a new one in this folder. If this fails, an unfinished file can be left.</summary>
+    /// <param name="replaced">The existing file whose place the new one will take, or null.</param>
+    public abstract void Import(string file, long modifiedTicks, string path, string? replaced, Action<long> copied, CancellationToken cancellationToken);
+
+    /// <summary>The permissions of a file or folder on a server, or null if there are none.</summary>
+    public virtual int? ReadMode(string path, CancellationToken cancellationToken) => null;
+
+    /// <summary>Gives a file or folder its former attributes or permissions, but not its date.</summary>
+    public abstract void SetState(string path, UndoState state, CancellationToken cancellationToken);
 
     /// <summary>Gives a file, a folder or a link another name in the same folder. Fails if there is something with that name.</summary>
     public abstract void Rename(string path, string newPath, FileDetails details);
@@ -112,7 +127,7 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
 
     public override void Move(string temporary, string path) => File.Move(temporary, path, overwrite: false);
 
-    public override void Replace(string temporary, string path)
+    public override void Replace(string temporary, string path, string? kept)
     {
         // The user has already agreed to replace a read-only file.
         var attributes = File.GetAttributes(path);
@@ -120,7 +135,7 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
         if (isReadOnly) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
         try
         {
-            FileReplacer.Replace(temporary, path);
+            FileReplacer.Replace(temporary, path, kept);
         }
         catch
         {
@@ -156,7 +171,26 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
         }
     }
 
-    public override void DeleteTemporary(string path)
+    public override void Export(string path, FileDetails details, string target, Action<long> copied, CancellationToken cancellationToken) =>
+        FileCopier.Copy(path, target, copied, cancellationToken);
+
+    public override void Import(string file, long modifiedTicks, string path, string? replaced, Action<long> copied, CancellationToken cancellationToken) =>
+        FileCopier.Copy(file, path, copied, cancellationToken);
+
+    public override void SetState(string path, UndoState state, CancellationToken cancellationToken)
+    {
+        // What comes from a server has none of its own.
+        const FileAttributes Known = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Archive | FileAttributes.NotContentIndexed;
+        if (state.Mode is not null) return;
+        var now = File.GetAttributes(path);
+        var wanted = (now & ~Known) | (state.Attributes & Known);
+        if (wanted != now) File.SetAttributes(path, wanted);
+    }
+
+    public override void DeleteTemporary(string path) => TryDelete(path);
+
+    /// <summary>Deletes a file on this computer if that is possible.</summary>
+    public static void TryDelete(string path)
     {
         try
         {
@@ -272,7 +306,26 @@ internal sealed class ServerFolder : ChangeableFolder
     // Once it has begun, this must not be interrupted, because then nobody would know which file is there.
     public override void Move(string temporary, string path) => _connection.Move(OnServer(temporary), OnServer(path), CancellationToken.None);
 
-    public override void Replace(string temporary, string path) => _connection.Replace(OnServer(temporary), OnServer(path), CancellationToken.None);
+    public override void Replace(string temporary, string path, string? kept) => _connection.Replace(OnServer(temporary), OnServer(path), CancellationToken.None);
+
+    public override void Export(string path, FileDetails details, string target, Action<long> copied, CancellationToken cancellationToken)
+    {
+        using var contents = _connection.OpenRead(OnServer(path), cancellationToken);
+        Unpacker.Unpack(contents, null, target, details.ModifiedUtc, copied, cancellationToken);
+    }
+
+    public override void Import(string file, long modifiedTicks, string path, string? replaced, Action<long> copied, CancellationToken cancellationToken)
+    {
+        using var contents = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, FileOptions.SequentialScan);
+        _connection.Create(OnServer(path), contents, replaced is null ? null : OnServer(replaced), new DateTime(modifiedTicks, DateTimeKind.Utc), copied, cancellationToken);
+    }
+
+    public override int? ReadMode(string path, CancellationToken cancellationToken) => _connection.ReadMode(OnServer(path), cancellationToken);
+
+    public override void SetState(string path, UndoState state, CancellationToken cancellationToken)
+    {
+        if (state.Mode is { } mode) _connection.SetMode(OnServer(path), mode, cancellationToken);
+    }
 
     public override void Rename(string path, string newPath, FileDetails details) => Move(path, newPath);
 

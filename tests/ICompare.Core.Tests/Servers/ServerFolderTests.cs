@@ -248,6 +248,43 @@ public sealed class ServerFolderTests : IDisposable
         Assert.Empty(session.Root.Children);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Everything_on_servers_can_be_undone(bool isBetweenServers)
+    {
+        var store = new UndoStore(Path.Combine(_folders.Outside, "undo"));
+        for (int round = 0; round < 12; round++)
+        {
+            using var folders = new TestFolders();
+            FolderPlanTests.CreateRandomTrees(folders, new Random(round));
+            foreach (string name in new[] { "/left", "/right" }) _server.Files.CreateFolder(name);
+            Upload(folders, CompareSide.Left, "/left");
+            Upload(folders, CompareSide.Right, "/right");
+            foreach (string path in _server.Files.Read("/right").Keys) _server.Files.Find("/right/" + path.TrimEnd('/'), true)!.Mode ^= 0x48; // Unusual permissions.
+            var (left, right, modes) = (Read("/left"), Read("/right"), Modes());
+            var session = await Open(isBetweenServers ? _server.Address + "/left" : folders.Left, _server.Address + "/right", Contents);
+            var plan = (round % 4) switch
+            {
+                0 => FolderPlan.Move(session.Root.Children.Where(item => item.LeftName is not null), CompareSide.Right),
+                1 => FolderPlan.Move(session.Root.Children.Where(item => item.RightName is not null), CompareSide.Left),
+                2 => FolderPlan.Delete(session.Root.Children.Where(item => item.RightName is not null), CompareSide.Right),
+                _ => FolderPlan.Synchronize(session.Root, SyncMode.MirrorToRight),
+            };
+            using (var undo = store.Begin("Test", session.Root.LeftName!, session.Root.RightName!)) Assert.Empty((await session.RunAsync(plan, _folders, undo: undo)).Problems);
+            if (plan.Actions.Count == 0) continue;
+            var result = await store.UndoAsync(store.Read()[0], _folders);
+            Assert.Empty(result.Problems);
+            Assert.Equal(right, Read("/right"));
+            Assert.Equal(modes, Modes());
+            Assert.Equal(left, isBetweenServers ? Read("/left") : folders.Read(CompareSide.Left));
+            await session.RescanPathsAsync(result.Paths);
+            Assert.Equal(TestFolders.Describe(await Open(session.Root.LeftName!, session.Root.RightName!, Contents)), TestFolders.Describe(session));
+        }
+
+        string Modes() => string.Join(", ", _server.Files.Read("/right").Keys.Select(path => $"{path} {_server.Files.Find("/right/" + path.TrimEnd('/'), true)!.Mode:x}"));
+    }
+
     [Fact]
     public async Task What_could_not_be_moved_stays_on_the_server()
     {

@@ -69,5 +69,7 @@ internal static class FolderBench
         public bool IsAvailable(string folder) => false;
 
         public void Recycle(IReadOnlyList<string> paths) => throw new NotSupportedException();
+
+        public IReadOnlyList<PlanProblem> Restore(IReadOnlyCollection<RecycledItem> items) => throw new NotSupportedException();
     }
 }

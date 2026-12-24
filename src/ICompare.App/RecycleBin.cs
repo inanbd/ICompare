@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using ICompare.Core.Folders;
 using ICompare.Core.Servers;
 
@@ -41,6 +42,14 @@ internal sealed class RecycleBin : IRecycleBin
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
+    }
+
+    public IReadOnlyList<PlanProblem> Restore(IReadOnlyCollection<RecycledItem> items)
+    {
+        // Every drive has its own bin, with a folder for each user.
+        using var user = WindowsIdentity.GetCurrent();
+        return [.. items.GroupBy(item => Path.GetPathRoot(item.Path)!, StringComparer.OrdinalIgnoreCase)
+            .SelectMany(drive => RecycledFiles.Restore(Path.Join(drive.Key, "$Recycle.Bin", user.User!.Value), [.. drive]))];
     }
 
     private static void Recycle(IEnumerable<string> paths, bool hasRecycleBin)

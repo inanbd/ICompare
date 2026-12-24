@@ -186,6 +186,13 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
         AnyPath.ForgetCopies(address);
     }
 
+    /// <summary>The permissions of a file or folder.</summary>
+    public int? ReadMode(string path, CancellationToken cancellationToken) => Run(path, true, async files =>
+        await files.GetAttributesAsync(path, true, [], cancellationToken).ConfigureAwait(false) is { } attributes ? (int)attributes.Permissions : (int?)null, cancellationToken);
+
+    public void SetMode(string path, int mode, CancellationToken cancellationToken) =>
+        Do(path, files => files.SetAttributesAsync(path, (UnixFilePermissions)mode, cancellationToken: cancellationToken), cancellationToken);
+
     /// <summary>A name for a new file in the same folder, which does not look like a normal file.</summary>
     public static string GetTemporaryPath(string path) => $"{path[..(path.LastIndexOf('/') + 1)]}{Leftover}{Guid.NewGuid():N}.tmp";
 

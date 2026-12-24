@@ -69,6 +69,14 @@ public sealed class FolderPlan
     /// <summary>How many files are deleted, including those in deleted folders.</summary>
     public int DeleteCount { get; private set; }
 
+    /// <summary>The size of all files on a side that are replaced or deleted for good, in bytes.</summary>
+    public long GetLostSize(CompareSide side, bool hasRecycleBin) => _actions.Where(action => action.Target == side).Sum(action => action.Kind switch
+    {
+        FileActionKind.Copy => action.Item.GetDetails(side).Size, // Zero for a new file.
+        FileActionKind.Delete when !hasRecycleBin => FolderCompareSession.WithContents([action.Item]).Sum(item => item.GetDetails(side).Size),
+        _ => 0,
+    });
+
     /// <summary>Copies items to the other side, without files that are already the same there.</summary>
     /// <param name="items">Items that are not inside each other.</param>
     /// <param name="isWanted">Leaves out some of what is in the items.</param>

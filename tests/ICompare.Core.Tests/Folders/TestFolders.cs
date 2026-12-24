@@ -23,6 +23,9 @@ public sealed class TestFolders : IDisposable, IRecycleBin
     /// <summary>What was moved to the Recycle Bin, as paths relative to the folder that holds both sides.</summary>
     public List<string> Recycled { get; } = [];
 
+    /// <summary>False to delete files for good, as on a network drive.</summary>
+    public bool HasRecycleBin { get; set; } = true;
+
     /// <summary>Paths that the Recycle Bin refuses.</summary>
     public HashSet<string> Locked { get; } = [];
 
@@ -94,7 +97,7 @@ public sealed class TestFolders : IDisposable, IRecycleBin
         return string.Join('\n', lines);
     }
 
-    bool IRecycleBin.IsAvailable(string folder) => true;
+    bool IRecycleBin.IsAvailable(string folder) => HasRecycleBin;
 
     void IRecycleBin.Recycle(IReadOnlyList<string> paths)
     {
@@ -106,5 +109,19 @@ public sealed class TestFolders : IDisposable, IRecycleBin
             if (File.Exists(path)) File.Move(path, target);
             else Directory.Move(path, target);
         }
+    }
+
+    IReadOnlyList<PlanProblem> IRecycleBin.Restore(IReadOnlyCollection<RecycledItem> items)
+    {
+        var problems = new List<PlanProblem>();
+        foreach (var item in items)
+        {
+            string bin = Path.Combine(_base, $"bin{Recycled.LastIndexOf(Path.GetRelativePath(_base, item.Path).Replace('\\', '/')) + 1}");
+            if (File.Exists(bin)) File.Move(bin, item.Path);
+            else if (Directory.Exists(bin)) Directory.Move(bin, item.Path);
+            else problems.Add(new PlanProblem(item.Path, "It is not in the Recycle Bin any more."));
+        }
+
+        return problems;
     }
 }
