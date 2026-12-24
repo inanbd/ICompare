@@ -30,6 +30,14 @@ public sealed record FolderCompareOptions
         if (left.Size != right.Size) return JudgeDates(left, right);
         if (left.Size == 0) return ItemStatus.Same;
         bool sameDate = JudgeDates(left, right) == ItemStatus.Different;
+
+        // Two archives know this without reading anything.
+        if (left.Checksum is { } leftChecksum && right.Checksum is { } rightChecksum)
+        {
+            if (leftChecksum != rightChecksum) return JudgeDates(left, right);
+            if (Mode == FolderCompareMode.ContentsIfDateDiffers) return ItemStatus.Same;
+        }
+
         return Mode switch
         {
             FolderCompareMode.Contents => ItemStatus.Pending,

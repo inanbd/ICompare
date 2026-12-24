@@ -1,3 +1,4 @@
+using ICompare.Core.Archives;
 using ICompare.Core.Diff;
 using ICompare.Core.Editing;
 using ICompare.Core.Text;
@@ -32,6 +33,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     private readonly List<Step> _redo = [];
     private readonly TextSource[] _sources;
     private readonly string[] _paths;
+    private readonly bool[] _areInArchives;
     private readonly FileStamp?[] _stamps;
     private readonly TextFormat[] _formats;
     private readonly TextDocument[] _saved;
@@ -43,6 +45,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     {
         _sources = [left, right];
         _paths = [left.Path!, right.Path!];
+        _areInArchives = [.. _paths.Select(ArchivePath.IsInside)];
         _stamps = [(left.Bytes as FileByteSource)?.Stamp, (right.Bytes as FileByteSource)?.Stamp];
         _formats = [left.Format, right.Format];
         _saved = [state.Left, state.Right];
@@ -113,10 +116,13 @@ public sealed class TextCompareSession : ITextSession, IDisposable
 
     public string GetPath(CompareSide side) => _paths[(int)side];
 
-    /// <summary>False if the side is empty because there is no such file. Then it cannot be edited or saved.</summary>
+    /// <summary>False if the side is empty because there is no such file.</summary>
     public bool HasFile(CompareSide side) => !NoFile.Is(GetPath(side));
 
-    public string? GetObstacle(CompareSide side) => HasFile(side) ? null : "There is no file on this side.";
+    public string? GetObstacle(CompareSide side) =>
+        !HasFile(side) ? "There is no file on this side."
+        : _areInArchives[(int)side] ? "Files in archives cannot be changed."
+        : null;
 
     /// <summary>The encoding the side is saved in.</summary>
     public TextFormat GetFormat(CompareSide side) => _formats[(int)side];
@@ -130,7 +136,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     /// <summary>Copies one difference to the given side.</summary>
     public void CopyHunk(int index, CompareSide target)
     {
-        ThrowIfThereIsNoFile(target);
+        ThrowIfReadOnly(target);
         var hunk = Diff.Hunks[index];
         bool adopt = Options.IgnoreLineEndings;
         bool toRight = target == CompareSide.Right;
@@ -142,7 +148,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     /// <summary>Copies every difference to the given side.</summary>
     public void CopyAllHunks(CompareSide target)
     {
-        ThrowIfThereIsNoFile(target);
+        ThrowIfReadOnly(target);
         if (Diff.Hunks.IsEmpty) return;
         bool adopt = Options.IgnoreLineEndings;
         var left = target == CompareSide.Right
@@ -158,7 +164,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     {
         var (start, end) = (range.Start, range.End);
         if (start == end && text.Length == 0) return;
-        ThrowIfThereIsNoFile(range.Side);
+        ThrowIfReadOnly(range.Side);
 
         var edited = GetDocument(range.Side).ReplaceText(start, end, text, out int lineCount, out var caret);
         var left = range.Side == CompareSide.Left ? edited : Left;
@@ -269,7 +275,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         foreach (var source in _sources) source.Dispose();
     }
 
-    private void ThrowIfThereIsNoFile(CompareSide side)
+    private void ThrowIfReadOnly(CompareSide side)
     {
         if (GetObstacle(side) is { } obstacle) throw new InvalidOperationException(obstacle);
     }

@@ -123,8 +123,8 @@ public sealed class FolderPlan
             {
                 var choice = decide(folder);
                 if (choice.Kind == FileActionKind.Delete) AddDelete(folder, choice.Target);
-                if (choice.Kind == FileActionKind.Copy) AddFolder(folder, choice.Target);
-                if (choice.Kind is null or FileActionKind.Delete) return;
+                if (choice.Kind is null or FileActionKind.Delete || IsNameRefused(folder, choice.Target)) return;
+                AddFolder(folder, choice.Target);
             }
 
             foreach (var child in folder.Children) Visit(child, decide);
@@ -152,6 +152,7 @@ public sealed class FolderPlan
             return;
         }
 
+        if (IsNameRefused(file, target)) return;
         AddFolder(file.Parent!, target);
         _actions.Add(new FileAction(FileActionKind.Copy, file, target));
         CopyCount++;
@@ -159,6 +160,19 @@ public sealed class FolderPlan
         if (!file.Exists(target)) return;
         ReplaceCount++;
         if (file.GetDetails(target).ModifiedTicks - file.GetDetails(Opposite(target)).ModifiedTicks > FolderCompareOptions.DateTolerance) ReplaceNewerCount++;
+    }
+
+    /// <summary>Skips an item if Windows cannot create it, or one of the folders around it.</summary>
+    private bool IsNameRefused(FolderItem item, CompareSide target)
+    {
+        for (var missing = item; missing is not null && !missing.Exists(target); missing = missing.Parent)
+        {
+            if (FileNames.IsValid(missing.Name)) continue;
+            _skipped.Add(new SkippedItem(item, "Windows does not allow the name."));
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Creates a folder and those around it, as far as they are missing.</summary>

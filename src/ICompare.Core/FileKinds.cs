@@ -1,3 +1,4 @@
+using ICompare.Core.Archives;
 using ICompare.Core.Images;
 using ICompare.Core.Tables;
 using ICompare.Core.Text;
@@ -12,6 +13,9 @@ public enum FileKind
 
     /// <summary>A CSV or Excel file.</summary>
     Table,
+
+    /// <summary>A ZIP or 7z file, which can be shown like a folder.</summary>
+    Archive,
 
     /// <summary>Everything else.</summary>
     Binary,
@@ -63,6 +67,7 @@ public static class FileKinds
             if (start.Length == 0) return null;
             if (ImageFormats.Detect(start) is not null) return FileKind.Image;
             if (Workbook.Is(start, path)) return FileKind.Table;
+            if (Archive.IsArchive(start)) return FileKind.Archive;
             if (EncodingDetector.Detect(start).LooksBinary) return FileKind.Binary;
             return Path.GetExtension(path).ToLowerInvariant() is ".csv" or ".tsv" or ".tab" ? FileKind.Table : FileKind.Text;
         }
@@ -74,7 +79,7 @@ public static class FileKinds
 
     private static byte[] ReadStart(string path, int size)
     {
-        using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var file = ArchivePath.OpenFile(path);
         var start = new byte[Math.Min(RandomAccess.GetLength(file), size)];
         int length = 0;
         while (length < start.Length && RandomAccess.Read(file, start.AsSpan(length), length) is > 0 and var count) length += count;

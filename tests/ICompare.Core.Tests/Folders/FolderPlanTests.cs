@@ -169,6 +169,20 @@ public sealed class FolderPlanTests : IDisposable
     }
 
     [Fact]
+    public async Task CopyingNeverGoesThroughALink()
+    {
+        _folders.Write(CompareSide.Left, "docs/sub/a.txt", "a");
+        Directory.CreateSymbolicLink(Path.Combine(_folders.Right, "docs"), _folders.Outside);
+        var session = await _folders.Open();
+
+        var result = await session.RunAsync(FolderPlan.Copy(session.Root.Children, CompareSide.Right), _folders);
+
+        Assert.Equal(0, result.Copied);
+        Assert.Contains(result.Problems, problem => problem.Message == "A link with the same name is in the way.");
+        Assert.Empty(Directory.GetFileSystemEntries(_folders.Outside));
+    }
+
+    [Fact]
     public async Task DeletingALinkKeepsWhatItPointsTo()
     {
         string precious = Path.Combine(_folders.Outside, "precious.txt");

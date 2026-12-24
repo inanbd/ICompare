@@ -33,7 +33,7 @@ public sealed class TextSource : IDisposable
         Task.Run(() =>
         {
             if (NoFile.Is(path)) return Open(new MemoryByteSource(default), format, NoFile.Path, progress, cancellationToken);
-            var bytes = new FileByteSource(path);
+            var bytes = new FileByteSource(path, cancellationToken);
             return Open(bytes, format, bytes.Path, progress, cancellationToken);
         }, cancellationToken);
 

@@ -1,3 +1,5 @@
+using ICompare.Core.Archives;
+
 namespace ICompare.Core.Text;
 
 /// <summary>Thrown when a file is modified by another program while it is being compared.</summary>
@@ -19,7 +21,7 @@ public readonly record struct FileStamp(long Length, DateTime ModifiedUtc)
         // A link has a size and date of its own, but it is the file behind it that is read and saved.
         var info = new FileInfo(path);
         if (info.LinkTarget is not null) info = new FileInfo(info.ResolveLinkTarget(returnFinalTarget: true)!.FullName);
-        return info.Exists ? new FileStamp(info.Length, info.LastWriteTimeUtc) : null;
+        return info.Exists ? new FileStamp(info.Length, info.LastWriteTimeUtc) : ArchivePath.ReadStamp(path);
     }
 }
 
@@ -56,10 +58,12 @@ public sealed class FileByteSource : ByteSource
     private readonly Microsoft.Win32.SafeHandles.SafeFileHandle _handle;
     private readonly byte[]? _content;
 
-    public FileByteSource(string path)
+    /// <param name="path">Can lead into an archive.</param>
+    /// <param name="cancellationToken">Unpacking a large file can take a while.</param>
+    public FileByteSource(string path, CancellationToken cancellationToken = default)
     {
         Path = System.IO.Path.GetFullPath(path);
-        _handle = File.OpenHandle(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        _handle = ArchivePath.OpenFile(Path, cancellationToken);
         try
         {
             Length = RandomAccess.GetLength(_handle);

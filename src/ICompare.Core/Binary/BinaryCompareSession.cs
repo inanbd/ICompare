@@ -70,9 +70,15 @@ public sealed class BinaryCompareSession : IDisposable
         ByteSource? left = null, right = null;
         try
         {
-            (left, right) = await Task.Run(() => (Open(leftPath), Open(rightPath)), cancellationToken).ConfigureAwait(false);
-            var diff = await ByteComparer.CompareAsync(left, right, progress, cancellationToken).ConfigureAwait(false);
-            if (!left.IsIntact || !right.IsIntact) throw new SourceChangedException("A file was modified while it was being compared. Compare again to see the latest version.");
+            await Task.Run(
+                () =>
+                {
+                    left = Open(leftPath);
+                    right = Open(rightPath);
+                },
+                cancellationToken).ConfigureAwait(false);
+            var diff = await ByteComparer.CompareAsync(left!, right!, progress, cancellationToken).ConfigureAwait(false);
+            if (!left!.IsIntact || !right!.IsIntact) throw new SourceChangedException("A file was modified while it was being compared. Compare again to see the latest version.");
             return new BinaryCompareSession(left, right, diff);
         }
         catch
@@ -82,7 +88,7 @@ public sealed class BinaryCompareSession : IDisposable
             throw;
         }
 
-        static ByteSource Open(string path) => NoFile.Is(path) ? new MemoryByteSource(default) : new FileByteSource(path);
+        ByteSource Open(string path) => NoFile.Is(path) ? new MemoryByteSource(default) : new FileByteSource(path, cancellationToken);
     }
 
     public string GetPath(CompareSide side) => _paths[(int)side];

@@ -1,30 +1,29 @@
 using System.Buffers;
-using Microsoft.Win32.SafeHandles;
 
 namespace ICompare.Core.Folders;
 
-/// <summary>Compares files byte by byte.</summary>
-public static class ContentComparer
+/// <summary>Compares and reads files byte by byte.</summary>
+internal static class ContentComparer
 {
     private const int BlockSize = 256 * 1024;
 
+    /// <summary>Handles the next bytes of a file.</summary>
+    public delegate void BlockHandler(ReadOnlySpan<byte> block);
+
     /// <param name="read">Called with the number of bytes compared since the last call.</param>
-    public static bool AreEqual(string left, string right, Action<long>? read, CancellationToken cancellationToken)
+    public static bool AreEqual(Stream left, Stream right, Action<long>? read, CancellationToken cancellationToken)
     {
-        using var leftFile = Open(left);
-        using var rightFile = Open(right);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(2 * BlockSize);
         try
         {
-            for (long offset = 0; ;)
+            while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int leftCount = Fill(leftFile, buffer.AsSpan(0, BlockSize), offset);
-                int rightCount = Fill(rightFile, buffer.AsSpan(BlockSize, BlockSize), offset);
+                int leftCount = Fill(left, buffer, 0);
+                int rightCount = Fill(right, buffer, BlockSize);
                 if (!buffer.AsSpan(0, leftCount).SequenceEqual(buffer.AsSpan(BlockSize, rightCount))) return false;
                 read?.Invoke(leftCount);
                 if (leftCount < BlockSize) return true;
-                offset += leftCount;
             }
         }
         finally
@@ -33,15 +32,34 @@ public static class ContentComparer
         }
     }
 
-    private static SafeFileHandle Open(string path) =>
-        File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.SequentialScan);
+    /// <summary>Reads a file to its end.</summary>
+    /// <param name="read">Called with the number of bytes read since the last call.</param>
+    public static void ForEachBlock(Stream stream, BlockHandler handle, Action<long>? read, CancellationToken cancellationToken)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(BlockSize);
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int count = stream.Read(buffer, 0, buffer.Length);
+                if (count == 0) return;
+                handle(buffer.AsSpan(0, count));
+                read?.Invoke(count);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
 
-    private static int Fill(SafeFileHandle file, Span<byte> buffer, long offset)
+    private static int Fill(Stream stream, byte[] buffer, int offset)
     {
         int total = 0;
-        while (total < buffer.Length)
+        while (total < BlockSize)
         {
-            int count = RandomAccess.Read(file, buffer[total..], offset + total);
+            int count = stream.Read(buffer, offset + total, BlockSize - total);
             if (count == 0) break;
             total += count;
         }

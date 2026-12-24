@@ -20,8 +20,12 @@ public sealed class FolderCompareSession
 {
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromMilliseconds(200);
 
-    private FolderCompareSession(FolderNode root, FolderCompareOptions options)
+    private readonly FolderSource _left;
+    private readonly FolderSource _right;
+
+    private FolderCompareSession(FolderNode root, FolderSource left, FolderSource right, FolderCompareOptions options)
     {
+        (_left, _right) = (left, right);
         Root = root;
         Options = options;
     }
@@ -34,15 +38,27 @@ public sealed class FolderCompareSession
     public FolderCompareOptions Options { get; }
 
     /// <summary>Lists both folders. Files whose contents matter are left <see cref="ItemStatus.Pending"/>.</summary>
+    /// <param name="left">A folder, an archive, a folder in an archive, or <see cref="Text.NoFile"/>.</param>
     /// <param name="progress">Receives the number of items found so far.</param>
     public static async Task<FolderCompareSession> OpenAsync(
         string left, string right, FolderCompareOptions options, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
     {
-        left = Path.GetFullPath(left);
-        right = Path.GetFullPath(right);
-        var root = await Task.Run(() => FolderScanner.Scan(left, right, options, progress, cancellationToken), cancellationToken);
-        return new FolderCompareSession(root, options);
+        return await Task.Run(
+            () =>
+            {
+                var leftSource = FolderSource.Open(CompareSide.Left, left, cancellationToken);
+                var rightSource = FolderSource.Open(CompareSide.Right, right, cancellationToken);
+                var root = FolderScanner.Scan(leftSource, rightSource, options, progress, cancellationToken);
+                return new FolderCompareSession(root, leftSource, rightSource, options);
+            },
+            cancellationToken);
     }
+
+    /// <summary>False if files on a side can only be read, because it is an archive or does not exist.</summary>
+    public bool CanChange(CompareSide side) => GetSource(side).CanChange;
+
+    /// <summary>What kind of archive a side is, or "" for a normal folder.</summary>
+    public string GetDescription(CompareSide side) => GetSource(side).Description;
 
     /// <summary>Reads the files that are still pending, and updates their status bit by bit.</summary>
     /// <param name="progress">Receives the finished part, by bytes.</param>
@@ -52,7 +68,7 @@ public sealed class FolderCompareSession
     /// <summary>Looks at some files again, for example after they were edited.</summary>
     public async Task RefreshAsync(IReadOnlyCollection<FolderItem> files, CancellationToken cancellationToken = default)
     {
-        var details = await Task.Run(() => files.Select(file => (File: file, Left: Read(file, CompareSide.Left), Right: Read(file, CompareSide.Right))).ToList(), cancellationToken);
+        var details = await Task.Run(() => files.Select(file => (File: file, Left: Read(file, _left), Right: Read(file, _right))).ToList(), cancellationToken);
         var changed = new List<FolderItem>();
         foreach (var (file, left, right) in details)
         {
@@ -62,7 +78,7 @@ public sealed class FolderCompareSession
             if (left is { } l) file.Left = l;
             if (right is { } r) file.Right = r;
             file.Problem = null;
-            file.Parent!.SetStatus(file, FolderScanner.JudgeFile(file, Options));
+            file.Parent!.SetStatus(file, FolderScanner.JudgeFile(file, _left, _right, Options));
             changed.Add(file);
         }
 
@@ -70,11 +86,11 @@ public sealed class FolderCompareSession
         Changed?.Invoke(this, FolderChange.Statuses);
         await CompareContentsAsync(changed.Where(file => file.Status == ItemStatus.Pending).ToList(), null, cancellationToken);
 
-        static FileDetails? Read(FolderItem file, CompareSide side)
+        static FileDetails? Read(FolderItem file, FolderSource source)
         {
             try
             {
-                return FileDetails.Read(file.GetPath(side));
+                return file.Exists(source.Side) ? source.ReadDetails(file) : null;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -91,6 +107,7 @@ public sealed class FolderCompareSession
     {
         get
         {
+            if (_left is not DiskFolder || _right is not DiskFolder) return false;
             string left = Resolve(Root.LeftName!), right = Resolve(Root.RightName!);
             return left.StartsWith(right, StringComparison.OrdinalIgnoreCase) || right.StartsWith(left, StringComparison.OrdinalIgnoreCase);
 
@@ -106,12 +123,13 @@ public sealed class FolderCompareSession
     /// Carries out a plan and updates the items. Cancelling keeps what has been done so far. Problems with
     /// single files do not stop the others.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The folders overlap.</exception>
+    /// <exception cref="InvalidOperationException">The folders overlap, or the plan would change an archive.</exception>
     public async Task<PlanResult> RunAsync(
         FolderPlan plan, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         if (IsOverlapping) throw new InvalidOperationException("One of the folders is inside the other one.");
-        var runner = new PlanRunner(recycleBin, progress, cancellationToken);
+        if (plan.Actions.Any(action => !CanChange(action.Target))) throw new InvalidOperationException("Archives cannot be changed.");
+        var runner = new PlanRunner(_left, _right, recycleBin, progress, cancellationToken);
         var result = await Task.Run(() => runner.Run(plan), CancellationToken.None);
 
         foreach (var change in runner.Changes)
@@ -158,16 +176,14 @@ public sealed class FolderCompareSession
         }
     }
 
+    private FolderSource GetSource(CompareSide side) => side == CompareSide.Left ? _left : _right;
+
     private async Task CompareContentsAsync(List<FolderItem> files, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         if (files.Count == 0) return;
-        long total = files.Sum(file => file.Left.Size), done = 0;
         var results = new ConcurrentQueue<(FolderItem File, ItemStatus Status, string? Problem)>();
-        var work = Task.Run(() => Parallel.ForEach(
-            Partitioner.Create(files, EnumerablePartitionerOptions.NoBuffering),
-            new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8) },
-            file => results.Enqueue(Compare(file))), cancellationToken);
-
+        var check = new ContentCheck(_left, _right, Options, (file, status, problem) => results.Enqueue((file, status, problem)), cancellationToken);
+        var work = Task.Run(() => check.Run(files), cancellationToken);
         while (!work.IsCompleted)
         {
             await Task.WhenAny(work, Task.Delay(UpdateInterval, CancellationToken.None));
@@ -187,33 +203,8 @@ public sealed class FolderCompareSession
                 any = true;
             }
 
-            progress?.Report(total == 0 ? 1 : Math.Min(1, (double)Interlocked.Read(ref done) / total));
+            progress?.Report(check.Progress);
             if (any) Changed?.Invoke(this, FolderChange.Statuses);
-        }
-
-        (FolderItem, ItemStatus, string?) Compare(FolderItem file)
-        {
-            long read = 0;
-            try
-            {
-                bool isEqual = ContentComparer.AreEqual(file.GetPath(CompareSide.Left), file.GetPath(CompareSide.Right), Count, cancellationToken);
-                return (file, isEqual ? ItemStatus.Same : FolderCompareOptions.JudgeDates(file.Left, file.Right), null);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                return (file, ItemStatus.Unreadable, e.Message);
-            }
-            finally
-            {
-                // Files that differ early count as a whole.
-                Interlocked.Add(ref done, file.Left.Size - read);
-            }
-
-            void Count(long bytes)
-            {
-                read += bytes;
-                Interlocked.Add(ref done, bytes);
-            }
         }
     }
 }

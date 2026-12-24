@@ -21,7 +21,8 @@ public enum ItemStatus : byte
 }
 
 /// <summary>What is known about one side of an item without opening it.</summary>
-public readonly record struct FileDetails(long Size, long ModifiedTicks, FileAttributes Attributes, bool IsLink = false)
+/// <param name="Checksum">The CRC-32 of the contents. Only archives store it.</param>
+public readonly record struct FileDetails(long Size, long ModifiedTicks, FileAttributes Attributes, bool IsLink = false, uint? Checksum = null)
 {
     public DateTime ModifiedUtc => new(ModifiedTicks, DateTimeKind.Utc);
 

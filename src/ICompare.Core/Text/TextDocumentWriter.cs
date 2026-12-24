@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using ICompare.Core.Archives;
 
 namespace ICompare.Core.Text;
 
@@ -22,6 +23,8 @@ public static class TextDocumentWriter
     /// </summary>
     public static void Save(TextDocument document, string path, TextFormat? format = null, CancellationToken cancellationToken = default)
     {
+        if (ArchivePath.IsInside(path)) throw new IOException("Files in archives cannot be changed. Choose a place outside the archive.");
+
         // Follow symbolic links so that the link itself is not replaced by a regular file.
         var file = new FileInfo(path);
         string target = file.LinkTarget is null ? file.FullName : file.ResolveLinkTarget(returnFinalTarget: true)!.FullName;

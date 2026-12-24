@@ -22,8 +22,10 @@ public sealed record PlanResult(int Copied, int Deleted, IReadOnlyList<PlanProbl
 /// Carries out a plan. Every file is checked right before it is touched: if it is not what the user saw in the
 /// comparison, it is left alone and reported.
 /// </summary>
-internal sealed class PlanRunner(IRecycleBin recycleBin, IProgress<double>? progress, CancellationToken cancellationToken)
+internal sealed class PlanRunner(
+    FolderSource left, FolderSource right, IRecycleBin recycleBin, IProgress<double>? progress, CancellationToken cancellationToken)
 {
+    private const string InTheWay = "with the same name is in the way.";
     private const string Changed = "The file was changed after the comparison. Compare again before you copy or delete it.";
     private const int SmallFile = 1024 * 1024;
     private const int ParallelCopies = 8;
@@ -38,6 +40,9 @@ internal sealed class PlanRunner(IRecycleBin recycleBin, IProgress<double>? prog
     private readonly ConcurrentQueue<Change> _changes = new();
     private readonly ConcurrentQueue<PlanProblem> _problems = new();
     private readonly List<(FolderItem Item, CompareSide Side, string Path)> _toRecycle = [];
+
+    // Folders that could not be created. Nothing may be written there, whatever is in their place.
+    private readonly HashSet<FolderNode> _blocked = [];
     private long _total;
     private long _done;
     private int _copied;
@@ -58,12 +63,16 @@ internal sealed class PlanRunner(IRecycleBin recycleBin, IProgress<double>? prog
             FlushRecycled();
             foreach (var action in plan.Actions.Where(action => action.Kind == FileActionKind.CreateFolder)) CreateFolder((FolderNode)action.Item, action.Target);
 
+            // An archive that has to be unpacked from start to end hands out its files in its own order.
+            var inOrder = plan.Actions.Where(action => action.Kind == FileActionKind.Copy).ToLookup(action => GetSource(action.Target).ReadsInOrder);
+            foreach (var side in inOrder[true].GroupBy(action => action.Target)) CopyInOrder([.. side]);
+
             // Many small files are faster at the same time, but large ones would only slow each other down.
-            var copies = plan.Actions.Where(action => action.Kind == FileActionKind.Copy).ToLookup(action => GetSource(action).Size <= SmallFile);
+            var copies = inOrder[false].ToLookup(action => GetSourceDetails(action).Size <= SmallFile);
             Parallel.ForEach(
                 Partitioner.Create(copies[true], EnumerablePartitionerOptions.NoBuffering),
                 new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = ParallelCopies },
-                Copy);
+                action => Copy(action));
             foreach (var action in copies[false]) Copy(action);
             if (_notTried > 0) _problems.Enqueue(new PlanProblem("", $"The drive is full, so {_notTried:N0} more files were not copied."));
         }
@@ -77,24 +86,76 @@ internal sealed class PlanRunner(IRecycleBin recycleBin, IProgress<double>? prog
 
     private static CompareSide Opposite(CompareSide side) => side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
 
-    private static FileDetails GetSource(FileAction action) => action.Item.GetDetails(Opposite(action.Target));
+    /// <summary>Where files for a side come from.</summary>
+    private FolderSource GetSource(CompareSide target) => target == CompareSide.Left ? right : left;
 
-    private static bool IsUnchanged(string path, FileDetails expected) =>
-        FileDetails.Read(path) is { } now && now.Size == expected.Size && now.ModifiedTicks == expected.ModifiedTicks && now.IsLink == expected.IsLink;
+    private static FileDetails GetSourceDetails(FileAction action) => action.Item.GetDetails(Opposite(action.Target));
+
+    private static bool IsUnchanged(string path, FileDetails expected) => IsUnchanged(FileDetails.Read(path), expected);
+
+    private static bool IsUnchanged(FileDetails? current, FileDetails expected) =>
+        current is { } now && now.Size == expected.Size && now.ModifiedTicks == expected.ModifiedTicks && now.IsLink == expected.IsLink;
+
+    /// <summary>An archive can be in the folder that it is compared with, and must not be lost while it is needed.</summary>
+    private void ThrowIfCompared(string path)
+    {
+        foreach (string? archive in new[] { left.ArchiveOnDisk, right.ArchiveOnDisk })
+        {
+            if (archive is null || !archive.StartsWith(path, StringComparison.OrdinalIgnoreCase)) continue;
+            if (archive.Length == path.Length) throw new IOException("This is the archive that is being compared, so it was left alone.");
+            if (archive[path.Length] is '\\' or '/') throw new IOException("The archive that is being compared is in this folder, so it was left alone.");
+        }
+    }
 
     private void CreateFolder(FolderNode folder, CompareSide side)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = folder.GetPath(side);
+        _blocked.Add(folder);
         Try(path, () =>
         {
-            if (File.Exists(path)) throw new IOException("A file with the same name is in the way.");
+            ThrowIfBlocked(folder.Parent);
+
+            // Going on through a link would write files to a place that the user has not seen.
+            if (FileDetails.Read(path) is { } existing && (existing.IsLink || !existing.Attributes.HasFlag(FileAttributes.Directory)))
+            {
+                throw new IOException($"A {(existing.IsLink ? "link" : "file")} {InTheWay}");
+            }
+
             Directory.CreateDirectory(path);
             _changes.Enqueue(new Change(folder, side, folder.Name, FileDetails.From(new DirectoryInfo(path)), false));
+            _blocked.Remove(folder);
         });
     }
 
-    private void Copy(FileAction action)
+    private void ThrowIfBlocked(FolderNode? folder)
+    {
+        for (; folder is not null; folder = folder.Parent)
+        {
+            if (_blocked.Contains(folder)) throw new IOException("Its folder could not be created.");
+        }
+    }
+
+    private void CopyInOrder(List<FileAction> actions)
+    {
+        var source = (ArchiveFolder)GetSource(actions[0].Target);
+        var missing = actions.ToDictionary(action => action.Item);
+        try
+        {
+            source.OpenEach([.. missing.Keys], (item, contents) =>
+            {
+                missing.Remove(item, out var action);
+                Copy(action, contents);
+            }, cancellationToken);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            foreach (var action in missing.Values) _problems.Enqueue(new PlanProblem(action.Item.GetPath(action.Target), e.Message));
+        }
+    }
+
+    /// <param name="contents">What to copy, if it is already open.</param>
+    private void Copy(FileAction action, Stream? contents = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (_isDiskFull)
@@ -104,20 +165,24 @@ internal sealed class PlanRunner(IRecycleBin recycleBin, IProgress<double>? prog
         }
 
         var (item, side) = (action.Item, action.Target);
-        string source = item.GetPath(Opposite(side)), target = item.GetPath(side);
+        var source = GetSource(side);
+        string target = item.GetPath(side);
         long reported = 0;
         Try(target, () =>
         {
             bool replaces = item.Exists(side);
-            if (!IsUnchanged(source, GetSource(action))) throw new IOException(Changed);
+            ThrowIfCompared(target);
+            ThrowIfBlocked(item.Parent);
+            if (!IsUnchanged(source.ReadDetails(item), GetSourceDetails(action))) throw new IOException(Changed);
             if (replaces ? !IsUnchanged(target, item.GetDetails(side)) : FileDetails.Read(target) is not null) throw new IOException(Changed);
 
             // Copy next to the target and swap it in at the end, so that a failure never leaves half a file.
             string temporary = Path.Join(Path.GetDirectoryName(target), $".icompare-{Guid.NewGuid():N}.tmp");
             try
             {
-                FileCopier.Copy(source, temporary, Advance, cancellationToken);
-                if (!IsUnchanged(source, GetSource(action))) throw new IOException("The file was changed while it was being copied.");
+                if (contents is null) source.Copy(item, temporary, Advance, cancellationToken);
+                else ((ArchiveFolder)source).Copy(item, contents, temporary, Advance, cancellationToken);
+                if (!IsUnchanged(source.ReadDetails(item), GetSourceDetails(action))) throw new IOException("The file was changed while it was being copied.");
                 if (replaces) Replace(temporary, target);
                 else File.Move(temporary, target, overwrite: false);
             }
@@ -130,7 +195,7 @@ internal sealed class PlanRunner(IRecycleBin recycleBin, IProgress<double>? prog
             _changes.Enqueue(new Change(item, side, item.GetName(side) ?? item.Name, FileDetails.Read(target) ?? default, true));
             Interlocked.Increment(ref _copied);
         });
-        Advance(GetSource(action).Size + FileCost - reported);
+        Advance(GetSourceDetails(action).Size + FileCost - reported);
 
         void Advance(long bytes)
         {
@@ -175,6 +240,7 @@ internal sealed class PlanRunner(IRecycleBin recycleBin, IProgress<double>? prog
         string path = item.GetPath(side);
         Try(path, () =>
         {
+            ThrowIfCompared(path);
             if (FileDetails.Read(path) is not { } now)
             {
                 Removed(item, side, 0); // Someone else was faster.
