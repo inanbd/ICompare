@@ -1,5 +1,4 @@
 using System.Buffers;
-using ICompare.Core.Archives;
 
 namespace ICompare.Core.Folders;
 
@@ -14,8 +13,8 @@ public static class ContentComparer
     /// <summary>Compares two files, which can be in archives.</summary>
     public static bool AreEqual(string left, string right, CancellationToken cancellationToken)
     {
-        using var leftStream = new FileStream(ArchivePath.OpenFile(left, cancellationToken), FileAccess.Read, bufferSize: 0);
-        using var rightStream = new FileStream(ArchivePath.OpenFile(right, cancellationToken), FileAccess.Read, bufferSize: 0);
+        using var leftStream = new FileStream(AnyPath.OpenFile(left, cancellationToken), FileAccess.Read, bufferSize: 0);
+        using var rightStream = new FileStream(AnyPath.OpenFile(right, cancellationToken), FileAccess.Read, bufferSize: 0);
         return AreEqual(leftStream, rightStream, null, cancellationToken);
     }
 

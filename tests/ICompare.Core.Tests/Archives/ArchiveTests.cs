@@ -56,7 +56,7 @@ public sealed class ArchiveTests : IDisposable
     {
         var archive = Archive.Open(GetFile(name));
 
-        Assert.True(ArchivePath.IsArchive(GetFile(name)));
+        Assert.True(AnyPath.IsArchive(GetFile(name)));
         Assert.Equal(
             ["docs/", "docs/page1.txt", "docs/page2.txt", "docs/page3.txt", "docs/ünïcödé.txt", "empty/", "empty.txt", "program.bin"],
             List(archive.Root).Select(item => item.Path));
@@ -123,7 +123,7 @@ public sealed class ArchiveTests : IDisposable
         Assert.Equal("hidden.7z is protected with a password.", Assert.Throws<NotSupportedException>(() => Archive.Open(GetFile("hidden.7z"))).Message);
         Assert.Equal("notes.zip is not a ZIP or 7z archive.", Assert.Throws<NotSupportedException>(() => Archive.Open(text)).Message);
         Assert.Equal("cut.zip cannot be opened. The archive is damaged.", Assert.Throws<NotSupportedException>(() => Archive.Open(cut)).Message);
-        Assert.False(ArchivePath.IsArchive(text));
+        Assert.False(AnyPath.IsArchive(text));
         var unknown = Archive.Open(GetFile("unknown.7z"));
         Assert.Contains("packed in a way", Assert.Throws<IOException>(() => Read(unknown, "docs/page1.txt")).Message);
     }

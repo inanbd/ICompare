@@ -7,7 +7,7 @@ using ICompare.Core.Text;
 
 namespace ICompare.Core.Tests.Archives;
 
-public sealed class ArchivePathTests : IDisposable
+public sealed class AnyPathTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("icompare-paths").FullName;
 
@@ -27,14 +27,14 @@ public sealed class ArchivePathTests : IDisposable
     {
         string archive = ArchiveTests.GetFile("solid.7z"), page = In("solid.7z", "docs/page1.txt"), docs = In("solid.7z", "docs");
 
-        Assert.Equal((true, false, false), (ArchivePath.IsFile(archive), ArchivePath.IsFolder(archive), ArchivePath.IsInside(archive)));
-        Assert.Equal((true, false, true), (ArchivePath.IsFile(page), ArchivePath.IsFolder(page), ArchivePath.IsInside(page)));
-        Assert.Equal((false, true, true), (ArchivePath.IsFile(docs), ArchivePath.IsFolder(docs), ArchivePath.IsInside(docs)));
-        Assert.Equal((archive, _folder), (ArchivePath.GetPathOnDisk(page), ArchivePath.GetPathOnDisk(_folder)));
-        Assert.True(ArchivePath.IsFile(In("solid.7z", "DOCS/PAGE1.TXT")));
+        Assert.Equal((true, false, false), (AnyPath.IsFile(archive), AnyPath.IsFolder(archive), AnyPath.IsInArchive(archive)));
+        Assert.Equal((true, false, true), (AnyPath.IsFile(page), AnyPath.IsFolder(page), AnyPath.IsInArchive(page)));
+        Assert.Equal((false, true, true), (AnyPath.IsFile(docs), AnyPath.IsFolder(docs), AnyPath.IsInArchive(docs)));
+        Assert.Equal((archive, _folder), (AnyPath.GetOuterPath(page), AnyPath.GetOuterPath(_folder)));
+        Assert.True(AnyPath.IsFile(In("solid.7z", "DOCS/PAGE1.TXT")));
         foreach (string missing in new[] { In("solid.7z", "docs/none.txt"), In("solid.7z", "docs/page1.txt/none"), Path.Combine(_folder, "none", "a.txt"), "", "nul", "a\0b" })
         {
-            Assert.False(ArchivePath.IsFile(missing) || ArchivePath.IsFolder(missing) || ArchivePath.IsArchive(missing), missing);
+            Assert.False(AnyPath.IsFile(missing) || AnyPath.IsFolder(missing) || AnyPath.IsArchive(missing), missing);
         }
     }
 
@@ -125,7 +125,7 @@ public sealed class ArchivePathTests : IDisposable
         {
             for (int i = 0; i < 40; i++)
             {
-                using var reader = new StreamReader(new FileStream(ArchivePath.OpenFile(Path.Combine(path, $"{i}.txt")), FileAccess.Read));
+                using var reader = new StreamReader(new FileStream(AnyPath.OpenFile(Path.Combine(path, $"{i}.txt")), FileAccess.Read));
                 Assert.Equal($"Text {i}", reader.ReadToEnd());
             }
         }

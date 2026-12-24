@@ -1,4 +1,3 @@
-using ICompare.Core.Archives;
 using ICompare.Core.Diff;
 using ICompare.Core.Documents;
 using ICompare.Core.Editing;
@@ -59,7 +58,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     {
         _sources = [left.Text, right.Text];
         _paths = [left.Path, right.Path];
-        _areInArchives = [.. _paths.Select(ArchivePath.IsInside)];
+        _areInArchives = [.. _paths.Select(AnyPath.IsInArchive)];
         _documents = [left.Document, right.Document];
         _stamps = [left.Stamp, right.Stamp];
         _formats = [left.Format, right.Format];
@@ -143,7 +142,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         OpenFile Open(string path, IProgress<double>? part)
         {
             if (NoFile.Is(path)) return new OpenFile(NoFile.Path, null, TextSource.FromBytes(default), TextFormat.Utf8);
-            path = Path.GetFullPath(path);
+            path = AnyPath.GetFullPath(path);
             var stamp = FileStamp.Read(path);
             if (Document.Read(path, withNumbers, part, cancellationToken) is { } document)
             {
@@ -331,13 +330,12 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         var document = GetDocument(side);
         format ??= GetFormat(side);
         EndEditGroup();
-        if (!overwriteExternalChanges && IsChangedOnDisk(side))
+        _stamps[(int)side] = await Task.Run(() =>
         {
-            throw new SourceChangedException($"'{path}' was changed by another program.", document.IsIntact);
-        }
-
-        await Task.Run(() => TextDocumentWriter.Save(document, path, format, cancellationToken), cancellationToken);
-        _stamps[(int)side] = FileStamp.Read(path);
+            if (!overwriteExternalChanges && IsChangedOnDisk(side)) throw new SourceChangedException($"'{path}' was changed by another program.", document.IsIntact);
+            TextDocumentWriter.Save(document, path, format, cancellationToken);
+            return FileStamp.Read(path);
+        }, cancellationToken);
         _formats[(int)side] = format;
         _saved[(int)side] = document;
         Changed?.Invoke(this, EventArgs.Empty);

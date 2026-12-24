@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using ExcelDataReader;
 using ExcelDataReader.Exceptions;
-using ICompare.Core.Archives;
 
 namespace ICompare.Core.Tables;
 
@@ -66,7 +65,7 @@ internal static class Workbook
         }
     }
 
-    private static FileStream Open(string path) => new(ArchivePath.OpenFile(path), FileAccess.Read);
+    private static FileStream Open(string path) => new(AnyPath.OpenFile(path), FileAccess.Read);
 
     private static ReadOnlyMemory<byte> ReadSheet(IExcelDataReader reader, IProgress<double>? progress, CancellationToken cancellationToken)
     {

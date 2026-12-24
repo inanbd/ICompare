@@ -1,6 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using ICompare.Core.Archives;
+using ICompare.Core;
 using ICompare.Core.Integration;
 using Microsoft.Win32;
 
@@ -83,7 +83,7 @@ public sealed class ExplorerMenu(string executable, string classes = @"Software\
         if (!isFolder && !File.Exists(path)) throw new FileNotFoundException($"'{path}' was not found.");
 
         DeleteCompareTo();
-        foreach (string kind in isFolder ? [Folders, .. Archives] : ArchivePath.IsArchive(path) ? Kinds : [Files])
+        foreach (string kind in isFolder ? [Folders, .. Archives] : AnyPath.IsArchive(path) ? Kinds : [Files])
         {
             // Only the entry itself should be gone after signing out. Other programs must be able to add theirs next to it.
             Registry.CurrentUser.CreateSubKey($@"{classes}\{kind}\shell").Dispose();

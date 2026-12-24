@@ -29,7 +29,7 @@ internal abstract class Archive(string filePath, FileStamp stamp, ArchiveNode ro
     public abstract bool ReadsInOrder { get; }
 
     /// <summary>For an archive in an archive, the file that has to exist as long as this object.</summary>
-    public Copy? Copy
+    public TemporaryCopy? Copy
     {
         get;
         set

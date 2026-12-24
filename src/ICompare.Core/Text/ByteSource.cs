@@ -1,4 +1,4 @@
-using ICompare.Core.Archives;
+using ICompare.Core.Servers;
 
 namespace ICompare.Core.Text;
 
@@ -18,10 +18,12 @@ public readonly record struct FileStamp(long Length, DateTime ModifiedUtc)
     /// <summary>Returns null if the file does not exist.</summary>
     public static FileStamp? Read(string path)
     {
+        if (ServerPath.Is(path)) return AnyPath.ReadStamp(path);
+
         // A link has a size and date of its own, but it is the file behind it that is read and saved.
         var info = new FileInfo(path);
         if (info.LinkTarget is not null) info = new FileInfo(info.ResolveLinkTarget(returnFinalTarget: true)!.FullName);
-        return info.Exists ? new FileStamp(info.Length, info.LastWriteTimeUtc) : ArchivePath.ReadStamp(path);
+        return info.Exists ? new FileStamp(info.Length, info.LastWriteTimeUtc) : AnyPath.ReadStamp(path);
     }
 }
 
@@ -58,12 +60,12 @@ public sealed class FileByteSource : ByteSource
     private readonly Microsoft.Win32.SafeHandles.SafeFileHandle _handle;
     private readonly byte[]? _content;
 
-    /// <param name="path">Can lead into an archive.</param>
-    /// <param name="cancellationToken">Unpacking a large file can take a while.</param>
+    /// <param name="path">Can lead into an archive or to a server.</param>
+    /// <param name="cancellationToken">Unpacking or downloading a large file can take a while.</param>
     public FileByteSource(string path, CancellationToken cancellationToken = default)
     {
-        Path = System.IO.Path.GetFullPath(path);
-        _handle = ArchivePath.OpenFile(Path, cancellationToken);
+        Path = AnyPath.GetFullPath(path);
+        _handle = AnyPath.OpenFile(Path, cancellationToken);
         try
         {
             Length = RandomAccess.GetLength(_handle);

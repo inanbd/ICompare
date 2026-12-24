@@ -258,18 +258,17 @@ public sealed class MergeSession : ITextSession, IDisposable
         string target = path ?? OutputPath ?? throw new InvalidOperationException("There is no file to save to.");
         format ??= Format;
         EndEditGroup();
-        if (path is null && !overwriteExternalChanges && IsChangedOnDisk)
-        {
-            throw new SourceChangedException($"'{target}' was changed by another program.", Result.IsIntact);
-        }
-
         var state = _state;
         bool isMerged = OpenCount == 0;
-        await Task.Run(() => TextDocumentWriter.Save(isMerged ? state.Result : AddMarkers(state), target, format, cancellationToken), cancellationToken);
+        _stamp = await Task.Run(() =>
+        {
+            if (path is null && !overwriteExternalChanges && IsChangedOnDisk) throw new SourceChangedException($"'{target}' was changed by another program.", state.Result.IsIntact);
+            TextDocumentWriter.Save(isMerged ? state.Result : AddMarkers(state), target, format, cancellationToken);
+            return FileStamp.Read(target);
+        }, cancellationToken);
         OutputPath = target;
         Format = format;
         IsMerged = isMerged;
-        _stamp = FileStamp.Read(target);
         _saved = state.Result;
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -296,7 +295,7 @@ public sealed class MergeSession : ITextSession, IDisposable
 
     /// <summary>The result can replace one of the inputs, and that is no surprise.</summary>
     private bool IsOutput(string path) =>
-        OutputPath is not null && Path.GetFullPath(path).Equals(Path.GetFullPath(OutputPath), StringComparison.OrdinalIgnoreCase);
+        OutputPath is not null && AnyPath.AreEqual(path, OutputPath);
 
     public void Dispose()
     {

@@ -2,7 +2,6 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
-using ICompare.Core.Archives;
 using ICompare.Core.Folders;
 using ICompare.Core.Text;
 
@@ -249,7 +248,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     {
         bool isLeft = side == CompareSide.Left;
         string current = CleanPath(isLeft ? LeftPath : RightPath);
-        if (Dialogs.PickArchive(ArchivePath.GetPathOnDisk(current)) is not { } path) return;
+        if (Dialogs.PickArchive(AnyPath.GetOuterPath(current)) is not { } path) return;
         if (isLeft) LeftPath = path;
         else RightPath = path;
     }
@@ -312,7 +311,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     {
         if (Browser?.Current is not { } item) return;
         var side = item.Exists(ActiveSide) ? ActiveSide : Opposite(ActiveSide);
-        Dialogs.ShowInExplorer(ArchivePath.GetPathOnDisk(item.GetPath(side)));
+        Dialogs.ShowInExplorer(AnyPath.GetOuterPath(item.GetPath(side)));
     }
 
     private static string Name(CompareSide side) => side == CompareSide.Left ? "left" : "right";

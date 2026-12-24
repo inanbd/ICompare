@@ -183,7 +183,11 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
     public static string GetTemporaryPath(string path) => $"{path[..(path.LastIndexOf('/') + 1)]}{Leftover}{Guid.NewGuid():N}.tmp";
 
     /// <summary>Renames a file. Fails if there is another one with the new name.</summary>
-    public void Move(string from, string to, CancellationToken cancellationToken) => Do(to, files => files.RenameAsync(from, to, cancellationToken), cancellationToken);
+    public void Move(string from, string to, CancellationToken cancellationToken)
+    {
+        Do(to, files => files.RenameAsync(from, to, cancellationToken), cancellationToken);
+        AnyPath.ForgetCopies(address);
+    }
 
     /// <summary>Puts a finished new file in the place of an existing one.</summary>
     public void Replace(string temporary, string target, CancellationToken cancellationToken)
@@ -201,6 +205,7 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
                 throw Explain(e, target);
             }
 
+            AnyPath.ForgetCopies(address);
             if (error == SftpError.None) return;
             if (error != SftpError.Unsupported) throw Explain(error, target);
         }

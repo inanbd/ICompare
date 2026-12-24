@@ -1,6 +1,6 @@
 using System.Buffers;
 using System.Text;
-using ICompare.Core.Archives;
+using ICompare.Core.Servers;
 
 namespace ICompare.Core.Text;
 
@@ -12,10 +12,11 @@ public sealed class UnrepresentableTextException(int line, string encodingName, 
     public int Line { get; } = line;
 }
 
-/// <summary>Writes documents to disk, copying unchanged parts byte for byte.</summary>
+/// <summary>Writes documents to disk or to a server, copying unchanged parts byte for byte.</summary>
 public static class TextDocumentWriter
 {
     private const int BufferSize = 1024 * 1024;
+    private const string Outdated = "One of the files was modified by another program. Reload the comparison before saving.";
 
     /// <summary>
     /// Saves to a temporary file next to <paramref name="path"/> and then swaps it in, so a failure never
@@ -23,7 +24,12 @@ public static class TextDocumentWriter
     /// </summary>
     public static void Save(TextDocument document, string path, TextFormat? format = null, CancellationToken cancellationToken = default)
     {
-        if (ArchivePath.IsInside(path)) throw new IOException("Files in archives cannot be changed. Choose a place outside the archive.");
+        if (AnyPath.IsInArchive(path)) throw new IOException("Files in archives cannot be changed. Choose a place outside the archive.");
+        if (ServerPath.Is(path))
+        {
+            SaveOnServer(document, ServerPath.Parse(path), format, cancellationToken);
+            return;
+        }
 
         // Follow symbolic links so that the link itself is not replaced by a regular file.
         var file = new FileInfo(path);
@@ -38,10 +44,7 @@ public static class TextDocumentWriter
             }
 
             // Checked last, so that a change made while the file was being written is noticed too.
-            if (!document.IsIntact)
-            {
-                throw new SourceChangedException("One of the files was modified by another program. Reload the comparison before saving.");
-            }
+            if (!document.IsIntact) throw new SourceChangedException(Outdated);
 
             if (File.Exists(target)) FileReplacer.Replace(temporary, target);
             else File.Move(temporary, target);
@@ -49,6 +52,37 @@ public static class TextDocumentWriter
         catch
         {
             File.Delete(temporary);
+            throw;
+        }
+    }
+
+    /// <summary>Writes the whole file here before it is sent, so that problems with the text show up before the server has anything.</summary>
+    private static void SaveOnServer(TextDocument document, ServerPath path, TextFormat? format, CancellationToken cancellationToken)
+    {
+        var connection = ServerPool.Connect(path.Server, true, cancellationToken);
+        string target = connection.Resolve(path.Path, cancellationToken);
+        bool exists = connection.ReadDetails(target, false, cancellationToken) is not null;
+
+        // Follow symbolic links here too.
+        if (exists) target = connection.GetRealPath(target, cancellationToken);
+        using var contents = new FileStream(
+            Path.Combine(Path.GetTempPath(), $"icompare-{Guid.NewGuid():N}.tmp"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, BufferSize, FileOptions.DeleteOnClose);
+        Write(document, contents, format, cancellationToken);
+        contents.Position = 0;
+        if (!document.IsIntact) throw new SourceChangedException(Outdated);
+
+        string temporary = ServerConnection.GetTemporaryPath(target);
+        try
+        {
+            using var transfer = Transfer.StartUpload(target, contents.Length);
+            connection.Create(temporary, contents, exists ? target : null, null, transfer.Add, cancellationToken);
+            if (connection.ReadDetails(temporary, false, cancellationToken)?.Size != contents.Length) throw new IOException($"'{path}' was not saved completely.");
+            if (exists) connection.Replace(temporary, target, cancellationToken);
+            else connection.Move(temporary, target, cancellationToken);
+        }
+        catch
+        {
+            connection.TryDeleteFile(temporary);
             throw;
         }
     }

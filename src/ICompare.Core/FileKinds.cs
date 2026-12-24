@@ -88,7 +88,7 @@ public static class FileKinds
 
     private static byte[] ReadStart(string path, int size, CancellationToken cancellationToken = default)
     {
-        using var file = ArchivePath.OpenFile(path, cancellationToken);
+        using var file = AnyPath.OpenFile(path, cancellationToken);
         var start = new byte[Math.Min(RandomAccess.GetLength(file), size)];
         int length = 0;
         while (length < start.Length && RandomAccess.Read(file, start.AsSpan(length), length) is > 0 and var count) length += count;

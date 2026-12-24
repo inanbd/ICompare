@@ -2,7 +2,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
-using ICompare.Core.Archives;
+using ICompare.Core.Servers;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -197,7 +197,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     private void BrowseRight() => RightPath = Pick(RightPath, LeftPath) ?? RightPath;
 
     private string? Pick(string current, string other) =>
-        Kind == TabKind.Folders || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(ArchivePath.GetPathOnDisk(CleanPath(current)));
+        Kind == TabKind.Folders || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(AnyPath.GetOuterPath(CleanPath(current)));
 
     // Comparing again must be possible while files are still being read in the background.
     [RelayCommand(CanExecute = nameof(CanCompare), AllowConcurrentExecutions = true)]
@@ -214,24 +214,24 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     }
 
     /// <summary>True if there is a file, or if it is known that there is none.</summary>
-    protected static bool IsFile(string path) => NoFile.Is(path) || ArchivePath.IsFile(path);
+    protected static bool IsFile(string path, CancellationToken cancellationToken = default) => NoFile.Is(path) || AnyPath.IsFile(path, cancellationToken);
 
     /// <summary>The kind of tab that suits two paths.</summary>
     /// <exception cref="NotSupportedException">They cannot be compared with each other.</exception>
     private TabKind FindKind(string left, string right, CancellationToken cancellationToken)
     {
-        bool leftIsFolder = ArchivePath.IsFolder(left), rightIsFolder = ArchivePath.IsFolder(right);
+        bool leftIsFolder = AnyPath.IsFolder(left, cancellationToken), rightIsFolder = AnyPath.IsFolder(right, cancellationToken);
         if (Kind == TabKind.Merge) return leftIsFolder || rightIsFolder ? throw new NotSupportedException("Only files can be merged.") : Kind;
         if (leftIsFolder && rightIsFolder) return TabKind.Folders;
         if (leftIsFolder || rightIsFolder)
         {
             string file = leftIsFolder ? right : left;
-            if (!ArchivePath.IsFile(file) || ArchivePath.IsArchive(file, cancellationToken)) return TabKind.Folders;
+            if (!AnyPath.IsFile(file, cancellationToken) || AnyPath.IsArchive(file, cancellationToken)) return TabKind.Folders;
             throw new NotSupportedException("Choose two files or two folders, not one of each. Only ZIP and 7z archives can be compared with a folder.");
         }
 
         // Without a file, trying to open it tells what is wrong.
-        if (IsKindChosen || !IsFile(left) || !IsFile(right)) return Kind;
+        if (IsKindChosen || !IsFile(left, cancellationToken) || !IsFile(right, cancellationToken)) return Kind;
         return FileKinds.Detect(left, right, cancellationToken) switch
         {
             FileKind.Image => TabKind.Image,
@@ -309,6 +309,11 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
             // Includes read errors caused by closing the files of a tab that was still busy.
             return false;
         }
+        catch (OperationCanceledException)
+        {
+            // The user does not want to sign in to a server.
+            return false;
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException)
         {
             dialogs.ShowError(e.Message);
@@ -345,16 +350,18 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         await Task.Delay(ProgressDelay);
         while (_running == running)
         {
-            Progress = progress.Fraction;
-            IsProgressUnknown = progress.Fraction == 0;
-            ProgressText = progress.Count > 0 ? $"{progress.Count:N0} items found…" : "Working…";
+            // Downloads happen inside of other steps, which do not know about them.
+            var transfer = progress.Count == 0 ? Transfer.Current : null;
+            Progress = transfer?.Fraction ?? progress.Fraction;
+            IsProgressUnknown = Progress == 0;
+            ProgressText = transfer?.Text ?? (progress.Count > 0 ? $"{progress.Count:N0} items found…" : "Working…");
             ShowsProgress = !progress.IsWaitingForUser;
             await Task.Delay(ProgressInterval);
         }
     }
 
-    /// <summary>Accepts paths pasted from Explorer's "Copy as path", which adds quotes.</summary>
-    protected static string CleanPath(string path) => path.Trim().Trim('"');
+    /// <summary>Accepts paths pasted from Explorer's "Copy as path", which adds quotes, and the smb:// addresses of other systems.</summary>
+    protected static string CleanPath(string path) => WindowsShare.ToPath(path.Trim().Trim('"'));
 
     protected static string GetFileName(string path)
     {

@@ -52,7 +52,7 @@ public sealed class Table : IDisposable
     public static Table Open(string path, string? sheet = null, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         if (NoFile.Is(path)) return Create(NoFile.Path, null, TextSource.FromBytes(default), ',', 0, [], "", "", progress, cancellationToken);
-        path = System.IO.Path.GetFullPath(path);
+        path = AnyPath.GetFullPath(path);
         var stamp = FileStamp.Read(path);
         if (FileKinds.IsWorkbook(path))
         {

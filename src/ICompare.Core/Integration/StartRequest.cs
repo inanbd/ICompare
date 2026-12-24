@@ -1,3 +1,4 @@
+using ICompare.Core.Servers;
 using ICompare.Core.Text;
 
 namespace ICompare.Core.Integration;
@@ -45,6 +46,7 @@ public sealed record StartRequest(
         ICompare.exe [--contents] [left] [right]
             Compare two files or two folders. The program ends when the window is closed.
             ZIP and 7z archives are opened like folders. Paths can lead into them: C:\a.zip\folder\file.txt
+            Paths on servers look like sftp://name@server/folder/file.txt or \\server\share\folder\file.txt
             --contents reads all files in folders instead of relying on size and date.
 
         ICompare.exe --merge left base right [result]
@@ -107,5 +109,5 @@ public sealed record StartRequest(
 
     /// <summary>Paths are relative to the folder of whoever started the program, and Git uses that.</summary>
     private static string GetFullPath(string? path) =>
-        string.IsNullOrWhiteSpace(path) ? "" : NoFile.Is(path) ? NoFile.Path : Path.GetFullPath(path);
+        string.IsNullOrWhiteSpace(path) ? "" : NoFile.Is(path) ? NoFile.Path : ServerPath.Is(path) ? path : AnyPath.GetFullPath(path);
 }

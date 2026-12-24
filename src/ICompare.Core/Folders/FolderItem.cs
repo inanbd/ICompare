@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using ICompare.Core.Servers;
+using ICompare.Core.Text;
 
 namespace ICompare.Core.Folders;
 
@@ -26,6 +27,12 @@ public enum ItemStatus : byte
 public readonly record struct FileDetails(long Size, long ModifiedTicks, FileAttributes Attributes, bool IsLink = false, uint? Checksum = null)
 {
     public DateTime ModifiedUtc => new(ModifiedTicks, DateTimeKind.Utc);
+
+    /// <summary>What changes when the file gets another version.</summary>
+    internal FileStamp GetStamp() => new(Size, ModifiedUtc);
+
+    /// <summary>True for folders, but not for links to folders unless they were followed.</summary>
+    internal bool IsFolder() => !IsLink && Attributes.HasFlag(FileAttributes.Directory);
 
     /// <summary>Reads the current details, or returns null if there is no such file or folder.</summary>
     /// <remarks>Links are described themselves and not what they point to.</remarks>

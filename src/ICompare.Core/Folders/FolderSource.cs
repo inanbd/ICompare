@@ -32,18 +32,24 @@ internal abstract class FolderSource(CompareSide side, string path, FileDetails 
     {
         if (NoFile.Is(path)) return new NoFolder(side);
         if (ServerPath.Is(path)) return OpenOnServer(side, ServerPath.Parse(path), cancellationToken);
-        path = System.IO.Path.GetFullPath(path);
+        path = AnyPath.GetFullPath(path);
+        AnyPath.ConnectTo(path, cancellationToken);
         if (Directory.Exists(path)) return new DiskFolder(side, path);
-        if (!ArchivePath.IsFile(path) && !ArchivePath.IsFolder(path)) throw new DirectoryNotFoundException($"The folder '{path}' does not exist.");
-        var (archive, folder) = ArchivePath.OpenFolder(path, cancellationToken);
+        return OpenArchive(side, path, cancellationToken);
+    }
+
+    private static ArchiveFolder OpenArchive(CompareSide side, string path, CancellationToken cancellationToken)
+    {
+        if (!AnyPath.IsFile(path, cancellationToken) && !AnyPath.IsFolder(path, cancellationToken)) throw new DirectoryNotFoundException($"The folder '{path}' does not exist.");
+        var (archive, folder) = AnyPath.OpenFolder(path, cancellationToken);
         return new ArchiveFolder(side, path, archive, folder);
     }
 
     private static FolderSource OpenOnServer(CompareSide side, ServerPath path, CancellationToken cancellationToken)
     {
         var connection = ServerPool.Connect(path.Server, true, cancellationToken);
-        return ServerFolder.Open(side, connection, connection.Resolve(path.Path, cancellationToken), cancellationToken)
-            ?? throw new DirectoryNotFoundException($"The folder '{path}' does not exist.");
+        if (ServerFolder.Open(side, connection, connection.Resolve(path.Path, cancellationToken), cancellationToken) is { } onServer) return onServer;
+        return OpenArchive(side, path.ToString(), cancellationToken);
     }
 
     /// <summary>The wanted items in a folder, in any order.</summary>
@@ -83,7 +89,7 @@ internal sealed class ArchiveFolder(CompareSide side, string path, Archive archi
 
     public override bool ReadsInOrder => archive.ReadsInOrder;
 
-    public override string? ArchiveOnDisk { get; } = ArchivePath.GetPathOnDisk(path);
+    public override string? ArchiveOnDisk { get; } = AnyPath.GetOuterPath(path);
 
     public override IEnumerable<FolderEntry> List(FolderNode folder, NameFilter filter, CancellationToken cancellationToken) => Find(folder).Children
         .Where(child => filter.Matches(child.Name, child.IsFolder))

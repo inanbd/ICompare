@@ -5,9 +5,10 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using ICompare.Core.Archives;
+using ICompare.Core;
 using ICompare.Core.Folders;
 using ICompare.Core.Integration;
+using ICompare.Core.Servers;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -74,7 +75,8 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         }
     }
 
-    private static bool IsFolder(string path) => ArchivePath.IsFolder(path) || ArchivePath.IsArchive(path);
+    // Asking a server takes a while and can need the user, so a wrong guess is put right later.
+    private static bool IsFolder(string path) => ServerPath.Is(path) || AnyPath.IsFolder(path) || AnyPath.IsArchive(path);
 
     /// <summary>
     /// Compares two items that come one after the other. That is how Explorer passes on what is selected, in no

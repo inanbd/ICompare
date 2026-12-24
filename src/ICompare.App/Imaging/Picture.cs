@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ICompare.App.ViewModels;
-using ICompare.Core.Archives;
+using ICompare.Core;
 using ICompare.Core.Images;
 using ICompare.Core.Text;
 
@@ -51,7 +51,7 @@ public sealed class Picture
     {
         if (NoFile.Is(path)) return new Picture(NoPixels, "", 0, null);
         var stamp = FileStamp.Read(path);
-        using var file = new FileStream(ArchivePath.OpenFile(path), FileAccess.Read);
+        using var file = new FileStream(AnyPath.OpenFile(path), FileAccess.Read);
         if (file.Length == 0) return new Picture(NoPixels, "Empty file", 0, stamp);
 
         var start = new byte[32];

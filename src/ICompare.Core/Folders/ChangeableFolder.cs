@@ -82,7 +82,7 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
     public override FileDetails CreateFolder(string path, CancellationToken cancellationToken)
     {
         // Going on through a link would write files to a place that the user has not seen.
-        if (FileDetails.Read(path) is { } existing && (existing.IsLink || !existing.Attributes.HasFlag(FileAttributes.Directory))) throw InTheWay(existing);
+        if (FileDetails.Read(path) is { } existing && (existing.IsLink || !existing.IsFolder())) throw InTheWay(existing);
         Directory.CreateDirectory(path);
         return FileDetails.From(new DirectoryInfo(path));
     }

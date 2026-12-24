@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Xml;
-using ICompare.Core.Archives;
 using ICompare.Core.Text;
 
 namespace ICompare.Core.Documents;
@@ -93,5 +92,5 @@ public static class Document
         return content;
     }
 
-    private static FileStream Open(string path, CancellationToken cancellationToken) => new(ArchivePath.OpenFile(path, cancellationToken), FileAccess.Read);
+    private static FileStream Open(string path, CancellationToken cancellationToken) => new(AnyPath.OpenFile(path, cancellationToken), FileAccess.Read);
 }
