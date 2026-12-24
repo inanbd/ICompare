@@ -1,3 +1,4 @@
+using ICompare.Core.Folders;
 using ICompare.Core.Servers;
 using ICompare.Core.Settings;
 
@@ -31,6 +32,8 @@ public sealed class SettingsFileTests : IDisposable
     [InlineData("{ \"theme\": ")]
     [InlineData("{ \"theme\": \"purple\" }")]
     [InlineData("{ \"servers\": null }")]
+    [InlineData("{ \"contents\": null }")]
+    [InlineData("{ \"contents\": { \"options\": null } }")]
     [InlineData("{ \"servers\": [ null, { \"address\": \"sftp://host\" } ] }")]
     public void Damaged_settings_do_not_keep_the_program_from_starting(string text)
     {
@@ -38,5 +41,6 @@ public sealed class SettingsFileTests : IDisposable
         File.WriteAllText(path, text);
         var settings = new SettingsFile(path).Read();
         Assert.Equal((Theme.System, 0), (settings.Theme, settings.Servers.Count));
+        Assert.Equal(new ContentSettings { Options = new ContentOptions() }, settings.Contents);
     }
 }

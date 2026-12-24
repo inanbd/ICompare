@@ -21,6 +21,16 @@ internal static class FolderTexts
         ? FolderCompareSession.EnumerateItems(folder).Count(child => child is not FolderNode && child.Exists(side))
         : 1;
 
+    /// <summary>What came out of comparing contents, in parts.</summary>
+    public static IEnumerable<string> Describe(ContentSummary summary)
+    {
+        if (summary.Total == 0) yield return "There was nothing to compare";
+        if (summary.Different > 0) yield return $"{summary.Different:N0} different";
+        if (summary.Same > 0) yield return $"{summary.Same:N0} the same";
+        if (summary.SameText > 0) yield return $"{summary.SameText:N0} with the same text, but not equal byte by byte";
+        if (summary.Unreadable > 0) yield return $"{summary.Unreadable:N0} could not be read";
+    }
+
     /// <summary>Explains the status of one item, for the status bar and for screen readers.</summary>
     public static string Describe(FolderItem item)
     {
@@ -29,6 +39,7 @@ internal static class FolderTexts
         return item.Status switch
         {
             ItemStatus.Pending => "Not compared yet",
+            ItemStatus.Same when item.IsSameText => "The same text, but not equal byte by byte",
             ItemStatus.Same => "The same on both sides",
             ItemStatus.LeftNewer => $"Different, the left {kind} is newer",
             ItemStatus.RightNewer => $"Different, the right {kind} is newer",

@@ -4,7 +4,7 @@ using ICompare.App.ViewModels;
 
 namespace ICompare.App.Views;
 
-/// <summary>Asks for a name, a date or attributes.</summary>
+/// <summary>Asks for a name, a date, attributes or how to compare.</summary>
 public partial class QuestionWindow : Window
 {
     private bool _hasInput;

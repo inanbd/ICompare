@@ -27,7 +27,7 @@ public partial class App : Application
         var version = UpdateViewModel.RunningVersion;
         var source = ReleaseSource.Create(version);
         var update = new UpdateViewModel(dialogs, source, new UpdateCheck(source, version, SettingsFile.Default), Installation);
-        var viewModel = new MainViewModel(dialogs, new RecycleBin(), History.Default, update);
+        var viewModel = new MainViewModel(dialogs, new RecycleBin(), History.Default, SettingsFile.Default, update);
         MainWindow = new MainWindow { DataContext = viewModel };
 
         // It has to fit on small screens.

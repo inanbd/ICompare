@@ -230,7 +230,7 @@
                             <MenuItem Header="Compare to…" InputGestureText="Shift+F6" Command="{Binding CompareToCommand}" />
                             <MenuItem Header="{Binding AlignText}" InputGestureText="F6" Command="{Binding AlignCommand}" />
                             <Separator />
-                            <MenuItem Header="Compare contents" Command="{Binding CompareSelectionCommand}">
+                            <MenuItem Header="Compare contents…" Command="{Binding CompareSelectionCommand}">
                                 <MenuItem.Icon><TextBlock Text="=?" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" /></MenuItem.Icon>
                             </MenuItem>
                             <MenuItem Header="{Binding CopyText}" InputGestureText="{Binding CopyShortcut}" Command="{Binding CopySelectionCommand}">

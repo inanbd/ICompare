@@ -1,3 +1,4 @@
+using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Tests.Archives;
 using static ICompare.Core.Tests.Folders.TestFolders;
@@ -202,9 +203,46 @@ public sealed class FolderEditingTests : IDisposable
         _folders.Write(CompareSide.Right, "2.txt", "two");
         var session = await _folders.Open();
         Assert.Equal(2, session.Root.GetCount(ItemStatus.Same));
-        await session.CompareContentsAsync([Find(session, "a")]);
+        Assert.Equal(new ContentSummary(0, 0, 1, 0), await session.CompareContentsAsync([Find(session, "a")], new ContentOptions()));
         Assert.Equal((ItemStatus.Different, ItemStatus.Same), (Find(session, "a/1.txt").Status, Find(session, "2.txt").Status));
         Assert.Equal((1, 1, 0), (session.Root.GetCount(ItemStatus.Same), session.Root.GetCount(ItemStatus.Different), session.Root.GetCount(ItemStatus.Pending)));
+    }
+
+    [Theory]
+    [InlineData(ContentMethod.Bytes, false, "bytes.bin: different, case.txt: different, encoding.txt: different, endings.txt: different, same.txt: same, spaces.txt: different, words.txt: different", 1, 0)]
+    [InlineData(ContentMethod.Checksum, false, "bytes.bin: different, case.txt: different, encoding.txt: different, endings.txt: different, same.txt: same, spaces.txt: different, words.txt: different", 1, 0)]
+    [InlineData(ContentMethod.Text, false, "bytes.bin: different, case.txt: different, encoding.txt: same text, endings.txt: same text, same.txt: same, spaces.txt: different, words.txt: different", 1, 2)]
+    [InlineData(ContentMethod.Text, true, "bytes.bin: different, case.txt: same text, encoding.txt: same text, endings.txt: same text, same.txt: same, spaces.txt: same text, words.txt: different", 1, 4)]
+    public async Task ComparesContentsInTheChosenWay(ContentMethod method, bool ignores, string expected, int same, int sameText)
+    {
+        Write("bytes.bin", "\0\u0001\u0002\r\n", "\0\u0001\u0002\n");
+        Write("case.txt", "Hello", "hello");
+        Write("endings.txt", "one\r\ntwo\r\n", "one\ntwo\n");
+        Write("same.txt", "same", "same");
+        Write("spaces.txt", "a  b", "a b ");
+        Write("words.txt", "one", "two");
+        _folders.Write(CompareSide.Left, "encoding.txt", "Größe");
+        File.WriteAllText(_folders.Write(CompareSide.Right, "encoding.txt", ""), "Größe", System.Text.Encoding.Unicode);
+        _folders.Write(CompareSide.Left, "alone.txt", "1");
+
+        var session = await _folders.Open();
+        var options = new ContentOptions { Method = method, IgnoreCase = ignores, Whitespace = ignores ? WhitespaceMode.IgnoreAll : WhitespaceMode.Exact };
+        var summary = await session.CompareContentsAsync(session.Root.Children, options);
+        Assert.Equal(new ContentSummary(same, sameText, 7 - same - sameText, 0), summary);
+        Assert.Equal(expected, string.Join(", ", session.Root.Children.Where(FolderCompareSession.HasContents).Select(Describe)));
+        Assert.Equal(ItemStatus.LeftOnly, Find(session, "alone.txt").Status);
+
+        // Another way to compare starts from the beginning.
+        await session.CompareContentsAsync(session.Root.Children, new ContentOptions());
+        Assert.DoesNotContain(session.Root.Children, item => item.IsSameText);
+
+        void Write(string name, string left, string right)
+        {
+            _folders.Write(CompareSide.Left, name, left);
+            _folders.Write(CompareSide.Right, name, right);
+        }
+
+        static string Describe(FolderItem item) => $"{item.Name}: {(item.IsSameText ? "same text" : item.Status == ItemStatus.Same ? "same" : "different")}";
     }
 
     [Fact]

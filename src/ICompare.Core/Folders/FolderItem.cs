@@ -78,7 +78,18 @@ public class FolderItem
     public FileDetails Right { get; internal set; }
 
     /// <summary>For folders on both sides this is a summary of what they contain.</summary>
-    public virtual ItemStatus Status { get; internal set; }
+    public virtual ItemStatus Status
+    {
+        get;
+        internal set
+        {
+            field = value;
+            IsSameText = false;
+        }
+    }
+
+    /// <summary>True if both sides are the same only because the user compared them as text. Their bytes are different.</summary>
+    public bool IsSameText { get; internal set; }
 
     /// <summary>Why the item could not be read or compared.</summary>
     public string? Problem { get; internal set; }

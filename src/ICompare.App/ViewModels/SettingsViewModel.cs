@@ -8,7 +8,7 @@ using ICompare.Core.Settings;
 namespace ICompare.App.ViewModels;
 
 /// <summary>Changes the theme, looks for new versions, and turns the connections to Explorer and Git on and off. Every change takes effect at once.</summary>
-public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appearance, ExplorerMenu explorer, GitTool git, UpdateViewModel update) : ObservableObject
+public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appearance, ExplorerMenu explorer, GitTool git, SettingsFile settings, UpdateViewModel update) : ObservableObject
 {
     // True while the properties are set to what is really the case, and not by the user.
     private bool _isShowing;
@@ -18,6 +18,10 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appea
     public partial Theme Theme { get; set; } = appearance.Theme;
 
     public UpdateViewModel Update => update;
+
+    /// <summary>True to ask how to compare the contents of selected files.</summary>
+    [ObservableProperty]
+    public partial bool AsksHowToCompare { get; set; } = settings.Read().Contents.IsAsked;
 
     [ObservableProperty]
     public partial bool IsInExplorer { get; set; }
@@ -51,6 +55,18 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appea
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             dialogs.ShowError($"The theme will not be remembered. {e.Message}");
+        }
+    }
+
+    partial void OnAsksHowToCompareChanged(bool value)
+    {
+        try
+        {
+            settings.Change(all => all with { Contents = all.Contents with { IsAsked = value } });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            dialogs.ShowError($"The setting will not be remembered. {e.Message}");
         }
     }
 

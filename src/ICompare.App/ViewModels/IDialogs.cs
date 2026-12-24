@@ -37,6 +37,8 @@ public interface IDialogs
 
     void ShowError(string message);
 
+    void ShowMessage(string message);
+
     void SetClipboardText(string text);
 
     string? GetClipboardText();

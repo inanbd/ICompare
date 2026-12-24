@@ -114,6 +114,31 @@ public sealed class ArchiveFolderTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("solid.7z", null)]
+    [InlineData("blocks.7z", null)]
+    [InlineData("Deflate.zip", null)]
+    [InlineData("solid.7z", "Deflate.zip")]
+    [InlineData("solid.7z", "separate.7z")]
+    public async Task ComparesContentsInTheChosenWay(string left, string? right)
+    {
+        // As a folder, one file has other line endings, and another one a changed letter.
+        Unpack(left, CompareSide.Right);
+        string text = Path.Combine(_folders.Right, "docs", "page1.txt"), changed = Path.Combine(_folders.Right, "docs", "page2.txt");
+        File.WriteAllText(text, File.ReadAllText(text).ReplaceLineEndings(File.ReadAllText(text).Contains('\r') ? "\n" : "\r\n"));
+        File.WriteAllText(changed, File.ReadAllText(changed).Replace("page 2.", "page 3."));
+
+        var session = await Open(ArchiveTests.GetFile(left), right is null ? _folders.Right : ArchiveTests.GetFile(right), FolderCompareMode.SizeAndDate);
+        int count = FolderCompareSession.EnumerateItems(session.Root).Count(FolderCompareSession.HasContents);
+        foreach (var method in Enum.GetValues<ContentMethod>())
+        {
+            var expected = right is not null ? new ContentSummary(count, 0, 0, 0)
+                : method == ContentMethod.Text ? new ContentSummary(count - 2, 1, 1, 0)
+                : new ContentSummary(count - 2, 0, 2, 0);
+            Assert.Equal(expected, await session.CompareContentsAsync(session.Root.Children, new ContentOptions { Method = method }));
+        }
+    }
+
     [Fact]
     public async Task NoticesOtherContentsWithTheSameSizeAndDate()
     {

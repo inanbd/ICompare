@@ -192,9 +192,34 @@ public sealed partial class FolderCompareViewModel
     [RelayCommand(CanExecute = nameof(IsPicking))]
     private void CancelPicking() => (_first, _pick, PickPrompt) = (null, null, null);
 
-    /// <summary>Reads the selected files, whatever their sizes and dates are.</summary>
+    /// <summary>Compares the contents of the selected files, whatever their sizes and dates are.</summary>
     [RelayCommand(CanExecute = nameof(HasSelection))]
-    private Task CompareSelectionAsync() => CompareContentsAsync(Browser!, SelectedItems);
+    private async Task CompareSelectionAsync()
+    {
+        var (session, items) = (Browser!.Session, SelectedItems);
+        var choice = settings.Read().Contents;
+        if (choice.IsAsked)
+        {
+            var question = new ContentsViewModel(items, choice);
+            if (!Dialogs.Ask(question)) return;
+            choice = question.GetChoice();
+            try
+            {
+                settings.Change(all => all with { Contents = choice });
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Dialogs.ShowError($"The choice will not be remembered. {e.Message}");
+            }
+        }
+
+        ContentSummary? summary = null;
+        bool isDone = await CompareContentsAsync(async (progress, cancellationToken) => summary = await session.CompareContentsAsync(items, choice.Options, progress, cancellationToken));
+        if (!isDone || summary is null) return;
+        var results = FolderTexts.Describe(summary).ToList();
+        ShowNotice(string.Join(", ", results));
+        if (choice.ShowsResult) Dialogs.ShowMessage($"{FolderTexts.Count(summary.Total, "file")} compared.\n\n{string.Join("\n", results)}");
+    }
 
     [RelayCommand(CanExecute = nameof(CanCopyToOther))]
     private Task CopySelectionAsync() => CopyAsync(Opposite(ActiveSide));

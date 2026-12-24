@@ -206,12 +206,12 @@ public sealed partial class FolderCompareSession
 
     private FolderSource GetSource(CompareSide side) => side == CompareSide.Left ? _left : _right;
 
-    private async Task ReadPendingAsync(IEnumerable<FolderItem> items, IProgress<double>? progress, CancellationToken cancellationToken, FolderCompareOptions? options = null)
+    private async Task ReadPendingAsync(IEnumerable<FolderItem> items, IProgress<double>? progress, CancellationToken cancellationToken, ContentOptions? chosen = null)
     {
         var files = items.Where(item => item is not FolderNode && item.Status == ItemStatus.Pending).ToList();
         if (files.Count == 0) return;
-        var results = new ConcurrentQueue<(FolderItem File, ItemStatus Status, string? Problem)>();
-        var check = new ContentCheck(_left, _right, options ?? Options, (file, status, problem) => results.Enqueue((file, status, problem)), cancellationToken);
+        var results = new ConcurrentQueue<ContentCheck.Result>();
+        var check = new ContentCheck(_left, _right, Options, chosen, results.Enqueue, cancellationToken);
         var work = Task.Run(() => check.Run(files), cancellationToken);
         while (!work.IsCompleted)
         {
@@ -229,6 +229,7 @@ public sealed partial class FolderCompareSession
             {
                 result.File.Problem = result.Problem;
                 result.File.Parent!.SetStatus(result.File, result.Status);
+                result.File.IsSameText = result.IsSameText;
                 any = true;
             }
 

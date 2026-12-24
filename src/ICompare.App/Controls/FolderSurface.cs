@@ -178,7 +178,7 @@ public sealed class FolderSurface : RowSurface
             var (item, depth) = browser.Rows[index];
             DrawSide(drawing, colors, left, item, depth, CompareSide.Left, y);
             DrawSide(drawing, colors, right, item, depth, CompareSide.Right, y);
-            DrawStatus(drawing, item.Status, GetMark(colors, item.Status), left.Width + CenterWidth / 2, y);
+            DrawStatus(drawing, item, GetMark(colors, item.Status), left.Width + CenterWidth / 2, y);
             if (index == browser.CurrentRow && IsKeyboardFocused)
             {
                 var pane = browser.Side == CompareSide.Left ? left : right;
@@ -317,12 +317,13 @@ public sealed class FolderSurface : RowSurface
         drawing.DrawText(text, new Point(column.X + CellPadding, y + (RowHeight - text.Height) / 2));
     }
 
-    private void DrawStatus(DrawingContext drawing, ItemStatus status, Brush brush, double centerX, double y)
+    private void DrawStatus(DrawingContext drawing, FolderItem item, Brush brush, double centerX, double y)
     {
         // The same signs as in a text comparison, so that nobody has to rely on the colours.
-        string sign = status switch
+        string sign = item.Status switch
         {
             ItemStatus.Pending => "…",
+            ItemStatus.Same when item.IsSameText => "≈",
             ItemStatus.Same => "=",
             ItemStatus.LeftOnly => "−",
             ItemStatus.RightOnly => "+",
@@ -331,7 +332,7 @@ public sealed class FolderSurface : RowSurface
             _ => "≠",
         };
         var text = Format(sign, brush);
-        if (status is not (ItemStatus.Same or ItemStatus.Ignored)) text.SetFontWeight(FontWeights.Bold);
+        if (item.Status is not (ItemStatus.Same or ItemStatus.Ignored)) text.SetFontWeight(FontWeights.Bold);
         drawing.DrawText(text, new Point(centerX - text.Width / 2, y + (RowHeight - text.Height) / 2));
     }
 

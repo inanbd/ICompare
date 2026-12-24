@@ -73,6 +73,10 @@ internal sealed class FakeDialogs : IDialogs
 
     public void ShowError(string message) => Errors.Add(message);
 
+    public List<string> Messages { get; } = [];
+
+    public void ShowMessage(string message) => Messages.Add(message);
+
     public void SetClipboardText(string text) => Clipboard = text;
 
     public string? GetClipboardText() => Clipboard;

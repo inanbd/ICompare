@@ -143,7 +143,7 @@ public sealed class UpdateTests(WpfFixture wpf) : WindowTests(wpf)
     {
         string settingsPath = Path.Combine(Folder, "settings", "settings.json");
         var settings = new SettingsViewModel(
-            Dialogs, new Appearance(new SettingsFile(settingsPath)), new ExplorerMenu(@"C:\none.exe", @"Software\ICompare tests\Classes"), new GitTool(@"C:\none.exe"), Update);
+            Dialogs, new Appearance(new SettingsFile(settingsPath)), new ExplorerMenu(@"C:\none.exe", @"Software\ICompare tests\Classes"), new GitTool(@"C:\none.exe"), Settings, Update);
         var window = new SettingsWindow { DataContext = settings, ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light };
         window.Show();
         try

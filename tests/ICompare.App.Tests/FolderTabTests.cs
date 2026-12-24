@@ -13,6 +13,7 @@ using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
 using ICompare.Core.Folders;
+using ICompare.Core.Settings;
 
 namespace ICompare.App.Tests;
 
@@ -404,7 +405,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var menu = surface.ContextMenu;
         Assert.True(CountColors(WpfFixture.Capture(menu, window, "folder-menu-" + theme)) > 10, "The menu looks empty.");
         Assert.Equal(
-            "Compare contents, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Change date…, New folder…, Open in Explorer",
+            "Compare contents…, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Change date…, New folder…, Open in Explorer",
             string.Join(", ", GetLines(menu).Where(item => item.Icon is not null).Select(item => item.Header)));
         Assert.All(GetLines(menu).Select(item => item.Icon).OfType<Image>(), icon =>
         {
@@ -415,7 +416,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.True(((Image)GetLines(menu).Single(item => (string)item.Header == "Copy to right…").Icon).RenderTransform.Value.IsIdentity);
         Assert.Equal(
             "Close folder, Open subfolders, Close subfolders, Set as base folder, Set as base on other side, Open in new tab, Open with, Compare to…, Align with…, "
-            + "Compare contents, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Attributes…, Change date…, Exclude, New folder…, "
+            + "Compare contents…, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Attributes…, Change date…, Exclude, New folder…, "
             + "Copy file name, Ignored, Refresh selection, Synchronise, Open in Explorer, Explorer", Describe(menu));
         menu.IsOpen = false;
 
@@ -810,7 +811,79 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await tab.RefreshSelectionCommand.ExecuteAsync(null);
         Assert.Equal(ItemStatus.Same, Find(tab, "LICENSE").Status);
         await tab.CompareSelectionCommand.ExecuteAsync(null);
+        Assert.Equal(ItemStatus.Same, Find(tab, "LICENSE").Status); // The user gave up.
+        Dialogs.Answer = question => Assert.IsType<ContentsViewModel>(question);
+        await tab.CompareSelectionCommand.ExecuteAsync(null);
         Assert.Equal(ItemStatus.Different, Find(tab, "LICENSE").Status);
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task AsksHowToCompareContents() => WithProject(async (window, _, tab) =>
+    {
+        WriteSide(CompareSide.Left, "docs/manual.md", "# Manual\r\nOne\r\n");
+        WriteSide(CompareSide.Right, "docs/manual.md", "# Manual\nOne\n");
+        WriteSide(CompareSide.Left, "docs/old.md", "old");
+        await tab.CompareCommand.ExecuteAsync(null);
+        Assert.Equal(ItemStatus.Different, Find(tab, "manual.md").Status);
+        Click(Find<FolderSurface>(window), tab, "docs", CompareSide.Left);
+        ContentsViewModel? asked = null;
+        Dialogs.Answer = question =>
+        {
+            asked = (ContentsViewModel)question;
+            Assert.Equal((new SideSummary("3 files", "2 folders", "24 bytes"), new SideSummary("2 files", "2 folders", "19 bytes")), (asked.Left, asked.Right));
+            Assert.Equal("2 files are on both sides and will be compared.", asked.CountText);
+            Assert.Equal(ContentMethod.Bytes, asked.Method);
+            asked.Method = ContentMethod.Text;
+            asked.ShowsResult = asked.IsLastTime = true;
+        };
+        await tab.CompareSelectionCommand.ExecuteAsync(null);
+        Assert.Equal((ItemStatus.Same, true), (Find(tab, "manual.md").Status, Find(tab, "manual.md").IsSameText));
+        Assert.Equal("2 files compared.\n\n1 the same\n1 with the same text, but not equal byte by byte", Assert.Single(Dialogs.Messages));
+        tab.Browser!.GoTo(Find(tab, "manual.md"));
+        await WpfFixture.SettleAsync();
+        Assert.Equal("The same text, but not equal byte by byte", tab.SelectionText);
+        WpfFixture.Capture(window, "folders-same-text");
+
+        // From now on, the last choice counts without a question.
+        asked = null;
+        await tab.CompareSelectionCommand.ExecuteAsync(null);
+        Assert.Null(asked);
+        Assert.Equal(2, Dialogs.Messages.Count);
+        Assert.Equal(new ContentSettings { IsAsked = false, ShowsResult = true, Options = new ContentOptions { Method = ContentMethod.Text } }, Settings.Read().Contents);
+        AssertNoErrors();
+    });
+
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public Task ShowsWhatWillBeCompared(string theme) => WithProject(async (window, _, tab) =>
+    {
+        window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
+        await WpfFixture.SettleAsync();
+        var question = new ContentsViewModel([Find(tab, "src"), Find(tab, "README.md")], new ContentSettings { Options = new ContentOptions { Method = ContentMethod.Text } });
+        var dialog = new QuestionWindow { DataContext = question, Owner = window, ThemeMode = window.ThemeMode };
+        var clicking = dialog.Dispatcher.InvokeAsync(() =>
+        {
+            try
+            {
+                Assert.True(Find<ComboBox>(dialog, box => box.Name == "WhitespaceBox").IsEnabled);
+                WpfFixture.Capture(dialog, $"ask-contents-{theme}");
+                Find<RadioButton>(dialog, button => button.Name == "ChecksumButton").IsChecked = true;
+                Find<CheckBox>(dialog, box => box.Name == "LastTimeBox").IsChecked = true;
+                Find<Button>(dialog, button => button.Name == "AcceptButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
+            finally
+            {
+                if (dialog.IsVisible) dialog.Close();
+            }
+        }, DispatcherPriority.ApplicationIdle);
+        Assert.True(dialog.ShowDialog());
+        await clicking;
+        Assert.Equal(new ContentSettings { IsAsked = false, Options = new ContentOptions { Method = ContentMethod.Checksum } }, question.GetChoice());
+
+        // A folder on one side has nothing to be compared with.
+        Assert.False(new ContentsViewModel([Find(tab, "Legacy")], new ContentSettings()).CanAccept);
         AssertNoErrors();
     });
 

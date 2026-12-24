@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Hashing;
 using System.Security.Cryptography;
+using ICompare.Core.Diff;
 using ICompare.Core.Servers;
 
 namespace ICompare.Core.Folders;
@@ -9,10 +10,14 @@ namespace ICompare.Core.Folders;
 /// Finds out which files have the same contents. Archives store a checksum of every file, so that often only the file
 /// on the other side has to be read. Where every file is to be read, one pass through each 7z archive is enough.
 /// </summary>
+/// <param name="chosen">How to compare, or null to do what the options of the folders say.</param>
 /// <param name="report">Gets the result of every file, from several threads.</param>
 internal sealed class ContentCheck(
-    FolderSource left, FolderSource right, FolderCompareOptions options, Action<FolderItem, ItemStatus, string?> report, CancellationToken cancellationToken)
+    FolderSource left, FolderSource right, FolderCompareOptions options, ContentOptions? chosen, Action<ContentCheck.Result> report, CancellationToken cancellationToken)
 {
+    /// <param name="IsSameText">True if the files are the same only as text.</param>
+    public readonly record struct Result(FolderItem File, ItemStatus Status, string? Problem = null, bool IsSameText = false);
+
     // Contents of files that only come one after the other on both sides, but in another order. Null if a file could not be read.
     private readonly ConcurrentDictionary<FolderItem, byte[]?> _hashes = new();
     private long _total;
@@ -35,9 +40,12 @@ internal sealed class ContentCheck(
 
     /// <summary>True if the checksum from the archive is enough. Two files that differ have the same one in 1 of 4 billion cases.</summary>
     private bool HasChecksum(FolderSource source, FolderItem file) =>
-        options.Mode != FolderCompareMode.Contents && file.GetDetails(source.Side).Checksum is not null;
+        (chosen is null ? options.Mode != FolderCompareMode.Contents : chosen.Method == ContentMethod.Checksum) && file.GetDetails(source.Side).Checksum is not null;
 
-    private bool NeedsPass(FolderSource source, FolderItem file) => source.ReadsInOrder && !HasChecksum(source, file);
+    private bool NeedsPass(FolderSource source, FolderItem file) => source.ReadsInOrder && !HasChecksum(source, file) && HasSameSize(file);
+
+    /// <summary>Files of different sizes can still have the same text.</summary>
+    private static bool HasSameSize(FolderItem file) => file.Left.Size == file.Right.Size;
 
     /// <summary>Compares files that can be opened in any order, many at the same time.</summary>
     private void Compare(IEnumerable<FolderItem> files) => WorkQueue.ForEach(
@@ -45,11 +53,15 @@ internal sealed class ContentCheck(
         left.IsRemote || right.IsRemote ? ServerConnection.ParallelCalls : Math.Clamp(Environment.ProcessorCount, 2, 8),
         file => Report(file, count =>
         {
+            if (!HasSameSize(file)) return false;
+            if (HasChecksum(left, file) && HasChecksum(right, file)) return file.Left.Checksum == file.Right.Checksum;
             if (HasChecksum(left, file)) return IsMatch(file, left, right, count);
             if (HasChecksum(right, file)) return IsMatch(file, right, left, count);
             using var leftStream = left.Open(file, cancellationToken);
             using var rightStream = right.Open(file, cancellationToken);
-            return ContentComparer.AreEqual(leftStream, rightStream, count, cancellationToken);
+            return chosen?.Method == ContentMethod.Checksum
+                ? GetChecksum(leftStream, count) == GetChecksum(rightStream, null)
+                : ContentComparer.AreEqual(leftStream, rightStream, count, cancellationToken);
         }),
         cancellationToken);
 
@@ -59,11 +71,13 @@ internal sealed class ContentCheck(
         return IsMatch(file, known, stream, count);
     }
 
-    private bool IsMatch(FolderItem file, FolderSource known, Stream other, Action<long> count)
+    private bool IsMatch(FolderItem file, FolderSource known, Stream other, Action<long> count) => GetChecksum(other, count) == file.GetDetails(known.Side).Checksum;
+
+    private uint GetChecksum(Stream contents, Action<long>? count)
     {
         var checksum = new Crc32();
-        ContentComparer.ForEachBlock(other, checksum.Append, count, cancellationToken);
-        return checksum.GetCurrentHashAsUInt32() == file.GetDetails(known.Side).Checksum;
+        ContentComparer.ForEachBlock(contents, checksum.Append, count, cancellationToken);
+        return checksum.GetCurrentHashAsUInt32();
     }
 
     /// <summary>Goes through an archive once and compares every file on the way.</summary>
@@ -77,7 +91,7 @@ internal sealed class ContentCheck(
         }
         catch (Exception e) when (IsReadError(e))
         {
-            foreach (var file in missing) report(file, ItemStatus.Unreadable, e.Message);
+            foreach (var file in missing) report(new Result(file, ItemStatus.Unreadable, e.Message));
         }
 
         void Read(FolderItem file, Stream stream)
@@ -105,28 +119,31 @@ internal sealed class ContentCheck(
         }
         catch (Exception e) when (IsReadError(e))
         {
-            report(file, ItemStatus.Unreadable, e.Message);
+            report(new Result(file, ItemStatus.Unreadable, e.Message));
         }
 
         if (_hashes.TryAdd(file, hash)) return;
-        if (_hashes.TryRemove(file, out byte[]? otherHash) && hash is not null && otherHash is not null) report(file, Judge(file, hash.AsSpan().SequenceEqual(otherHash)), null);
+        if (!_hashes.TryRemove(file, out byte[]? otherHash) || hash is null || otherHash is null) return;
+        Report(file, _ => hash.AsSpan().SequenceEqual(otherHash), isCounted: true);
     }
 
-    private void Report(FolderItem file, Func<Action<long>, bool> areEqual)
+    /// <param name="isCounted">True if the bytes of the file have been counted already.</param>
+    private void Report(FolderItem file, Func<Action<long>, bool> areEqual, bool isCounted = false)
     {
         long read = 0;
         try
         {
-            report(file, Judge(file, areEqual(Count)), null);
+            bool isEqual = areEqual(Count), isSameText = !isEqual && chosen?.Method == ContentMethod.Text && IsSameText(file);
+            report(new Result(file, isEqual || isSameText ? ItemStatus.Same : FolderCompareOptions.JudgeDates(file.Left, file.Right), IsSameText: isSameText));
         }
         catch (Exception e) when (IsReadError(e))
         {
-            report(file, ItemStatus.Unreadable, e.Message);
+            report(new Result(file, ItemStatus.Unreadable, e.Message));
         }
         finally
         {
             // Files that differ early count as a whole.
-            Interlocked.Add(ref _done, file.Left.Size - read);
+            if (!isCounted) Interlocked.Add(ref _done, file.Left.Size - read);
         }
 
         void Count(long bytes)
@@ -136,7 +153,15 @@ internal sealed class ContentCheck(
         }
     }
 
-    private static ItemStatus Judge(FolderItem file, bool areEqual) => areEqual ? ItemStatus.Same : FolderCompareOptions.JudgeDates(file.Left, file.Right);
+    /// <summary>True if a text comparison of the files would not show any difference.</summary>
+    private bool IsSameText(FolderItem file)
+    {
+        string leftPath = file.GetPath(CompareSide.Left), rightPath = file.GetPath(CompareSide.Right);
+        if (FileKinds.IsAnyBinary(leftPath, rightPath)) return false;
+        var rules = new CompareOptions { Whitespace = chosen!.Whitespace, IgnoreCase = chosen.IgnoreCase };
+        using var session = TextCompareSession.OpenAsync(leftPath, rightPath, rules, null, cancellationToken).GetAwaiter().GetResult();
+        return session.Diff.Hunks.IsEmpty;
+    }
 
     private static bool IsReadError(Exception e) => e is IOException or UnauthorizedAccessException or NotSupportedException;
 }

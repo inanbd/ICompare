@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:folders="clr-namespace:ICompare.Core.Folders;assembly=ICompare.Core"
         xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance viewModels:QuestionViewModel}"
@@ -42,12 +43,85 @@
                           Visibility="{Binding HasFolders, Mode=OneTime, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </DataTemplate>
+
+        <DataTemplate DataType="{x:Type viewModels:SideSummary}">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding Files, Mode=OneTime}" />
+                <TextBlock Text="{Binding Folders, Mode=OneTime}" Margin="0,4" />
+                <TextBlock Text="{Binding Size, Mode=OneTime}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type viewModels:ContentsViewModel}">
+            <StackPanel>
+                <StackPanel.Resources>
+                    <Style x:Key="Hint" TargetType="TextBlock">
+                        <Setter Property="Margin" Value="28,0,0,8" />
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Style>
+                    <Style x:Key="Line" TargetType="Border">
+                        <Setter Property="Height" Value="1" />
+                        <Setter Property="Margin" Value="0,14" />
+                        <Setter Property="Background" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                    </Style>
+                </StackPanel.Resources>
+
+                <!-- What is selected on both sides of a small picture of the comparison -->
+                <Grid Margin="0,4,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                    </Grid.ColumnDefinitions>
+                    <ContentPresenter Content="{Binding Left, Mode=OneTime}" />
+                    <Border Grid.Column="1" Width="132" Height="92" Margin="0,0,28,0" CornerRadius="6" BorderThickness="1.5" SnapsToDevicePixels="True"
+                            BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" Background="{DynamicResource ControlFillColorDefaultBrush}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="14" />
+                                <RowDefinition />
+                            </Grid.RowDefinitions>
+                            <Border Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="4,4,0,0" />
+                            <Border Grid.Row="1" Width="1.5" HorizontalAlignment="Center" Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                            <Border Grid.Row="1" Width="46" Height="34" CornerRadius="17" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Background="{DynamicResource AccentFillColorDefaultBrush}">
+                                <TextBlock Text="=?" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <ContentPresenter Grid.Column="2" Content="{Binding Right, Mode=OneTime}" />
+                </Grid>
+                <TextBlock Text="{Binding CountText, Mode=OneTime}" TextWrapping="Wrap" />
+                <Border Style="{StaticResource Line}" />
+
+                <RadioButton x:Name="BytesButton" Content="Byte by byte" GroupName="Method" Loaded="OnInputLoaded"
+                             IsChecked="{Binding Method, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ContentMethod.Bytes}}" />
+                <TextBlock Text="Finds every difference." Style="{StaticResource Hint}" />
+                <RadioButton x:Name="ChecksumButton" Content="Checksum (CRC)" GroupName="Method"
+                             IsChecked="{Binding Method, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ContentMethod.Checksum}}" />
+                <TextBlock Text="Fast for ZIP and 7z archives, which store the checksum of every file." Style="{StaticResource Hint}" />
+                <RadioButton x:Name="TextButton" Content="By rules, as text" GroupName="Method"
+                             IsChecked="{Binding Method, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ContentMethod.Text}}" />
+                <TextBlock Text="Other line endings or another encoding are no difference. Files that are not text are compared byte by byte." Style="{StaticResource Hint}" />
+                <StackPanel Orientation="Horizontal" Margin="28,0,0,0" IsEnabled="{Binding IsChecked, ElementName=TextButton}">
+                    <ComboBox x:Name="WhitespaceBox" ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                              SelectedValue="{Binding Whitespace}" MinWidth="220" Margin="0,0,16,0" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
+                    <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" VerticalAlignment="Center" />
+                </StackPanel>
+                <Border Style="{StaticResource Line}" />
+
+                <CheckBox x:Name="ResultBox" Content="Show the result in a window" IsChecked="{Binding ShowsResult}" />
+                <CheckBox x:Name="LastTimeBox" Content="Don't ask again" ToolTip="The settings can bring this window back" IsChecked="{Binding IsLastTime}" />
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
 
     <Border Padding="24,20">
         <StackPanel>
             <TextBlock Text="{Binding Title, Mode=OneTime}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
-            <TextBlock Text="{Binding Description, Mode=OneTime}" Margin="0,0,0,12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{Binding Description, Mode=OneTime}" Style="{StaticResource OptionalText}" Margin="0,0,0,12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             <ContentPresenter Content="{Binding}" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
                 <Button x:Name="AcceptButton" Content="{Binding Action, Mode=OneTime}" MinWidth="110" Margin="0,0,8,0" IsDefault="True" IsEnabled="{Binding CanAccept}"

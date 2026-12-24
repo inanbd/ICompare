@@ -4,12 +4,13 @@ using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Folders;
 using ICompare.Core.Servers;
+using ICompare.Core.Settings;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that compares two folders or archives.</summary>
-public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin) : ComparisonViewModel(dialogs, tabs)
+public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin, SettingsFile settings) : ComparisonViewModel(dialogs, tabs)
 {
     private const int MaxRowsToOpen = 2000;
     private const int MaxListedProblems = 10;
@@ -221,8 +222,12 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         static bool IsSame(string path, string other) => string.Equals(path, other, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <param name="items">Files to read in any case, or null for those that have not been compared yet.</param>
-    private async Task CompareContentsAsync(FolderBrowser browser, IReadOnlyList<FolderItem>? items = null)
+    /// <summary>Reads the files that have not been compared yet.</summary>
+    private Task CompareContentsAsync(FolderBrowser browser) => CompareContentsAsync((progress, cancellationToken) => browser.Session.CompareContentsAsync(progress, cancellationToken));
+
+    /// <summary>Reads files in the background, while the user goes on.</summary>
+    /// <returns>False if it was stopped.</returns>
+    private async Task<bool> CompareContentsAsync(Func<IProgress<double>, CancellationToken, Task> compare)
     {
         using var comparing = new CancellationTokenSource();
         _comparing = comparing;
@@ -231,11 +236,13 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         try
         {
             var progress = new Progress<double>(value => ComparingProgress = value);
-            await (items is null ? browser.Session.CompareContentsAsync(progress, comparing.Token) : browser.Session.CompareContentsAsync(items, progress, comparing.Token));
+            await compare(progress, comparing.Token);
+            return true;
         }
         catch (OperationCanceledException)
         {
             // Stopped by the user or replaced by a new comparison. What was not read stays "not compared".
+            return false;
         }
         finally
         {

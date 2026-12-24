@@ -31,19 +31,28 @@ public sealed partial class FolderCompareSession
     public static IEnumerable<FolderItem> WithContents(IEnumerable<FolderItem> items) =>
         items.SelectMany(item => item is FolderNode folder ? EnumerateItems(folder).Prepend(item) : [item]);
 
-    /// <summary>Reads files that are on both sides, even if their sizes and dates are the same.</summary>
-    public Task CompareContentsAsync(IEnumerable<FolderItem> items, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    /// <summary>True for files with contents on both sides that the user cares about.</summary>
+    public static bool HasContents(FolderItem item) => item is not FolderNode && item is { IsLink: false, IsIgnored: false, LeftName: not null, RightName: not null };
+
+    /// <summary>Compares the contents of files that are on both sides, even if their sizes and dates are the same.</summary>
+    public async Task<ContentSummary> CompareContentsAsync(
+        IEnumerable<FolderItem> items, ContentOptions options, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
-        var options = Options with { Mode = FolderCompareMode.Contents };
-        var files = WithContents(items).Where(item => item is not FolderNode && item is { IsLink: false, IsIgnored: false, LeftName: not null, RightName: not null }).ToList();
+        var judge = Options with { Mode = FolderCompareMode.Contents };
+        var files = WithContents(items).Where(HasContents).ToList();
         foreach (var file in files)
         {
             file.Problem = null;
-            file.Parent!.SetStatus(file, options.Judge(file.Left, file.Right));
+
+            // Files of different sizes can still have the same text.
+            file.Parent!.SetStatus(file, ItemStatus.Pending);
+            if (options.Method != ContentMethod.Text) file.Parent.SetStatus(file, judge.Judge(file.Left, file.Right));
         }
 
         Changed?.Invoke(this, FolderChange.Statuses);
-        return ReadPendingAsync(files, progress, cancellationToken, options);
+        await ReadPendingAsync(files, progress, cancellationToken, options);
+        int same = files.Count(file => file.Status == ItemStatus.Same), sameText = files.Count(file => file.IsSameText), unreadable = files.Count(file => file.Status == ItemStatus.Unreadable);
+        return new ContentSummary(same - sameText, sameText, files.Count - same - unreadable, unreadable);
     }
 
     /// <summary>Looks at items again, and at everything in them. Items that were added next to them appear too.</summary>

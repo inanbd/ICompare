@@ -1,3 +1,4 @@
+using ICompare.Core.Folders;
 using ICompare.Core.Servers;
 
 namespace ICompare.Core.Settings;
@@ -10,6 +11,18 @@ public enum Theme
     Dark,
 }
 
+/// <summary>What to do when the user wants the contents of selected files compared.</summary>
+public sealed record ContentSettings
+{
+    /// <summary>True to ask how to compare.</summary>
+    public bool IsAsked { get; init; } = true;
+
+    public ContentOptions Options { get; init; } = new();
+
+    /// <summary>True to show the result in a window.</summary>
+    public bool ShowsResult { get; init; }
+}
+
 /// <summary>What the user chose, apart from what is kept in Windows or Git.</summary>
 public sealed record UserSettings
 {
@@ -17,6 +30,8 @@ public sealed record UserSettings
 
     /// <summary>True to ask GitHub once a day for a newer version.</summary>
     public bool ChecksForUpdates { get; init; } = true;
+
+    public ContentSettings Contents { get; init; } = new();
 
     /// <summary>Servers that the user has signed in to. Passwords are kept elsewhere.</summary>
     public IReadOnlyList<SavedServer> Servers { get; init; } = [];
@@ -38,7 +53,12 @@ public sealed class SettingsFile(string path)
     public UserSettings Read()
     {
         var settings = _file.Read();
-        return settings with { Servers = [.. (settings.Servers ?? []).Where(server => server is { Address: not null, User: not null, KeyFile: not null })] };
+        var contents = settings.Contents ?? new ContentSettings();
+        return settings with
+        {
+            Contents = contents with { Options = contents.Options ?? new ContentOptions() },
+            Servers = [.. (settings.Servers ?? []).Where(server => server is { Address: not null, User: not null, KeyFile: not null })],
+        };
     }
 
     /// <summary>Changes some of the settings and keeps the others.</summary>

@@ -81,6 +81,8 @@ internal sealed class Dialogs : IDialogs
 
     public void ShowError(string message) => MessageBox.Show(message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
 
+    public void ShowMessage(string message) => MessageBox.Show(message, Title, MessageBoxButton.OK, MessageBoxImage.Information);
+
     public void SetClipboardText(string text)
     {
         try
@@ -127,7 +129,7 @@ internal sealed class Dialogs : IDialogs
     public void ShowSettings(UpdateViewModel update)
     {
         string executable = Environment.ProcessPath!;
-        var settings = new SettingsViewModel(this, new Appearance(SettingsFile.Default), new ExplorerMenu(executable), new GitTool(executable), update);
+        var settings = new SettingsViewModel(this, new Appearance(SettingsFile.Default), new ExplorerMenu(executable), new GitTool(executable), SettingsFile.Default, update);
         new SettingsWindow { DataContext = settings, Owner = Application.Current.MainWindow }.ShowDialog();
     }
 }
