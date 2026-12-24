@@ -40,6 +40,11 @@ public sealed class TextEditor
     /// <summary>The current row. It can be a gap, and then the cursor is in the closest line above.</summary>
     public long Row { get; private set; }
 
+    /// <summary>
+    /// How the view breaks lines into parts, or null if it does not. The cursor moves up and down by what is on screen.
+    /// </summary>
+    public RowLayout? Layout { get; set; }
+
     /// <summary>Blocks edits while a long operation runs.</summary>
     public bool IsLocked { get; set; }
 
@@ -102,20 +107,40 @@ public sealed class TextEditor
         MoveTo(GetNeighbour(Selection.Caret, direction, byWord, visibleOnly: true) ?? Selection.Caret, extend);
     }
 
+    /// <summary>Where the current row is on screen, or the part of it with the cursor.</summary>
+    public long GetPosition(RowLayout layout)
+    {
+        var caret = Selection.Caret;
+        return layout.Rows.GetRow(Side, caret.Line) == Row ? layout.GetPosition(Side, caret.Line, caret.Column) : layout.GetStart(Row);
+    }
+
+    /// <param name="rows">How many rows on screen to go down, or up if it is negative.</param>
     public void MoveVertically(long rows, bool extend)
     {
-        var rowMap = Session.Rows;
-        long target = Math.Clamp(Row + rows, 0, rowMap.RowCount - 1);
+        var layout = Layout is { } shown && ReferenceEquals(shown.Rows, Session.Rows) ? shown : new RowLayout(Session);
+        long current = GetPosition(layout), target = Math.Clamp(current + rows, 0, layout.Count - 1);
         int direction = Math.Sign(rows);
-        long found = rowMap.FindRowWithLine(Side, target, direction);
+        long found = layout.FindText(Side, target, direction);
 
         // A long jump that ends in a gap at the edge of the file stops at the last line before it.
-        if (found < 0) found = rowMap.FindRowWithLine(Side, target, -direction);
-        if (found < 0 || (found - Row) * direction < 0) return;
+        if (found < 0) found = layout.FindText(Side, target, -direction);
+        if (found < 0 || (found - current) * direction < 0) return;
 
-        int column = _preferredColumn ?? Display(Selection.Caret.Line).ToColumn(Selection.Caret.Column);
-        int line = rowMap[found].GetLine(Side);
-        MoveTo(new TextPosition(line, Snap(GetText(Side, line), Display(line).ToIndex(column))), extend);
+        if (_preferredColumn is not { } column)
+        {
+            var from = Display(Selection.Caret.Line);
+            int start = from.ToColumn(Selection.Caret.Column);
+            column = start - from.GetParts(layout.Width)[from.FindPart(start, layout.Width)].Start;
+        }
+
+        var (row, index) = layout[found];
+        int line = layout.Rows[row].GetLine(Side);
+        var display = Display(line);
+        var parts = display.GetParts(layout.Width);
+
+        // The place after the last character of a part is already the start of the next one.
+        int last = index == parts.Count - 1 ? parts[index].Length : parts[index].Length - 1;
+        MoveTo(new TextPosition(line, Snap(GetText(Side, line), display.ToIndex(parts[index].Start + Math.Min(column, last)))), extend);
         _preferredColumn = column;
     }
 
@@ -354,7 +379,7 @@ public sealed class TextEditor
         Moved?.Invoke(this, EventArgs.Empty);
     }
 
-    private DisplayLine Display(int line) => new(GetText(Side, line), []);
+    private DisplayLine Display(int line) => DisplayRows.LoadLine(Session, Side, line);
 
     /// <summary>The part of a line that is shown. The cursor cannot go further than that.</summary>
     private string GetText(CompareSide side, int line)

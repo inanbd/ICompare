@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ICompare.App.Controls;
@@ -218,9 +219,13 @@ public sealed class IntegrationTests : WindowTests, IDisposable
                 await WpfFixture.SettleAsync();
                 Assert.Equal(name, file.Read().Theme.ToString());
                 Assert.Equal(name, new Appearance(file).Theme.ToString());
-                Assert.Equal(name == "Dark", IsDark(surface));
-                var color = ((SolidColorBrush)settingsWindow.FindResource("TextFillColorPrimaryBrush")).Color;
-                Assert.Equal(name == "Dark", color.R > 128);
+
+                // Text is bright on a dark background.
+                string state = $"app {Application.Current.ThemeMode}, settings {GetTextColor(settingsWindow)}, window {GetTextColor(window)}, "
+                    + $"surface {GetTextColor(surface)} with {surface.GetValue(TextElement.ForegroundProperty)}, background {GetBackground(surface)}";
+                Assert.True(name == "Dark" == GetTextColor(settingsWindow).R > 128, state);
+                Assert.True(name == "Dark" == GetTextColor(surface).R > 128, state);
+                Assert.True(name == "Dark" == GetBackground(surface) < 128, state);
             }
 
             WpfFixture.Capture(window, "theme-dark");
@@ -234,14 +239,16 @@ public sealed class IntegrationTests : WindowTests, IDisposable
 
         RadioButton GetButton(string name) => Find<RadioButton>(settingsWindow, button => button.Name == name);
 
-        // Looks at a pixel in the middle of the empty space below the text, as it was drawn last.
-        static bool IsDark(FrameworkElement element)
+        static Color GetTextColor(FrameworkElement element) => ((SolidColorBrush)element.FindResource("TextFillColorPrimaryBrush")).Color;
+
+        // The brightness of a pixel in the empty space below the text, as it was drawn last.
+        static byte GetBackground(FrameworkElement element)
         {
             var bitmap = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(element);
             var pixel = new byte[4];
             bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth / 4, bitmap.PixelHeight - 20, 1, 1), pixel, 4, 0);
-            return pixel[0] < 128;
+            return pixel[0];
         }
     });
 

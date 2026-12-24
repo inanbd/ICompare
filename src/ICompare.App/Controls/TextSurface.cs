@@ -23,6 +23,9 @@ public abstract class TextSurface : RowSurface
     private const double TextMargin = 4;
     private const int MaxIrregularLength = 4000;
 
+    /// <summary>In cells. Narrower panes cut lines off, instead of having one word in every row.</summary>
+    private const int MinPartWidth = 12;
+
     public static readonly DependencyProperty EditorProperty = DependencyProperty.Register(
         nameof(Editor), typeof(TextEditor), typeof(TextSurface),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnEditorChanged));
@@ -31,15 +34,19 @@ public abstract class TextSurface : RowSurface
         nameof(Matches), typeof(IReadOnlyDictionary<CompareSide, SearchResult>), typeof(TextSurface),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty BreaksLinesProperty = DependencyProperty.Register(
+        nameof(BreaksLines), typeof(bool), typeof(TextSurface),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender, (element, _) => ((TextSurface)element).UpdateScrollRange()));
+
     private readonly DrawingVisual _caret = new();
     private readonly DispatcherTimer _caretTimer = new();
     private Band[] _bands = [];
     private ITextSession? _shownSession;
-    private RowMap? _shownRows;
+    private RowLayout? _layout;
     private TextSelection _shownSelection;
     private DisplayRows? _rows;
     private int _longestLine;
-    private (long Row, int Index) _dragged;
+    private (long Position, int Index) _dragged;
 
     protected TextSurface()
         : base("Cascadia Mono, Consolas, Courier New")
@@ -66,9 +73,18 @@ public abstract class TextSurface : RowSurface
         set => SetValue(MatchesProperty, value);
     }
 
-    protected override long RowCount => Session?.Rows.RowCount ?? 0;
+    /// <summary>Shows long lines in several rows instead of cutting them off. Only for documents, which are not that large.</summary>
+    public bool BreaksLines
+    {
+        get => (bool)GetValue(BreaksLinesProperty);
+        set => SetValue(BreaksLinesProperty, value);
+    }
 
-    protected override long CurrentRow => Editor?.Row ?? 0;
+    public override bool HasHorizontalScrollBar => !BreaksLines;
+
+    protected override long RowCount => _layout?.Count ?? 0;
+
+    protected override long CurrentRow => Editor is { } editor && _layout is { } layout ? editor.GetPosition(layout) : 0;
 
     protected ITextSession? Session => Editor?.Session;
 
@@ -101,31 +117,51 @@ public abstract class TextSurface : RowSurface
     /// <summary>Picks up the session's current rows, keeping the same lines on screen. Returns false if nothing changed.</summary>
     private bool Refresh()
     {
-        if (ReferenceEquals(_shownSession, Session) && ReferenceEquals(_shownRows, Session?.Rows)) return false;
-        var (side, line, offset) = FindAnchor();
-        if (!ReferenceEquals(_shownSession, Session)) _longestLine = 0;
-        _shownSession = Session;
-        _shownRows = Session?.Rows;
-        _rows = Session is null ? null : new DisplayRows(Session);
+        if (ReferenceEquals(_shownSession, Session) && ReferenceEquals(_layout?.Rows, Session?.Rows)) return false;
         UpdateScrollRange();
-        if (line >= 0) TopRow = Session!.Rows.GetRow(side, line) - offset;
         return true;
     }
 
-    /// <summary>Picks a line that should stay where it is: the one with the cursor if it is visible, or else the first one.</summary>
-    /// <returns>The line, or -1 if there is none, and how many rows it is below the top.</returns>
-    private (CompareSide Side, int Line, double Offset) FindAnchor()
+    /// <summary>Arranges the rows again if there are others, or if lines have to be broken at other places.</summary>
+    private void UpdateLayoutOfRows()
     {
-        if (_shownRows is not { } rows || !ReferenceEquals(_shownSession, Session) || Editor is not { } editor) return (default, -1, 0);
+        // Before there is a size, breaking lines would only be a waste of time.
+        int? width = BreaksLines && ActualWidth > 0 ? Math.Max(MinPartWidth, (int)GetColumns()) : null;
+        bool isSameSession = ReferenceEquals(_shownSession, Session), hasSameRows = isSameSession && ReferenceEquals(_layout?.Rows, Session?.Rows);
+        if (hasSameRows && _layout?.Width == width) return;
+
+        var (side, line, index, offset) = isSameSession ? FindAnchor() : (default, -1, 0, 0);
+        if (!isSameSession) _longestLine = 0;
+        if (!hasSameRows) _rows = Session is null ? null : new DisplayRows(Session);
+        _shownSession = Session;
+        _layout = Session is null ? null : new RowLayout(Session, width);
+        if (_layout is null) return;
+        Editor!.Layout = _layout;
+        ((TextOverview)Overview!).Layout = _layout;
+        base.UpdateScrollRange();
+        if (line >= 0) TopRow = _layout.GetPosition(side, line, index) - offset;
+    }
+
+    /// <summary>Picks a place in the text that should stay where it is: the cursor if it is visible, or else the first line.</summary>
+    /// <returns>The line, or -1 if there is none, the character in it, and how many rows it is below the top.</returns>
+    private (CompareSide Side, int Line, int Index, double Offset) FindAnchor()
+    {
+        if (_layout is not { } layout || Editor is not { } editor) return (default, -1, 0, 0);
         var side = editor.Side;
-        double top = Math.Min(TopRow, rows.RowCount - 1);
-        long row = Math.Min(rows.RowCount - 1, rows.GetRow(side, _shownSelection.Caret.Line));
-        if (side != _shownSelection.Side || row < top || row >= top + ViewportRows || rows[row].GetLine(side) < 0)
+        double top = Math.Min(TopRow, layout.Count - 1);
+        var caret = _shownSelection.Caret;
+        if (side == _shownSelection.Side && layout.Rows.GetRow(side, caret.Line) is var row && row < layout.Rows.RowCount && layout.Rows[row].GetLine(side) >= 0)
         {
-            row = rows.FindRowWithLine(side, (long)top, 1);
+            long position = layout.GetPosition(side, caret.Line, caret.Column);
+            if (position >= top && position < top + ViewportRows) return (side, caret.Line, caret.Column, position - top);
         }
 
-        return row < 0 ? (side, -1, 0) : (side, rows[row].GetLine(side), row - top);
+        long first = layout.FindText(side, (long)top, 1);
+        if (first < 0) return (side, -1, 0, 0);
+        var (firstRow, part) = layout[first];
+        int line = layout.Rows[firstRow].GetLine(side);
+        int index = part == 0 || _rows![firstRow].GetLine(side) is not { } display ? 0 : display.ToIndex(display.GetParts(layout.Width)[part].Start);
+        return (side, line, index, first - top);
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
@@ -138,14 +174,19 @@ public abstract class TextSurface : RowSurface
     protected override void UpdateScrollRange()
     {
         _bands = ArrangeBands();
+        UpdateLayoutOfRows();
         base.UpdateScrollRange();
         UpdateHorizontalRange();
     }
 
     private void UpdateHorizontalRange()
     {
-        SetColumns(_bands.SelectMany(band => band.Panes).Min(GetColumns), _longestLine);
+        SetColumns(GetColumns(), BreaksLines ? 0 : _longestLine);
+        if (BreaksLines) HorizontalOffset = 0;
     }
+
+    /// <summary>How many characters fit into every pane.</summary>
+    private double GetColumns() => _bands.SelectMany(band => band.Panes).Min(GetColumns);
 
     /// <summary>How many characters fit into a pane.</summary>
     private double GetColumns(Pane pane) => Math.Max(1, Math.Floor(pane.Text.Width / CharWidth) - 1);
@@ -195,8 +236,8 @@ public abstract class TextSurface : RowSurface
         return null;
     }
 
-    /// <summary>The row at a height in a band, or the closest one.</summary>
-    protected long GetRow(Point position, Rect area) =>
+    /// <summary>The row on screen at a height in a band, or the closest one.</summary>
+    private long GetPosition(Point position, Rect area) =>
         Math.Clamp((long)TopRow + (long)Math.Floor((position.Y - area.Y) / RowHeight), 0, Math.Max(0, RowCount - 1));
 
     private bool IsBelowRows(Point position, Rect area) => position.Y - area.Y >= (RowCount - TopRow) * RowHeight;
@@ -236,9 +277,10 @@ public abstract class TextSurface : RowSurface
             foreach (var pane in band.Panes) drawing.DrawRectangle(colors.Background, null, pane.Text);
 
             long last = Math.Min(RowCount - 1, first + (long)Math.Ceiling(band.Area.Height / RowHeight));
-            for (long index = first; index <= last; index++)
+            for (long position = first; position <= last; position++)
             {
-                double y = band.Area.Y + (index - first) * RowHeight;
+                double y = band.Area.Y + (position - first) * RowHeight;
+                var (index, part) = _layout![position];
                 var row = _rows[index];
                 if (row.Row.Kind == RowKind.Hidden)
                 {
@@ -250,11 +292,11 @@ public abstract class TextSurface : RowSurface
 
                 foreach (var pane in band.Panes)
                 {
-                    DrawPane(drawing, colors, pane, row, editor, index, y);
+                    DrawPane(drawing, colors, pane, row, part, editor.Row == index, editor.Selection, y);
                     longest = Math.Max(longest, row.GetLine(pane.Side)?.Text.Length ?? 0);
                 }
 
-                DrawExtras(drawing, colors, band, row.Row, index, y);
+                if (part == 0) DrawExtras(drawing, colors, band, row.Row, index, y);
             }
 
             DrawHunkFrame(drawing, colors, band, editor.Row);
@@ -262,7 +304,7 @@ public abstract class TextSurface : RowSurface
         }
 
         DrawCaret(colors, editor);
-        if (longest != _longestLine)
+        if (longest != _longestLine && !BreaksLines)
         {
             // Lines are measured as they come into view, so the scroll range grows while scrolling.
             _longestLine = longest;
@@ -270,40 +312,44 @@ public abstract class TextSurface : RowSurface
         }
     }
 
-    private void DrawPane(DrawingContext drawing, DiffColors colors, Pane pane, DisplayRow row, TextEditor editor, long index, double y)
+    /// <param name="part">Which part of the lines to draw. The other side can have more of them.</param>
+    private void DrawPane(DrawingContext drawing, DiffColors colors, Pane pane, DisplayRow row, int part, bool isCurrent, TextSelection selection, double y)
     {
-        bool isCurrent = editor.Row == index;
         var area = new Rect(pane.Text.X, y, pane.Text.Width, RowHeight);
         if (GetBackground(colors, row.Row, pane.Side) is { } background) drawing.DrawRectangle(background, null, area);
         if (isCurrent) drawing.DrawRectangle(colors.CurrentRow, null, area);
-        if (row.GetLine(pane.Side) is not { } line) return;
+        if (row.GetLine(pane.Side) is not { } line || line.GetParts(_layout!.Width) is var parts && part >= parts.Count) return;
 
         int number = row.Row.GetLine(pane.Side);
         var numberText = Format((number + 1).ToString(CultureInfo.InvariantCulture), isCurrent ? colors.Text : colors.LineNumber);
         double textY = y + (RowHeight - numberText.Height) / 2;
-        drawing.PushClip(new RectangleGeometry(new Rect(pane.Gutter.X, y, pane.Gutter.Width, RowHeight)));
-        drawing.DrawText(numberText, new Point(pane.Gutter.Right - MarkWidth - GutterPadding - numberText.Width, textY));
-        var (sign, brush) = GetSign(colors, row.Row, pane.Side);
-        if (sign.Length > 0) drawing.DrawText(Format(sign, brush), new Point(pane.Gutter.Right - MarkWidth - 2, textY));
-        drawing.Pop();
+        if (part == 0)
+        {
+            drawing.PushClip(new RectangleGeometry(new Rect(pane.Gutter.X, y, pane.Gutter.Width, RowHeight)));
+            drawing.DrawText(numberText, new Point(pane.Gutter.Right - MarkWidth - GutterPadding - numberText.Width, textY));
+            var (sign, brush) = GetSign(colors, row.Row, pane.Side);
+            if (sign.Length > 0) drawing.DrawText(Format(sign, brush), new Point(pane.Gutter.Right - MarkWidth - 2, textY));
+            drawing.Pop();
+        }
 
         drawing.PushClip(new RectangleGeometry(area));
-        DrawText(drawing, colors, line, GetHighlight(colors, row.Row, pane.Side), pane, number, editor.Selection, area, textY);
+        DrawText(drawing, colors, line, parts[part], GetHighlight(colors, row.Row, pane.Side), pane, number, selection, area, textY);
         drawing.Pop();
     }
 
+    /// <param name="part">What is in this row, if the line is broken into parts.</param>
     private void DrawText(
-        DrawingContext drawing, DiffColors colors, DisplayLine line, Brush highlight, Pane pane, int number, TextSelection selection,
+        DrawingContext drawing, DiffColors colors, DisplayLine line, TextSpan part, Brush highlight, Pane pane, int number, TextSelection selection,
         Rect area, double textY)
     {
         var side = pane.Side;
         var origin = new Point(GetTextX(pane), textY);
-        int visibleStart = 0, visibleEnd = Math.Min(line.Text.Length, MaxIrregularLength);
+        int visibleStart = part.Start, visibleEnd = Math.Min(part.End, part.Start + MaxIrregularLength);
         if (line.IsUniform)
         {
             // Every character has the same width, so only the visible part of a long line is drawn.
-            visibleStart = Math.Min((int)HorizontalOffset, line.Text.Length);
-            visibleEnd = Math.Min(line.Text.Length, visibleStart + (int)(area.Width / CharWidth) + 2);
+            visibleStart = Math.Min(part.Start + (int)HorizontalOffset, part.End);
+            visibleEnd = Math.Min(part.End, visibleStart + (int)(area.Width / CharWidth) + 2);
         }
 
         var text = visibleStart < visibleEnd ? Format(line.Text[visibleStart..visibleEnd], colors.Text) : null;
@@ -314,15 +360,15 @@ public abstract class TextSurface : RowSurface
             int from = number == selection.Start.Line ? selection.Start.Column : 0;
             int to = number == selection.End.Line ? selection.End.Column : line.Length;
             Fill(colors.Selection, line.ToColumns(new TextSpan(from, Math.Max(0, to - from))));
-            if (number < selection.End.Line)
+            if (number < selection.End.Line && part.End == line.Text.Length)
             {
                 // Show that the line break is part of the selection.
-                double end = origin.X + GetWidth(line, line.ToColumn(line.Length));
+                double end = origin.X + GetWidth(line, part.Start, line.ToColumn(line.Length));
                 drawing.DrawRectangle(colors.Selection, null, new Rect(end, area.Y, CharWidth / 2, RowHeight));
             }
         }
 
-        if (text is not null) drawing.DrawText(text, new Point(origin.X + visibleStart * CharWidth, textY));
+        if (text is not null) drawing.DrawText(text, new Point(origin.X + (visibleStart - part.Start) * CharWidth, textY));
 
         void Fill(Brush brush, TextSpan columns)
         {
@@ -330,11 +376,11 @@ public abstract class TextSurface : RowSurface
             if (from >= to) return;
             if (line.IsUniform)
             {
-                drawing.DrawRectangle(brush, null, new Rect(origin.X + from * CharWidth, area.Y, (to - from) * CharWidth, RowHeight));
+                drawing.DrawRectangle(brush, null, new Rect(origin.X + (from - part.Start) * CharWidth, area.Y, (to - from) * CharWidth, RowHeight));
             }
             else
             {
-                drawing.DrawGeometry(brush, null, text!.BuildHighlightGeometry(origin, from, to - from));
+                drawing.DrawGeometry(brush, null, text!.BuildHighlightGeometry(origin, from - visibleStart, to - from));
             }
         }
     }
@@ -347,10 +393,11 @@ public abstract class TextSurface : RowSurface
     private void DrawHunkFrame(DrawingContext drawing, DiffColors colors, Band band, long row)
     {
         var rows = Session!.Rows;
-        int hunk = row < RowCount ? rows[row].Hunk : -1;
+        int hunk = row < rows.RowCount ? rows[row].Hunk : -1;
         if (hunk < 0) return;
-        double top = band.Area.Y + (rows.GetHunkRow(hunk) - TopRow) * RowHeight;
-        double bottom = top + rows.GetHunkRowCount(hunk) * RowHeight;
+        long first = rows.GetHunkRow(hunk);
+        double top = band.Area.Y + (_layout!.GetStart(first) - TopRow) * RowHeight;
+        double bottom = band.Area.Y + (_layout.GetStart(first + rows.GetHunkRowCount(hunk)) - TopRow) * RowHeight;
         foreach (double edge in (ReadOnlySpan<double>)[top, bottom - 1])
         {
             if (edge >= band.Area.Y - 1 && edge <= band.Area.Bottom) drawing.DrawRectangle(colors.Accent, null, new Rect(band.Area.X, edge, band.Area.Width, 1));
@@ -362,12 +409,15 @@ public abstract class TextSurface : RowSurface
     {
         using var drawing = _caret.RenderOpen();
         if (!IsKeyboardFocused) return;
-        long row = Session!.Rows.GetRow(editor.Side, editor.Selection.Caret.Line);
-        if (row < TopRow || row > TopRow + ViewportRows + 1 || row >= RowCount || _rows![row].GetLine(editor.Side) is not { } line) return;
+        var caret = editor.Selection.Caret;
+        long row = Session!.Rows.GetRow(editor.Side, caret.Line);
+        if (row >= Session.Rows.RowCount || _layout!.GetPosition(editor.Side, caret.Line, caret.Column) is var position
+            && (position < TopRow || position > TopRow + ViewportRows + 1)) return;
+        if (_rows![row].GetLine(editor.Side) is not { } line) return;
 
         var pane = GetPane(editor.Side);
-        double x = GetTextX(pane) + GetWidth(line, line.ToColumn(editor.Selection.Caret.Column));
-        double y = pane.Text.Y + (row - TopRow) * RowHeight;
+        double x = GetTextX(pane) + GetX(line, line.ToColumn(caret.Column));
+        double y = pane.Text.Y + (position - TopRow) * RowHeight;
         if (x < pane.Text.X || x > pane.Text.Right || y >= pane.Text.Bottom) return;
         double width = Math.Max(1, SystemParameters.CaretWidth);
         drawing.PushClip(new RectangleGeometry(pane.Text));
@@ -409,19 +459,30 @@ public abstract class TextSurface : RowSurface
     /// <summary>Where the first character of every line in a pane is drawn.</summary>
     private double GetTextX(Pane pane) => pane.Text.X + TextMargin - HorizontalOffset * CharWidth;
 
-    /// <summary>The distance from the start of a line to a column.</summary>
-    private double GetWidth(DisplayLine line, int column) => line.IsUniform
-        ? column * CharWidth
-        : Format(line.Text[..Math.Min(column, MaxIrregularLength)], Brushes.Black).WidthIncludingTrailingWhitespace;
+    /// <summary>The distance between two columns of a line.</summary>
+    private double GetWidth(DisplayLine line, int from, int to) => line.IsUniform
+        ? (to - from) * CharWidth
+        : Format(line.Text[from..Math.Min(to, from + MaxIrregularLength)], Brushes.Black).WidthIncludingTrailingWhitespace;
+
+    /// <summary>The distance to a column from the start of the row that it is in.</summary>
+    private double GetX(DisplayLine line, int column) => GetWidth(line, line.GetParts(_layout!.Width)[line.FindPart(column, _layout.Width)].Start, column);
 
     protected override bool ScrollToCurrent()
     {
-        if (Editor is not { } editor || _rows is null || editor.Row >= RowCount || !base.ScrollToCurrent()) return false;
+        if (Editor is not { } editor || _rows is null || _layout is not { } layout || editor.Row >= layout.Rows.RowCount || !base.ScrollToCurrent()) return false;
 
         var caret = editor.Selection.Caret;
         long row = editor.Row;
+        if (BreaksLines)
+        {
+            // Show all of a long paragraph if there is enough room.
+            long start = layout.GetStart(row), end = layout.GetStart(row + 1);
+            if (end - start <= ViewportRows && end > TopRow + ViewportRows) TopRow = end - ViewportRows;
+            return true;
+        }
+
         if (_rows[row].GetLine(editor.Side) is not { } line || _rows[row].Row.GetLine(editor.Side) != caret.Line) return true;
-        double column = GetWidth(line, line.ToColumn(caret.Column)) / CharWidth;
+        double column = GetX(line, line.ToColumn(caret.Column)) / CharWidth;
         _longestLine = Math.Max(_longestLine, (int)Math.Ceiling(column));
         UpdateHorizontalRange();
         double columns = GetColumns(GetPane(editor.Side));
@@ -433,15 +494,22 @@ public abstract class TextSurface : RowSurface
     /// <summary>The character boundary closest to a point, in the row at that height.</summary>
     private int GetIndex(Point position, Pane pane)
     {
-        if (_rows![GetRow(position, pane.Text)].GetLine(pane.Side) is not { } line) return 0;
-        double x = position.X - GetTextX(pane);
-        if (line.IsUniform) return line.ToIndex((int)Math.Round(x / CharWidth));
+        var (row, index) = _layout![GetPosition(position, pane.Text)];
+        if (_rows![row].GetLine(pane.Side) is not { } line) return 0;
+        var parts = line.GetParts(_layout.Width);
+        if (index >= parts.Count) return line.Length;
 
-        int low = 0, high = Math.Min(line.Text.Length, MaxIrregularLength);
+        // The place after the last character of a part is already the start of the next one.
+        var part = parts[index];
+        int start = part.Start, last = index == parts.Count - 1 ? part.End : part.End - 1;
+        double x = position.X - GetTextX(pane);
+        if (line.IsUniform) return line.ToIndex(Math.Clamp(start + (int)Math.Round(x / CharWidth), start, last));
+
+        int low = start, high = Math.Min(last, start + MaxIrregularLength);
         while (low < high)
         {
             int middle = (low + high) / 2;
-            if ((GetWidth(line, middle) + GetWidth(line, middle + 1)) / 2 < x) low = middle + 1;
+            if ((GetWidth(line, start, middle) + GetWidth(line, start, middle + 1)) / 2 < x) low = middle + 1;
             else high = middle;
         }
 
@@ -453,9 +521,11 @@ public abstract class TextSurface : RowSurface
     {
         long row = Session!.Rows.GetRow(side, line);
         var display = _rows![row].GetLine(side)!;
-        double start = GetWidth(display, display.ToColumn(index)), end = GetWidth(display, display.ToColumn(index + 1));
+        int column = display.ToColumn(index);
         var pane = GetPane(side);
-        return new Rect(GetTextX(pane) + start, pane.Text.Y + (row - TopRow) * RowHeight, end - start, RowHeight);
+        return new Rect(
+            GetTextX(pane) + GetX(display, column), pane.Text.Y + (_layout!.GetPosition(side, line, index) - TopRow) * RowHeight,
+            GetWidth(display, column, display.ToColumn(index + 1)), RowHeight);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -471,7 +541,7 @@ public abstract class TextSurface : RowSurface
     {
         if (Session is not { } session || Editor is not { } editor || FindBand(position) is not { } band) return false;
         if (IsBelowRows(position, band.Area)) return false;
-        long row = GetRow(position, band.Area);
+        long clicked = GetPosition(position, band.Area), row = _layout![clicked].Row;
         if (session.Rows[row].Kind == RowKind.Hidden)
         {
             if (clicks == 2) HiddenLinesRequested?.Invoke(this, row);
@@ -481,7 +551,7 @@ public abstract class TextSurface : RowSurface
 
         if (PressExtra(position, row) || IsExtra(position) || FindPane(position) is not { } pane) return false;
         bool isGutter = position.X < pane.Text.X;
-        _dragged = (row, GetIndex(position, pane));
+        _dragged = (clicked, GetIndex(position, pane));
         editor.SetCaret(pane.Side, row, _dragged.Index, extend);
         if (extend || session.Rows[row].GetLine(pane.Side) < 0) return true;
         if (isGutter || clicks == 3) editor.SelectLine();
@@ -497,7 +567,7 @@ public abstract class TextSurface : RowSurface
         if (Editor is not { } editor || IsExtra(position) || FindPane(position) is not { } pane) return;
 
         // Keep the selection if it was clicked, so that the menu applies to it.
-        long row = GetRow(position, pane.Text);
+        long row = _layout![GetPosition(position, pane.Text)].Row;
         var clicked = new TextPosition(Session!.Rows[row].GetLine(pane.Side), GetIndex(position, pane));
         var selection = editor.Selection;
         if (pane.Side != selection.Side || clicked < selection.Start || clicked > selection.End) editor.SetCaret(pane.Side, row, clicked.Column, false);
@@ -509,7 +579,7 @@ public abstract class TextSurface : RowSurface
         if (IsMouseCaptured) return;
         var position = e.GetPosition(this);
         bool isText = Session is not null && FindPane(position) is { } pane && pane.Text.Contains(position)
-            && !IsBelowRows(position, pane.Text) && Session.Rows[GetRow(position, pane.Text)].Kind != RowKind.Hidden;
+            && !IsBelowRows(position, pane.Text) && Session.Rows[_layout![GetPosition(position, pane.Text)].Row].Kind != RowKind.Hidden;
         Cursor = isText ? Cursors.IBeam : GetExtraCursor(position);
     }
 
@@ -520,12 +590,12 @@ public abstract class TextSurface : RowSurface
     {
         if (Editor is not { } editor || RowCount == 0) return;
         var pane = GetPane(editor.Side);
-        var target = (GetRow(position, pane.Text), GetIndex(position, pane));
+        var target = (Position: GetPosition(position, pane.Text), Index: GetIndex(position, pane));
 
         // WPF also reports a move after every redraw.
         if (target == _dragged) return;
         _dragged = target;
-        editor.SetCaret(editor.Side, target.Item1, target.Item2, extend: true);
+        editor.SetCaret(editor.Side, _layout![target.Position].Row, target.Index, extend: true);
     }
 
     protected override void OnTextInput(TextCompositionEventArgs e)
@@ -589,7 +659,7 @@ public abstract class TextSurface : RowSurface
 
         protected override string GetNameCore()
         {
-            if (owner._rows is null || owner.Editor is not { } editor || editor.Row >= owner.RowCount) return "Comparison";
+            if (owner._rows is null || owner.Editor is not { } editor || editor.Row >= editor.Session.Rows.RowCount) return "Comparison";
             var row = owner._rows[editor.Row];
             return row.Row.Kind == RowKind.Hidden ? $"{row.Row.HiddenLines} equal lines, not shown" : owner.Describe(row);
         }

@@ -37,25 +37,43 @@ public abstract class Overview
 internal sealed class TextOverview : Overview
 {
     private readonly ITextSession _session;
+    private RowLayout _layout;
 
     public TextOverview(ITextSession session)
     {
         _session = session;
+        _layout = new RowLayout(session);
         session.Changed += OnChanged;
     }
 
-    public override long RowCount => _session.Rows.RowCount;
+    /// <summary>Where the rows are on screen.</summary>
+    public RowLayout Layout
+    {
+        // After a change, the view may not have made a new one yet.
+        private get => ReferenceEquals(_layout.Rows, _session.Rows) ? _layout : _layout = new RowLayout(_session);
+        set
+        {
+            _layout = value;
+            OnChanged(this, EventArgs.Empty);
+        }
+    }
+
+    public override long RowCount => Layout.Count;
 
     public override int HunkCount => _session.Rows.HunkCount;
 
     public override IEnumerable<int> UrgentHunks =>
         _session is MergeSession { OpenCount: > 0 } merge ? Enumerable.Range(0, merge.Hunks.Length).Where(hunk => merge.Hunks[hunk].IsOpen) : [];
 
-    public override long GetHunkRow(int hunk) => _session.Rows.GetHunkRow(hunk);
+    public override long GetHunkRow(int hunk) => Layout.GetStart(_session.Rows.GetHunkRow(hunk));
 
-    public override long GetHunkRowCount(int hunk) => _session.Rows.GetHunkRowCount(hunk);
+    public override long GetHunkRowCount(int hunk)
+    {
+        long row = _session.Rows.GetHunkRow(hunk);
+        return Layout.GetStart(row + _session.Rows.GetHunkRowCount(hunk)) - Layout.GetStart(row);
+    }
 
-    public override int FindHunkAfter(long row) => _session.Rows.FindHunkAfter(row);
+    public override int FindHunkAfter(long row) => _session.Rows.FindHunkAfter(row < 0 ? row : Layout[row].Row);
 
     public override Brush GetMark(DiffColors colors, int hunk) => _session switch
     {

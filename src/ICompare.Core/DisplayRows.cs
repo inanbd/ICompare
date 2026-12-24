@@ -8,13 +8,16 @@ namespace ICompare.Core;
 public sealed class DisplayLine
 {
     private const int TabWidth = 4;
+    private const string CellBorder = " │ ";
 
     private readonly int[]? _columns; // Column of each character and of the end. Null if it equals the index.
+    private (int Width, TextSpan[] Parts)? _parts;
 
     /// <param name="text">The original line, or its beginning.</param>
     /// <param name="highlights">Ranges of <paramref name="text"/> that differ from the other side.</param>
     /// <param name="isCut">True if the line goes on after <paramref name="text"/>.</param>
-    public DisplayLine(string text, IReadOnlyList<TextSpan> highlights, bool isCut = false)
+    /// <param name="hasCells">True if tabs separate the cells of a table.</param>
+    public DisplayLine(string text, IReadOnlyList<TextSpan> highlights, bool isCut = false, bool hasCells = false)
     {
         Length = text.Length;
         IsUniform = true;
@@ -26,7 +29,8 @@ public sealed class DisplayLine
             char c = text[i];
             if (c == '\t')
             {
-                output.Append(' ', TabWidth - output.Length % TabWidth);
+                if (hasCells) output.Append(CellBorder);
+                else output.Append(' ', TabWidth - output.Length % TabWidth);
             }
             else if (c < ' ')
             {
@@ -36,9 +40,7 @@ public sealed class DisplayLine
             else
             {
                 output.Append(c);
-
-                // Past Latin Extended-A, common programming fonts fall back to fonts with other widths.
-                if (c >= 0x180 || c is >= '\x7F' and < '\xA0' or '\xAD') IsUniform = false;
+                if (c >= '\x7F' && !IsUsual(c)) IsUniform = false;
             }
         }
 
@@ -74,6 +76,78 @@ public sealed class DisplayLine
     }
 
     public TextSpan ToColumns(TextSpan span) => new(ToColumn(span.Start), ToColumn(span.End) - ToColumn(span.Start));
+
+    /// <summary>Breaks the text into parts that fit into a width, between words if possible.</summary>
+    /// <param name="width">How many cells of a monospaced font fit into a row, or null for any number.</param>
+    /// <returns>At least one part. Spaces at the end of a part may not fit.</returns>
+    public IReadOnlyList<TextSpan> GetParts(int? width)
+    {
+        // Rows are drawn again and again with the same width.
+        if (_parts is { } known && known.Width == (width ?? int.MaxValue)) return known.Parts;
+        TextSpan[] parts = width is null || (IsUniform && Text.Length <= width) ? [new TextSpan(0, Text.Length)] : [.. Break(width.Value)];
+        _parts = (width ?? int.MaxValue, parts);
+        return parts;
+    }
+
+    private IEnumerable<TextSpan> Break(int width)
+    {
+        // Where the part begins, where it could end, and how much room everything until there needs.
+        int start = 0, end = 0, used = 0, usedAtEnd = 0;
+        for (int i = 0; i < Text.Length;)
+        {
+            int length = char.IsHighSurrogate(Text[i]) && i + 1 < Text.Length ? 2 : 1;
+            int cells = GetCells(Text[i]);
+            if (used + cells > width && Text[i] != ' ' && i > start)
+            {
+                // A word that is longer than a row has to be broken somewhere.
+                if (end == start) (end, usedAtEnd) = (i, used);
+                yield return new TextSpan(start, end - start);
+                used -= usedAtEnd;
+                (start, usedAtEnd) = (end, 0);
+                continue;
+            }
+
+            used += cells;
+            i += length;
+            if (IsBreak(Text[i - 1]) || (i < Text.Length && IsWide(Text[i]) && IsWide(Text[i - 1]))) (end, usedAtEnd) = (i, used);
+        }
+
+        yield return new TextSpan(start, Text.Length - start);
+
+        static bool IsBreak(char c) => c is ' ' or '-' or '/' or '—' or '│';
+    }
+
+    /// <summary>Which part has the character at a column. Between two parts, it is the one that follows.</summary>
+    public int FindPart(int column, int? width)
+    {
+        var parts = GetParts(width);
+        int part = parts.Count - 1;
+        while (part > 0 && parts[part].Start > column) part--;
+        return part;
+    }
+
+    /// <summary>True for characters that all common programming fonts have, with the usual width.</summary>
+    private static bool IsUsual(char c) => c switch
+    {
+        '\x7F' or '\xAD' => false,
+        < '\xA0' => c < '\x7F',
+        < '\u0180' => true,
+
+        // Greek and Cyrillic.
+        >= '\u0384' and <= '\u03CE' or >= '\u0400' and <= '\u045F' => true,
+
+        // Punctuation, symbols, arrows, lines and blocks.
+        '–' or '—' or '‘' or '’' or '‚' or '“' or '”' or '„' or '†' or '‡' or '•' or '…' or '‰' or '‹' or '›' or '€' or '™' => true,
+        '←' or '↑' or '→' or '↓' or '−' or '≠' or '≤' or '≥' or '≈' or '∞' or '│' or '─' => true,
+        _ => false,
+    };
+
+    /// <summary>About how many cells a character needs, if it is not one of the usual ones.</summary>
+    private static int GetCells(char c) => IsWide(c) || char.IsHighSurrogate(c) ? 2 : char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark ? 0 : 1;
+
+    /// <summary>True for Chinese, Japanese and Korean characters, which can also be separated anywhere.</summary>
+    private static bool IsWide(char c) =>
+        c is >= '\u1100' and <= '\u115F' or >= '\u2E80' and <= '\uA4CF' or >= '\uAC00' and <= '\uD7A3' or >= '\uF900' and <= '\uFAFF' or >= '\uFF00' and <= '\uFF60';
 }
 
 /// <summary>One row of the side-by-side view. A side is null where it has no line.</summary>
@@ -108,6 +182,20 @@ public sealed class DisplayRows(ITextSession session)
         }
     }
 
+    /// <summary>Loads a line without what differs in it. Returns an empty one if it cannot be read.</summary>
+    internal static DisplayLine LoadLine(ITextSession session, CompareSide side, int line)
+    {
+        try
+        {
+            var document = session.GetDocument(side);
+            return new DisplayLine(document.GetLineText(line, MaxLineBytes), [], document.GetLineLength(line) > MaxLineBytes, session.HasCells);
+        }
+        catch (IOException)
+        {
+            return new DisplayLine("", []);
+        }
+    }
+
     private DisplayRow Load(DiffRow row)
     {
         try
@@ -136,7 +224,7 @@ public sealed class DisplayRows(ITextSession session)
             return (document.GetLineText(line, MaxLineBytes), document.GetLineLength(line) > MaxLineBytes);
         }
 
-        static DisplayLine? Prepare((string? Text, bool IsCut) line, IReadOnlyList<TextSpan> spans) =>
-            line.Text is null ? null : new DisplayLine(line.Text, spans, line.IsCut);
+        DisplayLine? Prepare((string? Text, bool IsCut) line, IReadOnlyList<TextSpan> spans) =>
+            line.Text is null ? null : new DisplayLine(line.Text, spans, line.IsCut, session.HasCells);
     }
 }
