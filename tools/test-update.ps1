@@ -1,14 +1,22 @@
 <#
 .SYNOPSIS
-Starts the version before a release, lets it find the release on GitHub, and clicks "Update", like a user would.
+Starts an old version, lets it find a new one, and clicks "Update", like a user would.
 Tries it with the portable program, and installed for one user and for all users.
 Only for computers that are thrown away afterwards.
+.DESCRIPTION
+With -Tag, both versions come from GitHub: the release with this tag, and the one before it.
+With -Old and -New, they come from folders that build-release.ps1 has made, and this computer plays the part of GitHub.
 #>
-param([Parameter(Mandatory)] [string] $Tag, [string] $Repository = 'inanbd/ICompare', [string] $Screenshots = 'screenshots')
+param(
+    [Parameter(Mandatory, ParameterSetName = 'Published')] [string] $Tag,
+    [Parameter(Mandatory, ParameterSetName = 'Rehearsal')] [string] $Old,
+    [Parameter(Mandatory, ParameterSetName = 'Rehearsal')] [string] $New,
+    [string] $Repository = 'inanbd/ICompare',
+    [string] $Screenshots = 'screenshots')
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
-$null = New-Item $Screenshots, old -ItemType Directory -Force
+$null = New-Item $Screenshots -ItemType Directory -Force
 $answer = "$env:APPDATA\ICompare\updates.json"
 
 function Assert($Condition, [string] $Message) {
@@ -18,18 +26,51 @@ function Assert($Condition, [string] $Message) {
 
 function Get-Version([string] $Name) { if ($Name -match '^v?(\d+\.\d+\.\d+)$') { [version] $Matches[1] } }
 
-$new = Get-Version $Tag
-$releases = gh api "repos/$Repository/releases?per_page=30" | ConvertFrom-Json
-if ($releases | Where-Object { $_.tag_name -eq $Tag -and $_.prerelease }) { Write-Host 'This is a trial version, which nobody is offered.'; return }
-$before = $releases | Where-Object { -not $_.draft -and $_.assets.name -contains 'ICompare-setup.exe' -and (Get-Version $_.tag_name) -lt $new } |
-    Sort-Object { Get-Version $_.tag_name } -Descending | Select-Object -First 1
-if (-not $before) { Write-Host 'There is no version before this one.'; return }
-$old = Get-Version $before.tag_name
-gh release download $before.tag_name --repo $Repository --dir old --clobber
-if ($LASTEXITCODE) { throw 'The version before could not be downloaded.' }
-Write-Host "From $old to $new"
-
 function Get-FileVersion([string] $Path) { $v = [version] (Get-Item $Path).VersionInfo.FileVersion; [version]::new($v.Major, $v.Minor, $v.Build) }
+
+# Answers on this computer like GitHub does. Everything else that asks for api.github.com ends up here too.
+function Start-FakeGitHub([string] $Folder, [version] $Version) {
+    $certificate = New-SelfSignedCertificate -DnsName api.github.com -CertStoreLocation Cert:\LocalMachine\My
+    $trusted = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+    $trusted.Open('ReadWrite')
+    $trusted.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new($certificate.RawData))
+    $trusted.Close()
+    netsh http add sslcert ipport=0.0.0.0:443 "certhash=$($certificate.Thumbprint)" "appid={$([guid]::NewGuid())}" | Out-Host
+    if ($LASTEXITCODE) { throw 'The certificate cannot be used.' }
+    Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 api.github.com"
+
+    $assets = foreach ($file in Get-ChildItem $Folder -File -Filter 'ICompare-*.exe') {
+        @{
+            name = $file.Name
+            size = $file.Length
+            digest = 'sha256:' + (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            browser_download_url = "https://api.github.com/files/$($file.Name)"
+        }
+    }
+    $answer = ConvertTo-Json -Depth 4 @{
+        tag_name = "v$Version"
+        html_url = "https://github.com/$Repository/releases/tag/v$Version"
+        body = "## What's new`n- This is only a rehearsal`n- Nothing of it is on GitHub"
+        assets = @($assets)
+    }
+    $listener = [Net.HttpListener]::new()
+    $listener.Prefixes.Add('https://api.github.com:443/')
+    $listener.Start()
+    $null = Start-ThreadJob -ArgumentList $listener, $answer, $Folder, "/repos/$Repository/releases/latest" {
+        param($listener, $answer, $folder, $latest)
+        while ($listener.IsListening) {
+            $context = $listener.GetContext()
+            try {
+                $path = $context.Request.Url.AbsolutePath
+                $bytes = if ($path -eq $latest) { [Text.Encoding]::UTF8.GetBytes($answer) } else { [IO.File]::ReadAllBytes((Join-Path $folder (Split-Path $path -Leaf))) }
+                $context.Response.ContentLength64 = $bytes.Length
+                $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+            }
+            catch { $context.Response.StatusCode = 404 }
+            finally { $context.Response.Close() }
+        }
+    }
+}
 
 function Find-Button($Process, [string] $Name) {
     $Process.Refresh()
@@ -61,7 +102,7 @@ function Wait-Until([scriptblock] $Condition, [int] $Seconds, [string] $Problem)
 }
 
 function Test-Update([string] $Name, [string] $Program) {
-    Assert ((Get-FileVersion $Program) -eq $old) "$Name starts with version $old"
+    Assert ((Get-FileVersion $Program) -eq $oldVersion) "$Name starts with version $oldVersion"
 
     # GitHub answers only 60 questions an hour from one address, which other computers there may have used up.
     for ($attempt = 1; ; $attempt++) {
@@ -81,7 +122,7 @@ function Test-Update([string] $Name, [string] $Program) {
     $null = Wait-Until { $first.HasExited } 120 'The old version is still running.'
     $second = Wait-Until { Get-Process ICompare -ErrorAction Ignore | Where-Object { $_.MainWindowHandle -ne 0 } } 90 'The new version did not start.'
     Assert ($second.Path -eq $Program) 'the new version has started by itself, from the same place'
-    Assert ((Get-FileVersion $Program) -eq $new) "$Name is version $new now"
+    Assert ((Get-FileVersion $Program) -eq $newVersion) "$Name is version $newVersion now"
     Start-Sleep -Seconds 3
     Save-Screen "$Name-3-updated"
     Assert (-not (Find-Button $second 'Update')) 'it does not offer itself again'
@@ -89,15 +130,33 @@ function Test-Update([string] $Name, [string] $Program) {
     if (-not $second.WaitForExit(15000)) { throw 'The window did not close.' }
 }
 
+if ($Tag) {
+    $newVersion = Get-Version $Tag
+    $releases = gh api "repos/$Repository/releases?per_page=30" | ConvertFrom-Json
+    if ($releases | Where-Object { $_.tag_name -eq $Tag -and $_.prerelease }) { Write-Host 'This is a trial version, which nobody is offered.'; return }
+    $before = $releases | Where-Object { -not $_.draft -and $_.assets.name -contains 'ICompare-setup.exe' -and (Get-Version $_.tag_name) -lt $newVersion } |
+        Sort-Object { Get-Version $_.tag_name } -Descending | Select-Object -First 1
+    if (-not $before) { Write-Host 'There is no version before this one.'; return }
+    $Old = (New-Item old -ItemType Directory -Force).FullName
+    gh release download $before.tag_name --repo $Repository --dir $Old --clobber
+    if ($LASTEXITCODE) { throw 'The version before could not be downloaded.' }
+}
+else {
+    $newVersion = Get-FileVersion "$New/ICompare-portable.exe"
+    Start-FakeGitHub (Resolve-Path $New).Path $newVersion
+}
+$oldVersion = Get-FileVersion "$Old/ICompare-portable.exe"
+Write-Host "From $oldVersion to $newVersion"
+
 Write-Host '--- portable'
 $folder = (New-Item portable -ItemType Directory -Force).FullName
-Copy-Item old/ICompare-portable.exe "$folder\ICompare.exe"
+Copy-Item "$Old/ICompare-portable.exe" "$folder\ICompare.exe"
 Test-Update 'portable' "$folder\ICompare.exe"
 Assert (@(Get-ChildItem $folder).Count -eq 1) 'nothing is left of the old version'
 
 foreach ($case in @(@{ Name = 'one-user'; Option = '/CURRENTUSER'; Folder = "$env:LOCALAPPDATA\Programs\ICompare" }, @{ Name = 'all-users'; Option = '/ALLUSERS'; Folder = "$env:ProgramFiles\ICompare" })) {
     Write-Host "--- $($case.Name)"
-    $setup = Start-Process old/ICompare-setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $case.Option -PassThru -Wait
+    $setup = Start-Process "$Old/ICompare-setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $case.Option -PassThru -Wait
     if ($setup.ExitCode) { throw "The installer ended with code $($setup.ExitCode)." }
     Test-Update $case.Name "$($case.Folder)\ICompare.exe"
     Start-Process "$($case.Folder)\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait

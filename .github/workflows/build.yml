@@ -64,6 +64,34 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # An old version finds a new one, and replaces itself with it. Nothing is published for this.
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Build the old version
+        run: tools/build-release.ps1 -Version 0.0.1 -Output old
+
+      - name: Build the new version
+        run: tools/build-release.ps1 -Version 0.0.2 -Output new
+
+      - name: Rehearse the update
+        run: tools/test-update.ps1 -Old old -New new
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-rehearsal
+          path: screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+
   publish:
     runs-on: windows-latest
     timeout-minutes: 20
