@@ -86,7 +86,8 @@ internal sealed class SevenZipFile : Archive
     }
 
     // The library reads single bytes, so the buffer matters.
-    private static FileStream OpenStream(SafeFileHandle file) => new(file, FileAccess.Read, BufferSize);
+    /// <summary>Starts at the beginning. Windows moves the position with every read, also the one that recognized the archive.</summary>
+    private static FileStream OpenStream(SafeFileHandle file) => new(file, FileAccess.Read, BufferSize) { Position = 0 };
 
     private static (SevenZipArchive Archive, List<SevenZipArchiveEntry> Entries) OpenLibrary(Stream stream, string name)
     {
