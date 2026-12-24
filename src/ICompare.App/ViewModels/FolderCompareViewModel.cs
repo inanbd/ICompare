@@ -32,11 +32,6 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     [ObservableProperty]
     public partial bool ShowOnlyDifferences { get; set; }
 
-    /// <summary>The side that was clicked last. Deleting with the keyboard applies to it.</summary>
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(DeleteCommand), nameof(ShowInExplorerCommand))]
-    public partial CompareSide ActiveSide { get; set; }
-
     /// <summary>True if the sides are archives themselves and not folders, so that they can be shown in other ways too.</summary>
     [ObservableProperty]
     public partial bool ComparesFiles { get; private set; }
@@ -71,6 +66,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     /// <summary>Raised when it is time to choose how to synchronise.</summary>
     public event EventHandler? SynchronizingOffered;
 
+    /// <summary>The side with the selected items. What the user does applies to it.</summary>
+    public CompareSide ActiveSide => Browser?.Side ?? CompareSide.Left;
+
     /// <summary>What kind of archive the left side is. Empty if it is a folder.</summary>
     public string LeftDescription => Describe(CompareSide.Left);
 
@@ -102,13 +100,15 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     public string SelectionText => Browser switch
     {
-        { SelectedCount: > 1 } browser => $"{browser.SelectedCount:N0} selected",
-        { SelectedCount: 1, Current: { } item } browser when browser.IsSelected(item) => FolderTexts.Describe(item),
+        { SelectedCount: > 1 } browser => $"{browser.SelectedCount:N0} selected on the {Name(browser.Side)}",
+        { SelectedCount: 1, Current: { } item } browser when browser.IsSelected(item, browser.Side) => FolderTexts.Describe(item),
         _ => "",
     };
 
-    /// <summary>True if the selected items can be copied to a side or deleted there. Archives can only be read.</summary>
-    private bool CanChange(CompareSide side) => !IsBusy && !IsComparing && Browser is { SelectedCount: > 0 } browser && browser.Session.CanChange(side);
+    private bool HasSelection => !IsBusy && !IsComparing && Browser is { SelectedCount: > 0 };
+
+    /// <summary>True if the selected items can be copied to a side, which must not be the one that they are on. Archives can only be read.</summary>
+    private bool CanCopyTo(CompareSide side) => HasSelection && side != ActiveSide && Browser!.Session.CanChange(side);
 
     private string Describe(CompareSide side) => Browser?.Session.GetDescription(side) is { Length: > 0 } kind ? $"{kind}, read-only" : "";
 
@@ -267,40 +267,26 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         else RightPath = path;
     }
 
-    [RelayCommand(CanExecute = nameof(CanChangeLeft))]
+    [RelayCommand(CanExecute = nameof(CanCopyToLeft))]
     private Task CopyToLeftAsync() => CopyAsync(CompareSide.Left);
 
-    private bool CanChangeLeft() => CanChange(CompareSide.Left);
+    private bool CanCopyToLeft() => CanCopyTo(CompareSide.Left);
 
-    [RelayCommand(CanExecute = nameof(CanChangeRight))]
+    [RelayCommand(CanExecute = nameof(CanCopyToRight))]
     private Task CopyToRightAsync() => CopyAsync(CompareSide.Right);
 
-    private bool CanChangeRight() => CanChange(CompareSide.Right);
+    private bool CanCopyToRight() => CanCopyTo(CompareSide.Right);
 
     private Task CopyAsync(CompareSide target) =>
-        RunPlanAsync($"Copy to the {Name(target)}", "Copy", "There is nothing to copy. The selected items are the same or missing on the other side.",
+        RunPlanAsync($"Copy to the {Name(target)}", "Copy", "There is nothing to copy. The selected items are the same on both sides.",
             () => FolderPlan.Copy(Browser!.GetSelectedItems(), target));
 
-    /// <summary>Deletes the selected items on the side that was clicked last.</summary>
-    [RelayCommand(CanExecute = nameof(CanDelete))]
-    private Task DeleteAsync()
-    {
-        var items = Browser!.GetSelectedItems();
-        bool isOnOtherSide = !items.Any(item => item.Exists(ActiveSide)) && CanChange(Opposite(ActiveSide));
-        return DeleteOnAsync(isOnOtherSide ? Opposite(ActiveSide) : ActiveSide);
-    }
+    [RelayCommand(CanExecute = nameof(CanChangeSelection))]
+    private Task DeleteAsync() =>
+        RunPlanAsync($"Delete on the {Name(ActiveSide)}", "Delete", "There is nothing to delete.", () => FolderPlan.Delete(Browser!.GetSelectedItems(), ActiveSide));
 
-    private bool CanDelete() => CanChange(ActiveSide);
-
-    [RelayCommand(CanExecute = nameof(CanChangeLeft))]
-    private Task DeleteLeftAsync() => DeleteOnAsync(CompareSide.Left);
-
-    [RelayCommand(CanExecute = nameof(CanChangeRight))]
-    private Task DeleteRightAsync() => DeleteOnAsync(CompareSide.Right);
-
-    private Task DeleteOnAsync(CompareSide side) =>
-        RunPlanAsync($"Delete on the {Name(side)}", "Delete", $"None of the selected items exist on the {Name(side)}.",
-            () => FolderPlan.Delete(Browser!.GetSelectedItems(), side));
+    /// <summary>True if the selected items can be deleted, renamed and so on.</summary>
+    private bool CanChangeSelection() => HasSelection && Browser!.Session.CanChange(ActiveSide);
 
     [RelayCommand(CanExecute = nameof(CanSynchronize))]
     private Task SynchronizeAsync(SyncMode mode)
@@ -325,7 +311,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     private bool CanShowInExplorer() => GetCurrentPath() is { } path && !ServerPath.Is(path);
 
-    private string? GetCurrentPath() => Browser?.Current is { } item ? item.GetPath(item.Exists(ActiveSide) ? ActiveSide : Opposite(ActiveSide)) : null;
+    private string? GetCurrentPath() => Browser?.Current is { } item && item.Exists(ActiveSide) ? item.GetPath(ActiveSide) : null;
 
     private static string Name(CompareSide side) => side == CompareSide.Left ? "left" : "right";
 
@@ -380,7 +366,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         base.UpdateCommands();
         foreach (var command in new IRelayCommand[]
         {
-            NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, DeleteLeftCommand, DeleteRightCommand, SynchronizeCommand,
+            NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, SynchronizeCommand,
             ShowInExplorerCommand,
         })
         {

@@ -111,14 +111,13 @@ public sealed class ArchiveTabTests(WpfFixture wpf) : WindowTests(wpf)
         var surface = Find<FolderSurface>(window);
         surface.Press(surface.GetNamePosition(Find(tab, "README.md"), CompareSide.Left), 1, ModifierKeys.None);
         Assert.Equal((CompareSide.Left, false), (tab.ActiveSide, tab.DeleteCommand.CanExecute(null)));
-        Assert.False(tab.CopyToLeftCommand.CanExecute(null) || tab.DeleteLeftCommand.CanExecute(null));
-        Assert.True(tab.CopyToRightCommand.CanExecute(null) && tab.DeleteRightCommand.CanExecute(null));
+        Assert.True(tab.CopyToRightCommand.CanExecute(null));
         Assert.Equal(
             [SyncMode.UpdateRight, SyncMode.MirrorToRight], Enum.GetValues<SyncMode>().Where(mode => tab.SynchronizeCommand.CanExecute(mode)).Order());
         surface.Press(surface.GetNamePosition(Find(tab, "README.md"), CompareSide.Right), 1, ModifierKeys.None);
-        Assert.True(tab.DeleteCommand.CanExecute(null));
+        Assert.Equal((true, false), (tab.DeleteCommand.CanExecute(null), tab.CopyToLeftCommand.CanExecute(null)));
         tab.ShowInExplorerCommand.Execute(null);
-        tab.ActiveSide = CompareSide.Left;
+        tab.Browser!.SelectSide(CompareSide.Left);
         tab.ShowInExplorerCommand.Execute(null);
         Assert.Equal([Path.Combine(Project, "README.md"), Release], Dialogs.Questions);
 

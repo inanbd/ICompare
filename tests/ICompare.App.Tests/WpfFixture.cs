@@ -78,7 +78,9 @@ public sealed class WpfFixture : IDisposable
     {
         var content = (FrameworkElement)window.Content;
         const double scale = 1.5;
-        var margin = content.Margin;
+
+        // Tests give the main window another size with margins on the right and below. Those are not part of the picture.
+        var margin = content.Margin.Left > 0 ? content.Margin : default;
         var size = new Size(margin.Left + content.ActualWidth + margin.Right, margin.Top + content.ActualHeight + margin.Bottom);
         var visual = new DrawingVisual();
         using (var drawing = visual.RenderOpen())

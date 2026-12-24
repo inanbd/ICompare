@@ -18,7 +18,8 @@ public sealed class HomeTabTests(WpfFixture wpf) : WindowTests(wpf)
     /// <summary>Lists comparisons as if they had been made some days ago.</summary>
     private void Remember(params (int Days, HistoryEntry Entry)[] comparisons)
     {
-        foreach (var (days, entry) in comparisons.OrderByDescending(comparison => comparison.Days))
+        // The list begins with the latest one.
+        foreach (var (days, entry) in comparisons.Reverse())
         {
             History.Add(entry with { LastUsedUtc = DateTime.Now.Date.AddDays(-days).AddHours(12).ToUniversalTime() });
         }

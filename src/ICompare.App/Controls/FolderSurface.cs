@@ -31,11 +31,6 @@ public sealed class FolderSurface : RowSurface
         nameof(Browser), typeof(FolderBrowser), typeof(FolderSurface),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnBrowserChanged));
 
-    public static readonly DependencyProperty ActiveSideProperty = DependencyProperty.Register(
-        nameof(ActiveSide), typeof(CompareSide), typeof(FolderSurface),
-        new FrameworkPropertyMetadata(CompareSide.Left,
-            FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
-
     public static readonly DependencyProperty OpenCommandProperty = DependencyProperty.Register(
         nameof(OpenCommand), typeof(ICommand), typeof(FolderSurface));
 
@@ -58,13 +53,6 @@ public sealed class FolderSurface : RowSurface
     {
         get => (FolderBrowser?)GetValue(BrowserProperty);
         set => SetValue(BrowserProperty, value);
-    }
-
-    /// <summary>The side that was clicked last.</summary>
-    public CompareSide ActiveSide
-    {
-        get => (CompareSide)GetValue(ActiveSideProperty);
-        set => SetValue(ActiveSideProperty, value);
     }
 
     public ICommand? OpenCommand
@@ -161,21 +149,20 @@ public sealed class FolderSurface : RowSurface
         {
             double y = GetRowTop(index);
             var (item, depth) = browser.Rows[index];
-            bool isSelected = browser.IsSelected(item);
-            if (isSelected) drawing.DrawRectangle(colors.Selection, null, new Rect(0, y, ActualWidth, RowHeight));
-            DrawSide(drawing, colors, left, item, depth, CompareSide.Left, isSelected, y);
-            DrawSide(drawing, colors, right, item, depth, CompareSide.Right, isSelected, y);
-            DrawStatus(drawing, item.Status, isSelected ? colors.Text : GetMark(colors, item.Status), left.Width + CenterWidth / 2, y);
+            DrawSide(drawing, colors, left, item, depth, CompareSide.Left, y);
+            DrawSide(drawing, colors, right, item, depth, CompareSide.Right, y);
+            DrawStatus(drawing, item.Status, GetMark(colors, item.Status), left.Width + CenterWidth / 2, y);
             if (index == browser.CurrentRow && IsKeyboardFocused)
             {
-                drawing.DrawRectangle(null, new Pen(colors.Accent, 1), new Rect(0.5, y + 0.5, Math.Max(0, ActualWidth - 1), RowHeight - 1));
+                var pane = browser.Side == CompareSide.Left ? left : right;
+                drawing.DrawRectangle(null, new Pen(colors.Accent, 1), new Rect(pane.Left + 0.5, y + 0.5, Math.Max(0, pane.Width - 1), RowHeight - 1));
             }
         }
 
         // The header comes last, so that it covers a row that is scrolled halfway out of view.
         drawing.DrawRectangle(colors.Gutter, null, new Rect(0, 0, ActualWidth, HeaderHeight));
-        DrawHeader(drawing, left, ActiveSide == CompareSide.Left ? colors.Text : colors.LineNumber);
-        DrawHeader(drawing, right, ActiveSide == CompareSide.Right ? colors.Text : colors.LineNumber);
+        DrawHeader(drawing, left, browser.Side == CompareSide.Left ? colors.Text : colors.LineNumber);
+        DrawHeader(drawing, right, browser.Side == CompareSide.Right ? colors.Text : colors.LineNumber);
         _shownTop = first < RowCount ? browser.Rows[first].Item : null;
     }
 
@@ -186,11 +173,11 @@ public sealed class FolderSurface : RowSurface
         DrawCell(drawing, Format("Modified", brush), pane.Date, 3, false);
     }
 
-    private void DrawSide(
-        DrawingContext drawing, DiffColors colors, Pane pane, FolderItem item, int depth, CompareSide side, bool isSelected, double y)
+    private void DrawSide(DrawingContext drawing, DiffColors colors, Pane pane, FolderItem item, int depth, CompareSide side, double y)
     {
         var area = new Rect(pane.Left, y, pane.Width, RowHeight);
-        var background = !item.Exists(side) ? colors.Gap : item switch
+        bool isSelected = Browser!.IsSelected(item, side);
+        var background = !item.Exists(side) ? colors.Gap : isSelected ? colors.Selection : item switch
         {
             { Status: ItemStatus.LeftOnly } => colors.LeftOnly,
             { Status: ItemStatus.RightOnly } => colors.RightOnly,
@@ -199,7 +186,7 @@ public sealed class FolderSurface : RowSurface
             not FolderNode when IsChanged(item.Status) => colors.Changed,
             _ => null,
         };
-        if (background is not null && !isSelected) drawing.DrawRectangle(background, null, area);
+        if (background is not null) drawing.DrawRectangle(background, null, area);
         if (!item.Exists(side)) return;
 
         double x = pane.Name.X + CellPadding + depth * Indent;
@@ -207,7 +194,7 @@ public sealed class FolderSurface : RowSurface
         var details = item.GetDetails(side);
         if (item is FolderNode folder)
         {
-            if (folder.Children.Count > 0) DrawIcon(drawing, Browser!.IsExpanded(folder) ? "\uE70D" : "\uE76C", 9, colors.LineNumber, x + ExpanderWidth / 2, y);
+            if (folder.Children.Count > 0) DrawIcon(drawing, Browser.IsExpanded(folder) ? "\uE70D" : "\uE76C", 9, colors.LineNumber, x + ExpanderWidth / 2, y);
             DrawIcon(drawing, "\uE8B7", 14, GetMark(colors, folder.Status), x + ExpanderWidth + IconWidth / 2, y);
         }
         else
@@ -288,21 +275,21 @@ public sealed class FolderSurface : RowSurface
     /// <summary>Handles a click with the left mouse button.</summary>
     internal void Press(Point position, int clicks, ModifierKeys modifiers)
     {
-        if (!SelectSide(position)) return;
-        int row = (int)GetRow(position);
+        if (GetRowAt(position) is not { } row) return;
+        var side = GetSide(position);
         var (item, depth) = Browser!.Rows[row];
-        double x = position.X - GetPane(ActiveSide).Left - CellPadding - depth * Indent;
-        if (item is FolderNode folder && item.Exists(ActiveSide) && x >= 0 && x < ExpanderWidth)
+        double x = position.X - GetPane(side).Left - CellPadding - depth * Indent;
+        if (item is FolderNode folder && item.Exists(side) && x >= 0 && x < ExpanderWidth)
         {
             Browser.SetExpanded(folder, !Browser.IsExpanded(folder));
         }
-        else if (clicks == 2 && modifiers == ModifierKeys.None)
+        else if (clicks == 2 && modifiers == ModifierKeys.None && side == Browser.Side)
         {
             if (OpenCommand?.CanExecute(null) == true) OpenCommand.Execute(null);
         }
         else
         {
-            Browser.Select(row, GetMode(modifiers));
+            Browser.Select(row, side, GetMode(modifiers));
         }
     }
 
@@ -310,21 +297,19 @@ public sealed class FolderSurface : RowSurface
     {
         base.OnMouseRightButtonDown(e);
         Focus();
-        var position = e.GetPosition(this);
-        if (!SelectSide(position)) return;
-
-        // Keep the selection if it was clicked, so that the menu applies to it.
-        int row = (int)GetRow(position);
-        if (!Browser!.IsSelected(Browser.Rows[row].Item)) Browser.Select(row);
+        PressRight(e.GetPosition(this));
     }
 
-    /// <summary>Makes the clicked side the active one. Returns false if there is no item at that place.</summary>
-    private bool SelectSide(Point position)
+    /// <summary>Handles a click with the right mouse button, which opens the menu.</summary>
+    internal void PressRight(Point position)
     {
-        if (RowCount == 0 || position.Y < HeaderHeight || IsBelowRows(position)) return false;
-        SetCurrentValue(ActiveSideProperty, position.X < ActualWidth / 2 ? CompareSide.Left : CompareSide.Right);
-        return true;
+        // Keep the selection if it was clicked, so that the menu applies to all of it.
+        if (GetRowAt(position) is { } row && !Browser!.IsSelected(Browser.Rows[row].Item, GetSide(position))) Browser.Select(row, GetSide(position));
     }
+
+    private int? GetRowAt(Point position) => RowCount == 0 || position.Y < HeaderHeight || IsBelowRows(position) ? null : (int)GetRow(position);
+
+    private CompareSide GetSide(Point position) => position.X < ActualWidth / 2 ? CompareSide.Left : CompareSide.Right;
 
     private static SelectionMode GetMode(ModifierKeys modifiers) =>
         modifiers.HasFlag(ModifierKeys.Shift) ? SelectionMode.Extend
@@ -360,6 +345,9 @@ public sealed class FolderSurface : RowSurface
             case Key.End: Move(browser.Rows.Count); break;
             case Key.Left: browser.MoveOut(); break;
             case Key.Right: browser.MoveIn(); break;
+            // Leaves the list only at its end, like between two controls.
+            case Key.Tab when modifiers == ModifierKeys.None && browser.Side == CompareSide.Left: browser.SelectSide(CompareSide.Right); break;
+            case Key.Tab when modifiers == ModifierKeys.Shift && browser.Side == CompareSide.Right: browser.SelectSide(CompareSide.Left); break;
             case Key.A when modifiers == ModifierKeys.Control: browser.SelectAll(); break;
             case Key.Space when modifiers == ModifierKeys.Control: browser.Select(browser.CurrentRow, SelectionMode.Toggle); break;
             case Key.Enter when OpenCommand?.CanExecute(null) == true: OpenCommand.Execute(null); break;
@@ -399,6 +387,6 @@ public sealed class FolderSurface : RowSurface
         protected override bool IsKeyboardFocusableCore() => true;
 
         protected override string GetNameCore() =>
-            owner.Browser?.Current is { } item ? $"{item.Name}. {FolderTexts.Describe(item)}" : "Comparison";
+            owner.Browser is { Current: { } item, Side: var side } ? $"{item.GetName(side) ?? item.Name}. {(side == CompareSide.Left ? "Left" : "Right")} side. {FolderTexts.Describe(item)}" : "Comparison";
     }
 }

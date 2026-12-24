@@ -26,6 +26,7 @@ public sealed class FolderBrowser
     private List<FolderRow> _rows = [];
     private List<FolderRow> _previousRows = [];
     private int _anchor;
+    private int _selectedCount;
     private bool _showsOnlyDifferences;
 
     public FolderBrowser(FolderCompareSession session)
@@ -35,7 +36,7 @@ public sealed class FolderBrowser
         {
             // Results arrive several times a second, so do not go through all rows if they stay the same.
             if (change == FolderChange.Items || _showsOnlyDifferences) Rebuild();
-            else Changed?.Invoke(this, EventArgs.Empty);
+            else OnChanged();
         };
         Rebuild();
     }
@@ -55,7 +56,11 @@ public sealed class FolderBrowser
 
     public FolderItem? Current => CurrentRow < _rows.Count ? _rows[CurrentRow].Item : null;
 
-    public int SelectedCount => _selection.Count;
+    /// <summary>The side on which items are selected. It is always only one, so that nobody has to guess what will be changed.</summary>
+    public CompareSide Side { get; private set; }
+
+    /// <summary>How many items are selected. Rows without an item on the selected side do not count.</summary>
+    public int SelectedCount => _selectedCount;
 
     /// <summary>Hides everything that is the same or not compared yet.</summary>
     public bool ShowsOnlyDifferences
@@ -69,16 +74,21 @@ public sealed class FolderBrowser
         }
     }
 
-    public bool IsSelected(FolderItem item) => _selection.Contains(item);
+    public bool IsSelected(FolderItem item, CompareSide side) => side == Side && item.Exists(side) && _selection.Contains(item);
 
     public bool IsExpanded(FolderItem item) => item is FolderNode folder && _expanded.Contains(folder);
 
-    /// <summary>The selected items in order, without those inside a selected folder.</summary>
+    /// <summary>The selected items in order, without those inside a selected folder. All of them exist on the selected side.</summary>
     public IReadOnlyList<FolderItem> GetSelectedItems() =>
-        _rows.Where(row => _selection.Contains(row.Item) && !IsInsideSelection(row.Item)).Select(row => row.Item).ToList();
+        _rows.Where(row => IsSelected(row.Item, Side) && !IsInsideSelection(row.Item)).Select(row => row.Item).ToList();
 
-    public void Select(int row, SelectionMode mode = SelectionMode.Replace)
+    public void Select(int row, SelectionMode mode = SelectionMode.Replace) => Select(row, Side, mode);
+
+    /// <summary>Selects a row on one side. A selection on the other side ends with that.</summary>
+    public void Select(int row, CompareSide side, SelectionMode mode = SelectionMode.Replace)
     {
+        if (side != Side) mode = SelectionMode.Replace;
+        Side = side;
         if (_rows.Count == 0) return;
         row = Math.Clamp(row, 0, _rows.Count - 1);
         CurrentRow = row;
@@ -94,13 +104,19 @@ public sealed class FolderBrowser
             for (int i = Math.Min(_anchor, row); i <= Math.Max(_anchor, row); i++) _selection.Add(_rows[i].Item);
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        OnChanged();
+    }
+
+    /// <summary>Goes to the same row on a side.</summary>
+    public void SelectSide(CompareSide side)
+    {
+        if (side != Side) Select(CurrentRow, side);
     }
 
     public void SelectAll()
     {
         foreach (var row in _rows) _selection.Add(row.Item);
-        Changed?.Invoke(this, EventArgs.Empty);
+        OnChanged();
     }
 
     public void SetExpanded(FolderNode folder, bool isExpanded)
@@ -152,6 +168,7 @@ public sealed class FolderBrowser
     public void Restore(FolderBrowser previous)
     {
         FolderItem? current = null;
+        Side = previous.Side;
         Copy(previous.Session.Root, Session.Root);
         Rebuild(current);
 
@@ -186,14 +203,14 @@ public sealed class FolderBrowser
         else if (CurrentRow + 1 < _rows.Count && _rows[CurrentRow + 1].Item.Parent == folder) Select(CurrentRow + 1);
     }
 
-    /// <summary>Selects the next row whose name starts with a text, beginning with the current row.</summary>
+    /// <summary>Selects the next item on this side whose name starts with a text, beginning with the current row.</summary>
     /// <param name="skipCurrent">Look for another match, even if the current row is one.</param>
     public bool GoToName(string start, bool skipCurrent)
     {
         for (int i = skipCurrent ? 1 : 0; i <= _rows.Count; i++)
         {
             int row = (CurrentRow + i) % Math.Max(1, _rows.Count);
-            if (row >= _rows.Count || !_rows[row].Item.Name.StartsWith(start, StringComparison.CurrentCultureIgnoreCase)) continue;
+            if (row >= _rows.Count || _rows[row].Item.GetName(Side)?.StartsWith(start, StringComparison.CurrentCultureIgnoreCase) != true) continue;
             Select(row);
             return true;
         }
@@ -201,9 +218,10 @@ public sealed class FolderBrowser
         return false;
     }
 
-    /// <summary>Selects an item, and opens the folders around it.</summary>
+    /// <summary>Selects an item, and opens the folders around it. The side stays the same if the item exists there.</summary>
     public void GoTo(FolderItem item)
     {
+        if (!item.Exists(Side)) Side = Side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
         for (var folder = item.Parent; folder?.Parent is not null; folder = folder.Parent) _expanded.Add(folder);
         Rebuild(item);
         Select(FindRow(item));
@@ -297,6 +315,12 @@ public sealed class FolderBrowser
     /// <summary>The row of an item, or -1 if it is not visible.</summary>
     public int FindRow(FolderItem item) => _rows.FindIndex(row => ReferenceEquals(row.Item, item));
 
+    private void OnChanged()
+    {
+        _selectedCount = _selection.Count(item => item.Exists(Side));
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <param name="current">The item to make current, or null to keep it.</param>
     private void Rebuild(FolderItem? current = null)
     {
@@ -327,7 +351,7 @@ public sealed class FolderBrowser
 
         // After the selected items are gone, go on with what took their place.
         if (hadSelection && _selection.Count == 0 && _rows.Count > 0) _selection.Add(_rows[CurrentRow].Item);
-        Changed?.Invoke(this, EventArgs.Empty);
+        OnChanged();
 
         void Push(FolderNode folder, int depth)
         {

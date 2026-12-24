@@ -17,9 +17,9 @@
             <controls:IconButton Glyph="&#xE74A;" Label="Previous difference (F7)" Command="{Binding PreviousCommand}" />
             <controls:IconButton Glyph="&#xE74B;" Label="Next difference (F8)" Command="{Binding NextCommand}" />
             <Border Style="{StaticResource Divider}" />
-            <controls:IconButton Glyph="&#xE72B;" Label="Copy selected items to left (Alt+Left)" Command="{Binding CopyToLeftCommand}" />
-            <controls:IconButton Glyph="&#xE72A;" Label="Copy selected items to right (Alt+Right)" Command="{Binding CopyToRightCommand}" />
-            <controls:IconButton Glyph="&#xE74D;" Label="Delete selected items on the side that was clicked last (Del)" Command="{Binding DeleteCommand}" />
+            <controls:IconButton Glyph="&#xE72B;" Label="Copy the items selected on the right to the left (Alt+Left)" Command="{Binding CopyToLeftCommand}" />
+            <controls:IconButton Glyph="&#xE72A;" Label="Copy the items selected on the left to the right (Alt+Right)" Command="{Binding CopyToRightCommand}" />
+            <controls:IconButton Glyph="&#xE74D;" Label="Delete the selected items on their side (Del)" Command="{Binding DeleteCommand}" />
             <Menu Background="Transparent" VerticalAlignment="Center" IsEnabled="{Binding HasSession}">
                 <MenuItem x:Name="SynchronizeMenu" AutomationProperties.Name="Synchronise">
                     <MenuItem.Header>
@@ -93,7 +93,7 @@
                     <ColumnDefinition />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <controls:FolderSurface x:Name="Surface" Browser="{Binding Browser}" ActiveSide="{Binding ActiveSide}"
+                <controls:FolderSurface x:Name="Surface" Browser="{Binding Browser}"
                                         OpenCommand="{Binding OpenItemCommand}" DeleteCommand="{Binding DeleteCommand}">
                     <controls:FolderSurface.ContextMenu>
                         <ContextMenu>
@@ -103,8 +103,7 @@
                             <MenuItem Header="Copy to left" InputGestureText="Alt+Left" Command="{Binding CopyToLeftCommand}" />
                             <MenuItem Header="Copy to right" InputGestureText="Alt+Right" Command="{Binding CopyToRightCommand}" />
                             <Separator />
-                            <MenuItem Header="Delete on the left" Command="{Binding DeleteLeftCommand}" />
-                            <MenuItem Header="Delete on the right" Command="{Binding DeleteRightCommand}" />
+                            <MenuItem Header="Delete" InputGestureText="Del" Command="{Binding DeleteCommand}" />
                         </ContextMenu>
                     </controls:FolderSurface.ContextMenu>
                 </controls:FolderSurface>

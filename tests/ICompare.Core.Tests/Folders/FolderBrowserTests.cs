@@ -77,7 +77,7 @@ public sealed class FolderBrowserTests : IDisposable
         browser.ExpandAll();
         browser.Select(2);
         browser.Select(6, SelectionMode.Extend);
-        Assert.Equal(5, browser.SelectedCount);
+        Assert.Equal(4, browser.SelectedCount);
         Assert.Equal(["b"], browser.GetSelectedItems().Select(item => item.Name));
         browser.Select(3, SelectionMode.Extend);
         Assert.Equal(2, browser.SelectedCount);
@@ -89,7 +89,33 @@ public sealed class FolderBrowserTests : IDisposable
         browser.SetExpanded((FolderNode)browser.Rows[2].Item, false);
         Assert.Equal(["d.txt"], browser.GetSelectedItems().Select(item => item.Name));
         browser.SelectAll();
-        Assert.Equal(browser.Rows.Count, browser.SelectedCount);
+        Assert.Equal(browser.Rows.Count(row => row.Item.Exists(CompareSide.Left)), browser.SelectedCount);
+    }
+
+    [Fact]
+    public async Task SelectsOnOneSideAtATime()
+    {
+        var browser = await Open();
+        var (b, d, e) = (browser.Rows[1].Item, browser.Rows[3].Item, browser.Rows[4].Item);
+        browser.Select(1, CompareSide.Left);
+        browser.Select(3, CompareSide.Left, SelectionMode.Toggle);
+        Assert.Equal([b, d], browser.GetSelectedItems());
+        Assert.True(browser.IsSelected(b, CompareSide.Left) && !browser.IsSelected(b, CompareSide.Right));
+
+        // On the other side, every way to click begins a new selection.
+        browser.Select(4, CompareSide.Right, SelectionMode.Extend);
+        Assert.Equal((CompareSide.Right, 1), (browser.Side, browser.SelectedCount));
+        Assert.Equal([e], browser.GetSelectedItems());
+        browser.Select(3, SelectionMode.Extend);
+        Assert.Equal([d, e], browser.GetSelectedItems());
+
+        // Where there is no item, there is nothing to select, but the arrow keys can go on from there.
+        browser.Select(4, CompareSide.Left);
+        Assert.Equal((0, e, false), (browser.SelectedCount, browser.Current, browser.IsSelected(e, CompareSide.Left)));
+        Assert.Empty(browser.GetSelectedItems());
+        Assert.False(browser.GoToName("e", skipCurrent: false));
+        browser.SelectSide(CompareSide.Right);
+        Assert.Equal([e], browser.GetSelectedItems());
     }
 
     [Fact]
@@ -131,7 +157,12 @@ public sealed class FolderBrowserTests : IDisposable
         browser.GoTo(TestFolders.Find(browser.Session, "b/deep/z.txt"));
         await browser.Session.RunAsync(FolderPlan.Copy(browser.GetSelectedItems(), CompareSide.Right), _folders);
         Assert.Equal("b .*only.txt c e.txt", Show(browser));
-        Assert.Equal(["only.txt"], browser.GetSelectedItems().Select(item => item.Name));
+
+        // It exists only on the right. The side stays, so that nothing is changed there by mistake.
+        Assert.Equal((CompareSide.Left, 0), (browser.Side, browser.SelectedCount));
+        browser.Select(2);
+        await browser.Session.RunAsync(FolderPlan.Copy(browser.GetSelectedItems(), CompareSide.Right), _folders);
+        Assert.Equal("b .only.txt *e.txt", Show(browser));
     }
 
     [Fact]

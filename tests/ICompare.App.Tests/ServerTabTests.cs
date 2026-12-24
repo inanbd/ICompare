@@ -105,7 +105,7 @@ public sealed class ServerTabTests : WindowTests
 
         // Explorer can only show what is on this computer.
         Assert.True(tab.ShowInExplorerCommand.CanExecute(null));
-        tab.ActiveSide = CompareSide.Right;
+        tab.Browser.SelectSide(CompareSide.Right);
         Assert.False(tab.ShowInExplorerCommand.CanExecute(null));
 
         await tab.SynchronizeCommand.ExecuteAsync(SyncMode.MirrorToRight);

@@ -102,7 +102,8 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         surface.Press(surface.GetNamePosition(Find(tab, "Legacy"), CompareSide.Left), 1, ModifierKeys.None);
         surface.Press(surface.GetNamePosition(Find(tab, "PriceCalculator.cs"), CompareSide.Left), 1, ModifierKeys.Control);
         surface.Press(surface.GetNamePosition(Find(tab, "Order.cs"), CompareSide.Left), 1, ModifierKeys.Control);
-        Assert.Equal("3 selected", tab.SelectionText);
+        Assert.Equal("3 selected on the left", tab.SelectionText);
+        Assert.Equal((true, false), (tab.CopyToRightCommand.CanExecute(null), tab.CopyToLeftCommand.CanExecute(null)));
 
         Dialogs.Confirms = false;
         await tab.CopyToRightCommand.ExecuteAsync(null);
@@ -230,7 +231,16 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal("PriceCalculator.cs", tab.Browser.Current!.Name);
         Assert.Equal("docs src Legacy Orders Discount.cs Order.cs PriceCalculator.cs Program.cs LICENSE README.md", ShowRows(tab));
         surface.HandleKey(Key.A, ModifierKeys.Control);
-        Assert.Equal(10, tab.Browser.SelectedCount);
+
+        // The tenth item exists only on the right.
+        Assert.Equal((9, CompareSide.Left), (tab.Browser.SelectedCount, tab.ActiveSide));
+        Press(surface, Key.Tab);
+        Assert.Equal((1, CompareSide.Right), (tab.Browser.SelectedCount, tab.ActiveSide));
+        surface.HandleKey(Key.A, ModifierKeys.Control);
+        Assert.Equal((6, CompareSide.Right), (tab.Browser.SelectedCount, tab.ActiveSide));
+        Assert.False(surface.HandleKey(Key.Tab, ModifierKeys.None));
+        Assert.True(surface.HandleKey(Key.Tab, ModifierKeys.Shift));
+        Assert.Equal(CompareSide.Left, tab.ActiveSide);
         await WpfFixture.SettleAsync();
         AssertNoErrors();
     });
