@@ -15,18 +15,24 @@ public sealed class UndoAction(UndoEntry entry)
 
     public string Files => FolderTexts.Describe(entry);
 
-    public string Folders => entry.Folder is null ? $"{entry.Left}  ↔  {entry.Right}" : $"{entry.Left}  ↔  {entry.Right}  →  {entry.Folder}";
+    /// <summary>The two folders, and where files went if it was not one of them.</summary>
+    public string Folders => Join(path => path);
+
+    public string ShortFolders => Join(path => FolderTexts.Shorten(path));
 
     public string State => entry.IsUndone ? "Undone" : entry.IsPartlyUndone ? "Partly undone" : "";
 
     public bool CanUndo => !entry.IsUndone;
+
+    private string Join(Func<string, string> show) => $"{show(entry.Left)}  ↔  {show(entry.Right)}{(entry.Folder is null ? "" : $"  →  {show(entry.Folder)}")}";
 
     /// <summary>For screen readers.</summary>
     public override string ToString() => string.Join(", ", new[] { Title, Time, Files, State }.Where(text => text.Length > 0));
 }
 
 /// <summary>What happened to one file or folder.</summary>
-public sealed record UndoDetail(string Action, string Path)
+/// <param name="Path">Where it is, seen from the compared folders.</param>
+public sealed record UndoDetail(string Action, string Path, string FullPath)
 {
     public override string ToString() => $"{Action}: {Path}";
 }
@@ -69,11 +75,11 @@ public sealed partial class UndoHistoryViewModel : QuestionViewModel
     partial void OnSelectedChanged(UndoAction? value)
     {
         var lines = value is null ? [] : _store.ReadLines(value.Entry);
-        var details = lines.Take(MaxDetails).Select(Describe);
-        Details = [.. lines.Count > MaxDetails ? details.Append(new UndoDetail("", $"…and {lines.Count - MaxDetails:N0} more")) : details];
+        var details = lines.OrderBy(line => line.Path, StringComparer.CurrentCultureIgnoreCase).Take(MaxDetails).Select(line => Describe(value!.Entry, line));
+        Details = [.. lines.Count > MaxDetails ? details.Append(new UndoDetail("", $"…and {lines.Count - MaxDetails:N0} more", "")) : details];
     }
 
-    private static UndoDetail Describe(UndoLine line)
+    private static UndoDetail Describe(UndoEntry entry, UndoLine line)
     {
         string action = line.Kind switch
         {
@@ -87,7 +93,18 @@ public sealed partial class UndoHistoryViewModel : QuestionViewModel
             UndoKind.Details => "Date or attributes",
             _ => "Deleted link",
         };
-        return new UndoDetail(action, line.Origin is null ? line.Path : $"{line.Origin}  →  {line.Path}");
+        return line.Origin is null
+            ? new UndoDetail(action, Locate(entry, line.Path), line.Path)
+            : new UndoDetail(action, $"{Locate(entry, line.Origin)}  →  {Locate(entry, line.Path)}", $"{line.Origin}  →  {line.Path}");
+    }
+
+    /// <summary>A path without the folder that all of them have in common.</summary>
+    private static string Locate(UndoEntry entry, string path)
+    {
+        // One folder can be inside of the other.
+        var (side, folder) = new[] { ("Left", entry.Left), ("Right", entry.Right) }
+            .Where(side => FolderItem.Contains(side.Item2, path)).OrderByDescending(side => side.Item2.Length).FirstOrDefault();
+        return side is null ? path : $"{side}: {path[folder.Length..].TrimStart('/', '\\')}";
     }
 
     [RelayCommand(CanExecute = nameof(CanClear))]

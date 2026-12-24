@@ -46,7 +46,7 @@
                             </Grid.RowDefinitions>
                             <TextBlock x:Name="ActionTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"><Run Text="{Binding Title, Mode=OneTime}" /><Run Text="   " /><Run Text="{Binding Files, Mode=OneTime}" FontWeight="Normal" /></TextBlock>
                             <TextBlock Grid.Column="1" Text="{Binding Time, Mode=OneTime}" Margin="16,0,0,0" HorizontalAlignment="Right" />
-                            <TextBlock Grid.Row="1" Text="{Binding Folders, Mode=OneTime}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folders, Mode=OneTime}"
+                            <TextBlock Grid.Row="1" Text="{Binding ShortFolders, Mode=OneTime}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folders, Mode=OneTime}"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding State, Mode=OneTime}" Margin="16,2,0,0" HorizontalAlignment="Right"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -80,7 +80,7 @@
                                 <ColumnDefinition />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{Binding Action, Mode=OneTime}" />
-                            <TextBlock Grid.Column="1" Text="{Binding Path, Mode=OneTime}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path, Mode=OneTime}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Path, Mode=OneTime}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath, Mode=OneTime}" />
                         </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>

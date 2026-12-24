@@ -212,6 +212,14 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
     });
 
     [Theory]
+    [InlineData(@"C:\Work\Shop", @"C:\Work\Shop")]
+    [InlineData(@"C:\Users\someone\Documents\Work\Projects\Shop 1.0", @"C:\…\Documents\Work\Projects\Shop 1.0")]
+    [InlineData(@"\\server\share\with many folders\and another one\Shop\", @"\\server\…\and another one\Shop")]
+    [InlineData("sftp://someone@files.example.org:2222/var/www/shop", "sftp://someone@files.example.org:2222/…/shop")]
+    [InlineData(@"C:\A single folder with a name that is longer than the room for it", @"C:\A single folder with a name that is longer than the room for it")]
+    public void ShortensPathsInTheMiddle(string path, string expected) => Assert.Equal(expected, FolderTexts.Shorten(path));
+
+    [Theory]
     [InlineData("light")]
     [InlineData("dark")]
     public Task ListsWhatCanBeUndone(string theme) => WithProject(async (window, _, tab) =>
@@ -231,7 +239,8 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var history = new UndoHistoryViewModel(Undo, Dialogs, tab.LastAction);
         Assert.Equal(["Make the right side like the left side: ", "Copy to the right: ", "Rename “LICENSE” to “LICENCE.txt”: Undone"], history.Actions.Select(action => $"{action.Title}: {action.State}"));
         Assert.Equal("Make the right side like the left side", history.Selected!.Title);
-        Assert.Contains(history.Details, detail => detail.Action == "New file" && detail.Path.EndsWith("OldOrder.cs", StringComparison.Ordinal));
+        Assert.Contains(new UndoDetail("New file", @"Right: src\Legacy\OldOrder.cs", Path.Combine(RightRoot, @"src\Legacy\OldOrder.cs")), history.Details);
+        Assert.EndsWith(@"\Shop 2.0", history.Selected.ShortFolders);
         var dialog = new UndoWindow { DataContext = history, Owner = window, ThemeMode = window.ThemeMode };
         var clicking = dialog.Dispatcher.InvokeAsync(() =>
         {

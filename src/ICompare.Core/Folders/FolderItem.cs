@@ -117,7 +117,7 @@ public class FolderItem
     internal static string JoinPath(string folder, string name) => ServerPath.Is(folder) ? ServerPath.Join(folder, name) : Path.Join(folder, name);
 
     /// <summary>True if a path leads to something in a folder.</summary>
-    internal static bool Contains(string folder, string path)
+    public static bool Contains(string folder, string path)
     {
         if (!path.StartsWith(folder, ServerPath.Is(folder) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)) return false;
         return path.Length > folder.Length && (folder[^1] is '/' or '\\' || path[folder.Length] is '/' or '\\');

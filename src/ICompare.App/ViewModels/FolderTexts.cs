@@ -23,6 +23,22 @@ internal static class FolderTexts
         return time.Date == DateTime.Today ? $"today at {time:t}" : time.Date == DateTime.Today.AddDays(-1) ? $"yesterday at {time:t}" : $"{time:d} at {time:t}";
     }
 
+    /// <summary>Leaves out the middle of a long path, because its end says the most.</summary>
+    public static string Shorten(string path, int length = 44)
+    {
+        if (path.Length <= length) return path;
+        ReadOnlySpan<char> separators = ['/', '\\'];
+        path = path.TrimEnd('/', '\\');
+
+        // The drive or server stays, and as many of the last folders as there is room for.
+        int scheme = path.IndexOf("://", StringComparison.Ordinal), start = scheme >= 0 ? scheme + 3 : path.StartsWith(@"\\", StringComparison.Ordinal) ? 2 : 0;
+        int head = path.AsSpan(start).IndexOfAny(separators) + start;
+        if (head < start) return path;
+        int first = Math.Clamp(path.Length - (length - head - 2), head + 1, path.Length - 1), tail = path.AsSpan(first).IndexOfAny(separators);
+        tail = tail < 0 ? path.AsSpan().LastIndexOfAny(separators) : tail + first;
+        return tail <= head ? path : $"{path[..(head + 1)]}…{path[tail..]}";
+    }
+
     /// <summary>How much an action has changed. Empty if that is not known.</summary>
     public static string Describe(UndoEntry entry) =>
         string.Join(", ", new[] { entry.Files > 0 ? Count(entry.Files, "file") : "", entry.Folders > 0 ? Count(entry.Folders, "folder") : "" }.Where(text => text.Length > 0));
