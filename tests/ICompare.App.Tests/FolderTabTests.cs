@@ -405,7 +405,12 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal(
             "Compare contents, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Change date…, New folder…, Open in Explorer",
             string.Join(", ", GetLines(menu).Where(item => item.Icon is not null).Select(item => item.Header)));
-        Assert.All(GetLines(menu).Select(item => item.Icon).OfType<Image>(), icon => Assert.Equal((16, 16), (icon.ActualWidth, icon.ActualHeight)));
+        Assert.All(GetLines(menu).Select(item => item.Icon).OfType<Image>(), icon =>
+        {
+            // The icons are drawn as shapes, and their size is calculated from these.
+            Assert.Equal(16, icon.ActualWidth, 0.01);
+            Assert.Equal(16, icon.ActualHeight, 0.01);
+        });
         Assert.True(((Image)GetLines(menu).Single(item => (string)item.Header == "Copy to right…").Icon).RenderTransform.Value.IsIdentity);
         Assert.Equal(
             "Close folder, Open subfolders, Close subfolders, Set as base folder, Set as base on other side, Open in new tab, Open with, Compare to…, Align with…, "
