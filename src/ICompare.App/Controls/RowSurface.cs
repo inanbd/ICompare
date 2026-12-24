@@ -12,6 +12,9 @@ namespace ICompare.App.Controls;
 /// </summary>
 public abstract class RowSurface : FrameworkElement
 {
+    /// <summary>Every character of these has the same width.</summary>
+    internal const string CodeFonts = "Cascadia Mono, Consolas, Courier New";
+
     private const double FontSize = 13;
 
     private static readonly Typeface IconTypeface =

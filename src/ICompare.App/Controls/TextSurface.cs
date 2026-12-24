@@ -49,7 +49,7 @@ public abstract class TextSurface : RowSurface
     private (long Position, int Index) _dragged;
 
     protected TextSurface()
-        : base("Cascadia Mono, Consolas, Courier New")
+        : base(CodeFonts)
     {
         AddVisualChild(_caret);
         _caretTimer.Tick += (_, _) => _caret.Opacity = 1 - _caret.Opacity;

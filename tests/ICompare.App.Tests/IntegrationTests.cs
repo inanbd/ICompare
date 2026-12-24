@@ -212,6 +212,8 @@ public sealed class IntegrationTests : WindowTests, IDisposable
             await WpfFixture.SettleAsync();
             Assert.True(GetButton("SystemButton").IsChecked);
 
+            int step = 1;
+
             // Both windows change while they are open, and so does what is drawn without WPF's own controls.
             foreach (string name in new[] { "Dark", "Light", "Dark" })
             {
@@ -223,12 +225,12 @@ public sealed class IntegrationTests : WindowTests, IDisposable
                 // Text is bright on a dark background.
                 string state = $"app {Application.Current.ThemeMode}, settings {GetTextColor(settingsWindow)}, window {GetTextColor(window)}, "
                     + $"surface {GetTextColor(surface)} with {surface.GetValue(TextElement.ForegroundProperty)}, background {GetBackground(surface)}";
+                WpfFixture.Capture(window, $"theme-{step++}-{name}");
                 Assert.True(name == "Dark" == GetTextColor(settingsWindow).R > 128, state);
                 Assert.True(name == "Dark" == GetTextColor(surface).R > 128, state);
-                Assert.True(name == "Dark" == GetBackground(surface) < 128, state);
+                Assert.True(name == "Dark" == GetBackground(surface).R < 128, state);
             }
 
-            WpfFixture.Capture(window, "theme-dark");
             Assert.Empty(Dialogs.Errors);
         }
         finally
@@ -241,14 +243,14 @@ public sealed class IntegrationTests : WindowTests, IDisposable
 
         static Color GetTextColor(FrameworkElement element) => ((SolidColorBrush)element.FindResource("TextFillColorPrimaryBrush")).Color;
 
-        // The brightness of a pixel in the empty space below the text, as it was drawn last.
-        static byte GetBackground(FrameworkElement element)
+        // The colour of a pixel in the empty space below the text, as it was drawn last.
+        static Color GetBackground(FrameworkElement element)
         {
             var bitmap = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(element);
             var pixel = new byte[4];
             bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth / 4, bitmap.PixelHeight - 20, 1, 1), pixel, 4, 0);
-            return pixel[0];
+            return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
         }
     });
 

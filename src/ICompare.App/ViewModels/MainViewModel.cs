@@ -141,6 +141,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         TabKind.Hex => new HexCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         TabKind.Image => new ImageCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         TabKind.Table => new TableCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
+        TabKind.Document => new DocumentCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         _ => new TextCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
     };
 

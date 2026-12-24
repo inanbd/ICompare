@@ -9,7 +9,7 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that compares two text files.</summary>
-public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) : TextTabViewModel(dialogs, tabs)
+public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) : TextTabViewModel(dialogs, tabs)
 {
     private static readonly TimeSpan RefineDelay = TimeSpan.FromMilliseconds(500);
 
@@ -56,10 +56,15 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
             if (!Session.HasFile(CompareSide.Right)) return "The file exists only on the left";
             int count = Session.Diff.Hunks.Length;
             if (count > 0) return count == 1 ? "1 difference" : $"{count:N0} differences";
-            if (Session.Diff.IsIdentical) return "The files are identical";
-            return HasUnsavedChanges || Session.CanUndo ? "No differences left" : "Only ignored differences (whitespace, case, line endings or encoding)";
+            return DescribeEqual(Session);
         }
     }
+
+    /// <summary>What to say about files that have no differences.</summary>
+    protected virtual string DescribeEqual(TextCompareSession session) =>
+        session.Diff.IsIdentical ? "The files are identical"
+        : HasUnsavedChanges || session.CanUndo ? "No differences left"
+        : "Only ignored differences (whitespace, case, line endings or encoding)";
 
     public override string PositionText
     {
@@ -84,7 +89,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
     {
         await RunAsync(async (progress, cancellationToken) =>
         {
-            var session = await TextCompareSession.OpenAsync(left, right, GetOptions(), progress, cancellationToken);
+            var session = await OpenSessionAsync(left, right, GetOptions(), progress, cancellationToken);
             if (cancellationToken.IsCancellationRequested)
             {
                 session.Dispose();
@@ -113,6 +118,10 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
             Show(editor);
         });
     }
+
+    protected virtual Task<TextCompareSession> OpenSessionAsync(
+        string left, string right, CompareOptions options, OperationProgress progress, CancellationToken cancellationToken) =>
+        TextCompareSession.OpenAsync(left, right, options, progress, cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
     private void Next() => SelectedRow = Session!.Rows.GetHunkRow(Session.Rows.FindHunkAfter(SelectedRow));
@@ -304,7 +313,10 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
     private string DescribeFormat(CompareSide side)
     {
         if (Session?.HasFile(side) != true) return "";
-        string format = DescribeFormat(Session.GetFormat(side), Session.GetDocument(side));
+        string format = DescribeFormat(Session, side);
         return Session.GetObstacle(side) is null ? format : $"{format}  read-only";
     }
+
+    protected virtual string DescribeFormat(TextCompareSession session, CompareSide side) =>
+        DescribeFormat(session.GetFormat(side), session.GetDocument(side));
 }

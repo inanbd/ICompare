@@ -27,7 +27,7 @@ public sealed class HexSurface : RowSurface
     private long _dragged;
 
     public HexSurface()
-        : base("Cascadia Mono, Consolas, Courier New")
+        : base(CodeFonts)
     {
     }
 

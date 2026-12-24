@@ -20,6 +20,9 @@ public enum TabKind
     /// <summary>Two CSV or Excel files.</summary>
     Table,
 
+    /// <summary>The text of two Word or PDF files.</summary>
+    Document,
+
     /// <summary>Two folders or archives.</summary>
     Folders,
 
@@ -93,6 +96,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         new(TabKind.Hex, "Hex"),
         new(TabKind.Image, "Picture"),
         new(TabKind.Table, "Table"),
+        new(TabKind.Document, "Document"),
         new(TabKind.Folders, "Archive"),
     ];
 
@@ -232,8 +236,9 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         {
             FileKind.Image => TabKind.Image,
             FileKind.Table => TabKind.Table,
+            FileKind.Document => TabKind.Document,
             FileKind.Archive => TabKind.Folders,
-            FileKind.Binary or FileKind.Document => TabKind.Hex,
+            FileKind.Binary => TabKind.Hex,
             _ => TabKind.Text,
         };
     }
