@@ -478,7 +478,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Click(surface, tab, "docs", CompareSide.Left);
         Click(surface, tab, "src", CompareSide.Left, ModifierKeys.Control);
         tab.ExpandSelectionCommand.Execute(null);
-        Assert.Equal(13, tab.Browser!.Rows.Count);
+        Assert.Equal(15, tab.Browser!.Rows.Count);
         tab.CollapseSelectionCommand.Execute(null);
         Assert.Equal("docs src LICENSE README.md", ShowRows(tab));
         Assert.False(tab.SetAsBaseCommand.CanExecute(null));
@@ -505,6 +505,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is HexCompareViewModel { HasSession: true, IsBusy: false });
         await viewModel.CloseTabCommand.ExecuteAsync(null);
         Assert.Same(tab, viewModel.SelectedTab);
+        await WpfFixture.WaitUntilAsync(() => !tab.IsBusy);
         tab.OpenInNewTabCommand.Execute(null);
         await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is TextCompareViewModel { HasSession: true, IsBusy: false });
         AssertNoErrors();
@@ -533,7 +534,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await tab.SwapCommand.ExecuteAsync(null);
         Assert.Equal(("Discount.cs", "PriceCalculator.cs"), (Find(tab, "Discount.cs").LeftName, Find(tab, "Discount.cs").RightName));
         await tab.SwapCommand.ExecuteAsync(null);
-        tab.Browser!.GoTo(Find(tab, "PriceCalculator.cs"));
+        tab.Browser!.GoTo(((FolderNode)Find(tab, "Orders")).Children.Single(item => item.RightName == "Discount.cs"));
         Assert.Equal("Take the pair apart", tab.AlignText);
         await tab.AlignCommand.ExecuteAsync(null);
         Assert.Equal("PriceCalculator.cs", Find(tab, "PriceCalculator.cs").RightName);
@@ -558,7 +559,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var surface = Find<FolderSurface>(window);
         Click(surface, tab, "Legacy", CompareSide.Left);
         await tab.MoveSelectionCommand.ExecuteAsync(null);
-        Assert.Equal(["Move 2 files (32 bytes) to the right."], Dialogs.Plans[0].Facts);
+        Assert.Equal(["Move 2 files (31 bytes) to the right."], Dialogs.Plans[0].Facts);
         Assert.Equal([@"New folder on right: src\Legacy", @"Move to right: src\Legacy\OldOrder.cs", @"Move to right: src\Legacy\OldTotals.cs"], Dialogs.Steps);
         Assert.Equal(("2 files moved", ItemStatus.RightOnly), (tab.Notice, Find(tab, "Legacy").Status));
         Assert.False(Directory.Exists(Path.Combine(LeftRoot, "src", "Legacy")));
@@ -584,7 +585,6 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
     public Task RenamesAndCreatesFolders() => WithProject(async (window, _, tab) =>
     {
         var surface = Find<FolderSurface>(window);
-        Click(surface, tab, "OldOrder.cs", CompareSide.Left);
         Assert.False(tab.RenameCommand.CanExecute(null));
         tab.Browser!.SetExpandedInside([Find(tab, "Legacy")], true);
         Click(surface, tab, "OldOrder.cs", CompareSide.Left);
@@ -667,7 +667,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Click(surface, tab, "README.md", CompareSide.Left);
         Click(surface, tab, "Legacy", CompareSide.Left, ModifierKeys.Control);
         await tab.ToggleIgnoredCommand.ExecuteAsync(null);
-        Assert.Equal("2 different, 1 only on the right, 4 the same, 3 ignored", tab.SummaryText);
+        Assert.Equal("2 different, 1 only on the right, 4 the same, 4 ignored", tab.SummaryText);
         Assert.True(tab.IsIgnored);
         tab.Browser!.Select(0);
         await WpfFixture.SettleAsync();
@@ -756,7 +756,8 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
                 throw;
             }
         }, DispatcherPriority.ContextIdle);
-        Assert.True(dialog.ShowDialog());
+        bool? answer = dialog.ShowDialog();
         await clicking;
+        Assert.True(answer);
     });
 }

@@ -11,7 +11,7 @@ public partial class QuestionWindow : Window
     public QuestionWindow()
     {
         InitializeComponent();
-        Loaded += (_, _) => Question.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        Loaded += (_, _) => MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
     }
 
     private void OnNameLoaded(object sender, RoutedEventArgs e) => ((TextBox)sender).Select(0, ((NameViewModel)DataContext).SelectionLength);

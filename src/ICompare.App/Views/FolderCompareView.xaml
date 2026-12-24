@@ -118,11 +118,7 @@
                     <controls:FolderSurface.ContextMenu>
                         <ContextMenu MenuItem.SubmenuOpened="OnSubmenuOpened">
                             <ContextMenu.Resources>
-                                <!-- There are many items, so they get less room than usual. -->
-                                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-                                    <Setter Property="Padding" Value="10,3" />
-                                    <Setter Property="MinHeight" Value="0" />
-                                </Style>
+                                <Style TargetType="MenuItem" BasedOn="{StaticResource CompactMenuItem}" />
                             </ContextMenu.Resources>
                             <MenuItem Header="{Binding OpenText}" FontWeight="SemiBold" InputGestureText="Enter" Command="{Binding OpenItemCommand}" />
                             <MenuItem Header="Open subfolders" Command="{Binding ExpandSelectionCommand}" />
@@ -155,7 +151,7 @@
                             <MenuItem Header="Exclude" Command="{Binding ExcludeCommand}" />
                             <MenuItem Header="New folder…" InputGestureText="Ins" Command="{Binding NewFolderCommand}" />
                             <MenuItem Header="Copy file name" Command="{Binding CopyFilenameCommand}" />
-                            <MenuItem Header="Ignored" IsChecked="{Binding IsIgnored, Mode=OneWay}" Command="{Binding ToggleIgnoredCommand}" />
+                            <MenuItem Header="Ignored" IsCheckable="True" IsChecked="{Binding IsIgnored, Mode=OneWay}" Command="{Binding ToggleIgnoredCommand}" />
                             <MenuItem Header="Refresh selection" InputGestureText="Shift+F5" Command="{Binding RefreshSelectionCommand}" />
                             <Separator />
                             <MenuItem Header="Synchronise">

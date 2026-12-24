@@ -143,14 +143,15 @@ public sealed partial class FolderCompareViewModel
     [RelayCommand(CanExecute = nameof(IsSingle))]
     private async Task AlignAsync()
     {
+        var item = SingleItem!;
         if (IsAligned)
         {
-            await RunAsync((_, cancellationToken) => Browser!.Session.SeparateAsync(SingleItem!, cancellationToken));
+            await RunAsync((_, cancellationToken) => Browser!.Session.SeparateAsync(item, cancellationToken));
             return;
         }
 
-        string place = SingleItem!.Parent!.Parent is null ? "the same folder" : $"'{SingleItem.Parent.Name}'";
-        Pick($"Click the item on the {Name(Opposite(ActiveSide))} that belongs to '{SingleItem.GetName(ActiveSide)}', in {place}", async (first, second) =>
+        string place = item.Parent!.Parent is null ? "the same folder" : $"'{item.Parent.Name}'";
+        Pick($"Click the item on the {Name(Opposite(ActiveSide))} that belongs to '{item.GetName(ActiveSide)}', in {place}", async (first, second) =>
         {
             var (left, right) = first.Side == CompareSide.Left ? (first.Item, second.Item) : (second.Item, first.Item);
             if (first.Side == second.Side || !FolderCompareSession.CanAlign(left, right))

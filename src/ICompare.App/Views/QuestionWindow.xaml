@@ -48,7 +48,7 @@
         <StackPanel>
             <TextBlock Text="{Binding Title, Mode=OneTime}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
             <TextBlock Text="{Binding Description, Mode=OneTime}" Margin="0,0,0,12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            <ContentPresenter x:Name="Question" Content="{Binding}" />
+            <ContentPresenter Content="{Binding}" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
                 <Button x:Name="AcceptButton" Content="{Binding Action, Mode=OneTime}" MinWidth="110" Margin="0,0,8,0" IsDefault="True" IsEnabled="{Binding CanAccept}"
                         Style="{DynamicResource AccentButtonStyle}" Click="OnAccept" />

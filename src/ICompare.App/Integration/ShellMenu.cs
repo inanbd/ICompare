@@ -21,6 +21,9 @@ public sealed class ShellMenu : IDisposable
 
     private static readonly Guid MenuOfItems = new("3981e225-f559-11d3-8e3a-00c04f6837d5");
 
+    // Windows hands out only this one. The newer one, which can fill submenus, is another view of the same object.
+    private static readonly Guid FirstMenuInterface = new("000214e4-0000-0000-c000-000000000046");
+
     private readonly IContextMenu2 _menu;
     private readonly nint _handle = CreatePopupMenu();
 
@@ -38,7 +41,7 @@ public sealed class ShellMenu : IDisposable
             }
 
             if (items.Length == 0 || SHCreateShellItemArrayFromIDLists(items.Length, items, out var array) < 0) return null;
-            if (array!.BindToHandler(0, MenuOfItems, typeof(IContextMenu2).GUID, out object? found) < 0 || found is not IContextMenu2 menu) return null;
+            if (array!.BindToHandler(0, MenuOfItems, FirstMenuInterface, out object? found) < 0 || found is not IContextMenu2 menu) return null;
             var result = new ShellMenu(menu);
             if (menu.QueryContextMenu(result._handle, 0, FirstCommand, LastCommand, FillsSubmenus) >= 0) return result;
             result.Dispose();

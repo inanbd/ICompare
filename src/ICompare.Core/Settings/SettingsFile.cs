@@ -15,6 +15,9 @@ public sealed record UserSettings
 {
     public Theme Theme { get; init; }
 
+    /// <summary>True to ask GitHub once a day for a newer version.</summary>
+    public bool ChecksForUpdates { get; init; } = true;
+
     /// <summary>Servers that the user has signed in to. Passwords are kept elsewhere.</summary>
     public IReadOnlyList<SavedServer> Servers { get; init; } = [];
 }
