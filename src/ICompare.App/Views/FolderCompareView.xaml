@@ -11,6 +11,13 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance viewModels:FolderCompareViewModel}"
              DataContextChanged="OnDataContextChanged">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="FilterIcons.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
     <DockPanel>
         <!-- Toolbar -->
         <WrapPanel DockPanel.Dock="Top" Margin="8,6" ButtonBase.Click="OnToolbarClick">
@@ -56,7 +63,71 @@
                         <TextBlock>*.cs;*.xaml compares only these files.<LineBreak />-bin;-*.tmp leaves these files and folders out.<LineBreak />Press Enter to apply.</TextBlock>
                     </TextBox.ToolTip>
                 </TextBox>
-                <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
+                <Border Style="{StaticResource SegmentFrame}">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:SegmentButton x:Name="AllButton" Icon="{StaticResource AllIcon}" Content="All" Label="Show all files"
+                                                IsChecked="{Binding Shown, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.All}}" />
+                        <controls:SegmentButton x:Name="DiffsButton" Icon="{StaticResource DiffsIcon}" Content="{Binding DifferencesText}" Label="Show only differences"
+                                                Padding="8,4,4,4" IsChecked="{Binding ShowsDifferences}" />
+                        <controls:IconButton x:Name="DiffsMenuButton" Glyph="&#xE70D;" Label="Choose which differences to show" FontSize="9" Padding="5,8" Margin="0"
+                                             Click="OnDiffsMenuClick">
+                            <controls:IconButton.ContextMenu>
+                                <ContextMenu>
+                                    <ContextMenu.Resources>
+                                        <Style TargetType="MenuItem" BasedOn="{StaticResource CompactMenuItem}">
+                                            <Style.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ContextMenu.Resources>
+                                    <MenuItem Header="All differences" CommandParameter="{x:Static folders:ItemFilter.Differences}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.Differences}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource DiffsIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Different on both sides" CommandParameter="{x:Static folders:ItemFilter.Changed}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.Changed}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource ChangedIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Only on one side" CommandParameter="{x:Static folders:ItemFilter.OneSided}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.OneSided}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource OneSidedIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <Separator />
+                                    <MenuItem Header="Newer on the left" CommandParameter="{x:Static folders:ItemFilter.LeftNewer}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.LeftNewer}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource LeftNewerIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Only on the left" CommandParameter="{x:Static folders:ItemFilter.LeftOnly}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.LeftOnly}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource LeftOnlyIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Newer or only on the left" CommandParameter="{x:Static folders:ItemFilter.LeftNewerOrOnly}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.LeftNewerOrOnly}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource LeftNewerOrOnlyIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <Separator />
+                                    <MenuItem Header="Newer on the right" CommandParameter="{x:Static folders:ItemFilter.RightNewer}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.RightNewer}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource RightNewerIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Only on the right" CommandParameter="{x:Static folders:ItemFilter.RightOnly}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.RightOnly}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource RightOnlyIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Newer or only on the right" CommandParameter="{x:Static folders:ItemFilter.RightNewerOrOnly}" Command="{Binding ShowCommand}"
+                                              IsChecked="{Binding Differences, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.RightNewerOrOnly}}">
+                                        <MenuItem.Icon><Image Source="{StaticResource RightNewerOrOnlyIcon}" /></MenuItem.Icon>
+                                    </MenuItem>
+                                </ContextMenu>
+                            </controls:IconButton.ContextMenu>
+                        </controls:IconButton>
+                        <controls:SegmentButton x:Name="SameButton" Icon="{StaticResource SameIcon}" Content="Same" Label="Show only files that are the same"
+                                                IsChecked="{Binding Shown, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ItemFilter.Same}}" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </WrapPanel>
 

@@ -224,7 +224,7 @@ public sealed partial class FolderCompareViewModel
         await RunPlanAsync($"{verb} to a folder", verb, "There is nothing to do. The files are already there.", async cancellationToken =>
         {
             var transfer = await session.PrepareTransferAsync(items, side, folder, isMove, cancellationToken);
-            return new PlanJob(transfer.Plan, (progress, token) => session.RunAsync(transfer, recycleBin, progress, token), transfer.Folder);
+            return new PlanJob(transfer.Plan, (progress, token) => session.RunAsync(transfer, recycleBin, progress, token), CountHidden(items, side), transfer.Folder);
         });
 
         // The new files can be in what is compared here.

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -249,7 +250,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
     [Fact]
     public Task FiltersAndHidesEqualItems() => WithProject(async (window, _, tab) =>
     {
-        tab.ShowOnlyDifferences = true;
+        tab.Shown = ItemFilter.Differences;
         Assert.Equal("src Legacy Orders Discount.cs PriceCalculator.cs Program.cs README.md", ShowRows(tab));
 
         var box = Find<TextBox>(window, box => box.Name == "FilterBox");
@@ -280,10 +281,10 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await WpfFixture.SettleAsync();
         double offset = tab.Browser.CurrentRow - surface.TopRow;
         Assert.InRange(offset, 1, surface.ViewportRows - 2);
-        tab.ShowOnlyDifferences = true;
+        tab.Shown = ItemFilter.Differences;
         Assert.Equal((40, "file 300.txt"), (tab.Browser.Rows.Count, tab.Browser.Current!.Name));
         Assert.InRange(tab.Browser.CurrentRow, surface.TopRow, surface.TopRow + surface.ViewportRows - 1);
-        tab.ShowOnlyDifferences = false;
+        tab.Shown = ItemFilter.All;
         await tab.CompareCommand.ExecuteAsync(null);
         await WpfFixture.SettleAsync();
         Assert.Equal("file 300.txt", tab.Browser.Current!.Name);
@@ -292,7 +293,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         // Rows above the visible ones disappear, and the first visible one stays.
         surface.TopRow = 100;
         await WpfFixture.SettleAsync();
-        tab.ShowOnlyDifferences = true;
+        tab.Shown = ItemFilter.Differences;
         Assert.Equal("file 100.txt", tab.Browser.Rows[(int)surface.TopRow].Item.Name);
         AssertNoErrors();
     });
@@ -480,6 +481,56 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await tab.CheckForExternalChangesAsync();
         Assert.Equal((ItemStatus.RightOnly, ItemStatus.LeftOnly), (Find(tab, "PriceCalculator.cs").Status, Find(tab, "New.cs").Status));
         AssertNoErrors();
+    });
+
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public Task ChoosesWhatToShow(string theme) => WithProject(async (window, _, tab) =>
+    {
+        window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
+        await WpfFixture.SettleAsync();
+        SegmentButton all = Named<SegmentButton>("AllButton"), diffs = Named<SegmentButton>("DiffsButton"), same = Named<SegmentButton>("SameButton");
+        Assert.True(all.IsChecked);
+        string everything = ShowRows(tab);
+
+        Click(diffs);
+        Assert.Equal("src Legacy Orders Discount.cs PriceCalculator.cs Program.cs README.md", ShowRows(tab));
+        Click(same);
+        Assert.Equal("docs src Orders Order.cs LICENSE", ShowRows(tab));
+        Assert.Equal((false, false, true), (all.IsChecked, diffs.IsChecked, same.IsChecked));
+        await WpfFixture.SettleAsync();
+        WpfFixture.Capture(window, $"filter-same-{theme}");
+
+        // The menu of the button in the middle narrows it down, and the button remembers the choice.
+        var menuButton = Named<IconButton>("DiffsMenuButton");
+        menuButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        var menu = menuButton.ContextMenu;
+        await WpfFixture.WaitUntilAsync(() => menu.IsOpen);
+        await WpfFixture.SettleAsync();
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        Assert.Equal("All differences", items.Single(item => item.IsChecked).Header);
+        Assert.All(items, item => Assert.NotNull(((Image)item.Icon).Source));
+        WpfFixture.Capture(menu, window, $"filter-menu-{theme}");
+        var rightOnly = items.Single(item => (string)item.Header == "Only on the right");
+        rightOnly.Command.Execute(rightOnly.CommandParameter);
+        menu.IsOpen = false;
+        Assert.Equal("src Orders Discount.cs", ShowRows(tab));
+        Assert.Equal((false, true, false), (all.IsChecked, diffs.IsChecked, same.IsChecked));
+        Assert.Equal("Diffs: right only", diffs.Content);
+        await WpfFixture.SettleAsync();
+        WpfFixture.Capture(window, $"filter-right-only-{theme}");
+        Click(all);
+        Assert.Equal(everything, ShowRows(tab));
+        Click(diffs);
+        Assert.Equal("src Orders Discount.cs", ShowRows(tab));
+        await tab.CompareCommand.ExecuteAsync(null);
+        Assert.Equal("src Orders Discount.cs", ShowRows(tab));
+        AssertNoErrors();
+
+        T Named<T>(string name) where T : FrameworkElement => Find<T>(window, element => element.Name == name && element.IsVisible);
+
+        static void Click(SegmentButton button) => ((ISelectionItemProvider)new RadioButtonAutomationPeer(button)).Select();
     });
 
     [Theory]

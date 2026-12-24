@@ -71,11 +71,12 @@ public sealed class FolderPlan
 
     /// <summary>Copies items to the other side, without files that are already the same there.</summary>
     /// <param name="items">Items that are not inside each other.</param>
-    public static FolderPlan Copy(IEnumerable<FolderItem> items, CompareSide target)
+    /// <param name="isWanted">Leaves out some of what is in the items.</param>
+    public static FolderPlan Copy(IEnumerable<FolderItem> items, CompareSide target, Func<FolderItem, bool>? isWanted = null)
     {
         var plan = new FolderPlan();
         var source = Opposite(target);
-        foreach (var item in items) plan.Visit(item, file => file.Exists(source) ? Choice.CopyTo(target) : Choice.None);
+        foreach (var item in items) plan.Visit(item, child => child.Exists(source) && isWanted?.Invoke(child) != false ? Choice.CopyTo(target) : Choice.None);
         return plan;
     }
 

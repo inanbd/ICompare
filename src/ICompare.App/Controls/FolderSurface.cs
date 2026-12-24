@@ -186,12 +186,22 @@ public sealed class FolderSurface : RowSurface
             }
         }
 
+        if (RowCount == 0) drawing.DrawText(Format(GetEmptyText(browser), colors.LineNumber), new Point(CellPadding, HeaderHeight + RowHeight / 2));
+
         // The header comes last, so that it covers a row that is scrolled halfway out of view.
         drawing.DrawRectangle(colors.Gutter, null, new Rect(0, 0, ActualWidth, HeaderHeight));
         DrawHeader(drawing, colors, left, CompareSide.Left);
         DrawHeader(drawing, colors, right, CompareSide.Right);
         _shownTop = first < RowCount ? browser.Rows[first].Item : null;
     }
+
+    /// <summary>Why there are no rows.</summary>
+    private static string GetEmptyText(FolderBrowser browser) =>
+        browser.Filter == ItemFilter.All ? "There is nothing in these folders"
+        : browser.Session.Root.GetCount(ItemStatus.Pending) > 0 ? "Nothing found yet"
+        : browser.Filter == ItemFilter.Differences ? "There are no differences"
+        : browser.Filter == ItemFilter.Same ? "Nothing is the same on both sides"
+        : "There are no differences of this kind";
 
     private void DrawHeader(DrawingContext drawing, DiffColors colors, Pane pane, CompareSide side)
     {

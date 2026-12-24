@@ -100,6 +100,15 @@ public partial class FolderCompareView : UserControl
         if (e.Source is ButtonBase && InputManager.Current.MostRecentInputDevice is MouseDevice) Surface.Focus();
     }
 
+    private void OnDiffsMenuClick(object sender, RoutedEventArgs e)
+    {
+        var menu = DiffsMenuButton.ContextMenu;
+        (menu.PlacementTarget, menu.Placement, menu.IsOpen) = (DiffsMenuButton, PlacementMode.Bottom, true);
+
+        // The rows would take the focus, and close the menu with that.
+        e.Handled = true;
+    }
+
     private void OnPathSubmitted(object sender, RoutedEventArgs e) => Surface.Focus();
 
     private void OnFilterKeyDown(object sender, KeyEventArgs e)

@@ -31,7 +31,7 @@
             <Border Style="{StaticResource Divider}" />
             <controls:IconButton Glyph="&#xE721;" Label="Find (Ctrl+F)" Command="{Binding Search.OpenCommand}" />
             <controls:IconButton Glyph="&#xE72C;" Label="Merge again (F5)" Command="{Binding CompareCommand}" />
-            <CheckBox Content="Show only changes" IsChecked="{Binding ShowOnlyDifferences}" Margin="8,0,0,0" VerticalAlignment="Center" />
+            <views:RowFilter Caption="Changes" Margin="8,0,0,0" />
         </WrapPanel>
 
         <!-- The boxes are above the panes with the same files -->

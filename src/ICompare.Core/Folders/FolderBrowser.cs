@@ -46,7 +46,7 @@ public sealed class FolderBrowser
     private int _anchor;
     private IReadOnlyList<FolderItem>? _selectedItems;
     private int _selectedCount;
-    private bool _showsOnlyDifferences;
+    private ItemFilter _filter;
     private FolderSort _sort;
 
     public FolderBrowser(FolderCompareSession session)
@@ -57,7 +57,7 @@ public sealed class FolderBrowser
             if (change == FolderChange.Items) _sorted.Clear();
 
             // Results arrive several times a second, so do not go through all rows if they stay the same.
-            if (change == FolderChange.Items || _showsOnlyDifferences) Rebuild();
+            if (change == FolderChange.Items || _filter != ItemFilter.All) Rebuild();
             else OnChanged();
         };
         Rebuild();
@@ -84,17 +84,20 @@ public sealed class FolderBrowser
     /// <summary>How many items are selected. Rows without an item on the selected side do not count.</summary>
     public int SelectedCount => _selectedCount;
 
-    /// <summary>Hides everything that is the same or not compared yet.</summary>
-    public bool ShowsOnlyDifferences
+    /// <summary>Which items have a row.</summary>
+    public ItemFilter Filter
     {
-        get => _showsOnlyDifferences;
+        get => _filter;
         set
         {
-            if (_showsOnlyDifferences == value) return;
-            _showsOnlyDifferences = value;
+            if (_filter == value) return;
+            _filter = value;
             Rebuild();
         }
     }
+
+    /// <summary>False if the filter hides an item. It can still be in a closed folder.</summary>
+    public bool IsShown(FolderItem item) => _filter.Shows(item);
 
     /// <summary>By name at first.</summary>
     public FolderSort Sort
@@ -338,7 +341,7 @@ public sealed class FolderBrowser
 
     private FolderItem? Find(FolderItem item, int direction)
     {
-        if (!IsDifference(item.Status)) return null;
+        if (!IsDifference(item.Status) || !IsShown(item)) return null;
         return item is FolderNode { Problem: null } folder && !IsOneSided(folder) ? FindInside(folder, direction) : item;
     }
 
@@ -451,7 +454,7 @@ public sealed class FolderBrowser
             for (int i = children.Count - 1; i >= 0; i--)
             {
                 var child = children[i];
-                if (!_showsOnlyDifferences || IsDifference(child.Status)) stack.Push(new FolderRow(child, depth));
+                if (IsShown(child)) stack.Push(new FolderRow(child, depth));
             }
         }
     }

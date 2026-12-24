@@ -52,7 +52,7 @@
                 <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" Margin="0,0,12,0" VerticalAlignment="Center" />
                 <CheckBox Content="1.0 equals 1.00" IsChecked="{Binding ComparesNumbersByValue}" Margin="0,0,12,0" VerticalAlignment="Center"
                           ToolTip="Compare numbers by their value and not by how they are written" />
-                <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
+                <views:RowFilter />
             </StackPanel>
         </WrapPanel>
 

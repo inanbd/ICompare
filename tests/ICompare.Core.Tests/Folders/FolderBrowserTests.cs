@@ -66,8 +66,61 @@ public sealed class FolderBrowserTests : IDisposable
     {
         var browser = await Open();
         browser.ExpandAll();
-        browser.ShowsOnlyDifferences = true;
+        browser.Filter = ItemFilter.Differences;
         Assert.Equal("*b .deep ..z.txt .only.txt c .x.txt .y.txt e.txt", Show(browser));
+    }
+
+    [Theory]
+    [InlineData(ItemFilter.All, "both changed.txt gone.txt left newer.txt right newer.txt same.txt empty new new.txt same same.txt old.txt right.txt same.txt")]
+    [InlineData(ItemFilter.Differences, "both changed.txt gone.txt left newer.txt right newer.txt new new.txt old.txt right.txt")]
+    [InlineData(ItemFilter.Changed, "both changed.txt left newer.txt right newer.txt old.txt")]
+    [InlineData(ItemFilter.OneSided, "both gone.txt new new.txt right.txt")]
+    [InlineData(ItemFilter.LeftNewer, "both left newer.txt old.txt")]
+    [InlineData(ItemFilter.LeftOnly, "both gone.txt new new.txt")]
+    [InlineData(ItemFilter.LeftNewerOrOnly, "both gone.txt left newer.txt new new.txt old.txt")]
+    [InlineData(ItemFilter.RightNewer, "both right newer.txt")]
+    [InlineData(ItemFilter.RightOnly, "right.txt")]
+    [InlineData(ItemFilter.RightNewerOrOnly, "both right newer.txt right.txt")]
+    [InlineData(ItemFilter.Same, "both same.txt empty same same.txt same.txt")]
+    public async Task ShowsOnlySomeItems(ItemFilter filter, string expected)
+    {
+        _folders.WriteBoth("both/same.txt", "1");
+        _folders.Write(CompareSide.Left, "both/changed.txt", "1");
+        _folders.Write(CompareSide.Right, "both/changed.txt", "22");
+        _folders.Write(CompareSide.Left, "both/left newer.txt", "1", 60);
+        _folders.Write(CompareSide.Right, "both/left newer.txt", "22");
+        _folders.Write(CompareSide.Left, "both/right newer.txt", "1");
+        _folders.Write(CompareSide.Right, "both/right newer.txt", "22", 60);
+        _folders.Write(CompareSide.Left, "both/gone.txt", "1");
+        _folders.Write(CompareSide.Left, "new/new.txt", "1");
+        foreach (var side in new[] { CompareSide.Left, CompareSide.Right }) Directory.CreateDirectory(Path.Combine(_folders.GetRoot(side), "empty"));
+        _folders.WriteBoth("same/same.txt", "1");
+        _folders.Write(CompareSide.Left, "old.txt", "1", 60);
+        _folders.Write(CompareSide.Right, "old.txt", "22");
+        _folders.Write(CompareSide.Right, "right.txt", "1");
+        _folders.WriteBoth("same.txt", "1");
+
+        var browser = new FolderBrowser(await _folders.Open());
+        browser.ExpandAll();
+        browser.Filter = filter;
+        Assert.Equal(expected, string.Join(' ', browser.Rows.Select(row => row.Item.Name)));
+
+        // The next difference is always one that has a row.
+        browser.CollapseAll();
+        while (browser.FindDifference(1) is { } next)
+        {
+            Assert.True(browser.IsShown(next));
+            browser.GoTo(next);
+            Assert.Same(next, browser.Current);
+        }
+
+        // Copying a folder leaves out what the filter hides.
+        browser.ExpandAll();
+        browser.Select(0, CompareSide.Left);
+        browser.SelectAll();
+        var plan = FolderPlan.Copy(browser.GetSelectedItems(), CompareSide.Right, browser.IsShown);
+        Assert.All(plan.Actions, action => Assert.True(browser.IsShown(action.Item)));
+        Assert.Equal(browser.Rows.Count(row => row.Item is not FolderNode && row.Item is { LeftName: not null, Status: not ItemStatus.Same }), plan.CopyCount);
     }
 
     [Fact]
@@ -153,7 +206,7 @@ public sealed class FolderBrowserTests : IDisposable
     {
         var browser = await Open();
         browser.ExpandDifferences(100);
-        browser.ShowsOnlyDifferences = true;
+        browser.Filter = ItemFilter.Differences;
         browser.GoTo(TestFolders.Find(browser.Session, "b/deep/z.txt"));
         await browser.Session.RunAsync(FolderPlan.Copy(browser.GetSelectedItems(), CompareSide.Right), _folders);
         Assert.Equal("b .*only.txt c e.txt", Show(browser));

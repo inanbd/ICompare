@@ -28,7 +28,7 @@
                 <CheckBox x:Name="NumbersBox" Content="Compare list numbers" IsChecked="{Binding ComparesNumbers}" Margin="0,0,12,0" VerticalAlignment="Center"
                           ToolTip="Also compares the numbers of lists and footnotes. One more item then changes all that follow."
                           Visibility="{Binding HasNumbersChoice, Converter={StaticResource BoolToVisibility}}" />
-                <CheckBox Content="Show only differences" IsChecked="{Binding ShowOnlyDifferences}" VerticalAlignment="Center" />
+                <views:RowFilter />
             </StackPanel>
         </WrapPanel>
 

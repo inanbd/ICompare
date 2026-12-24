@@ -244,7 +244,7 @@ public sealed class FolderEditingTests : IDisposable
         _folders.Write(CompareSide.Left, "a.txt", "left");
         _folders.Write(CompareSide.Right, "a.txt", "right");
         var session = await _folders.Open();
-        var browser = new FolderBrowser(session) { ShowsOnlyDifferences = true };
+        var browser = new FolderBrowser(session) { Filter = ItemFilter.Differences };
         await session.SetIgnoredAsync([Find(session, "logs"), Find(session, "old/keep.txt")], true);
         Assert.Equal((ItemStatus.Ignored, ItemStatus.Ignored, ItemStatus.RightOnly), (Find(session, "logs").Status, Find(session, "logs/1.log").Status, Find(session, "old").Status));
         Assert.Equal((2, true, false), (session.Root.GetCount(ItemStatus.Ignored), Find(session, "logs/1.log").IsIgnored, Find(session, "old").IsIgnored));

@@ -53,14 +53,15 @@ public sealed class PlanPreview
     /// <param name="title">What the user asked for, for example "Copy to the right".</param>
     /// <param name="action">The text of the button that starts it.</param>
     /// <param name="hasRecycleBin">Tells whether deleted files on a side can be restored.</param>
+    /// <param name="hidden">How many of the files the user does not see in the list at the moment.</param>
     /// <param name="folder">Where files go if it is not the other side.</param>
-    public PlanPreview(string title, string action, FolderPlan plan, Func<CompareSide, bool> hasRecycleBin, string? folder = null)
+    public PlanPreview(string title, string action, FolderPlan plan, Func<CompareSide, bool> hasRecycleBin, int hidden = 0, string? folder = null)
     {
         Title = title;
         Action = action;
         Plan = plan;
         Facts = [.. DescribeChanges(plan, hasRecycleBin, folder)];
-        Warnings = [.. DescribeRisks(plan, hasRecycleBin)];
+        Warnings = [.. DescribeRisks(plan, hasRecycleBin, hidden)];
         Steps = [.. plan.Actions.Select(action => new PlanStep(action, plan.Moved.Count > 0, folder is not null))];
         LosesData = plan.ReplaceNewerCount > 0 || plan.Actions.Any(action => action.Kind == FileActionKind.Delete && !hasRecycleBin(action.Target));
     }
@@ -110,7 +111,7 @@ public sealed class PlanPreview
         }
     }
 
-    private static IEnumerable<string> DescribeRisks(FolderPlan plan, Func<CompareSide, bool> hasRecycleBin)
+    private static IEnumerable<string> DescribeRisks(FolderPlan plan, Func<CompareSide, bool> hasRecycleBin, int hidden)
     {
         if (plan.Actions.Any(action => action.Kind == FileActionKind.Delete && !hasRecycleBin(action.Target)))
         {
@@ -123,6 +124,7 @@ public sealed class PlanPreview
             yield return $"{Count(plan.ReplaceCount, "existing file")} will be replaced{newer}. The old versions are not kept.";
         }
 
+        if (hidden > 0) yield return $"{Count(hidden, "file")} of these {(hidden == 1 ? "is" : "are")} hidden in the list at the moment. Click All to see everything.";
         foreach (var group in plan.Skipped.GroupBy(skipped => skipped.Reason).OrderByDescending(group => group.Count()).Take(3))
         {
             yield return $"{Count(group.Count(), "item")} left out: {group.Key}";

@@ -1,0 +1,129 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Every icon is drawn on 16 × 16, and starts with an invisible square so that it keeps this size. The colours mean
+         the same as in the lists: yellow is different, red is only on the left, and green is only on the right. -->
+    <Pen x:Key="AllLine" Brush="#2F86DB" Thickness="2" StartLineCap="Round" EndLineCap="Round" />
+    <Pen x:Key="DiffsLine" Brush="#E03131" Thickness="2.2" StartLineCap="Round" EndLineCap="Round" />
+    <Pen x:Key="SameLine" Brush="#22A34A" Thickness="2.4" StartLineCap="Round" EndLineCap="Round" />
+    <Pen x:Key="ChangedLine" Brush="#D99A00" Thickness="2.2" StartLineCap="Round" EndLineCap="Round" />
+    <SolidColorBrush x:Key="NewerFill" Color="#FFC93C" />
+    <SolidColorBrush x:Key="OlderFill" Color="#40FFC93C" />
+    <Pen x:Key="NewerLine" Brush="#A87C00" />
+    <SolidColorBrush x:Key="LeftOnlyFill" Color="#EE5B5B" />
+    <Pen x:Key="LeftOnlyLine" Brush="#B83232" />
+    <SolidColorBrush x:Key="RightOnlyFill" Color="#3DBB5E" />
+    <Pen x:Key="RightOnlyLine" Brush="#1F7F3A" />
+    <Pen x:Key="GapLine" Brush="#8A8F98" DashStyle="{x:Static DashStyles.Dot}" />
+
+    <DrawingImage x:Key="AllIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Pen="{StaticResource AllLine}" Geometry="M8,2 V14 M2.8,5 L13.2,11 M13.2,5 L2.8,11" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="DiffsIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Pen="{StaticResource DiffsLine}" Geometry="M2.5,5.5 H13.5 M2.5,10.5 H13.5 M10.8,2 L5.2,14" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="SameIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Pen="{StaticResource SameLine}" Geometry="M2.5,5.5 H13.5 M2.5,10.5 H13.5" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="ChangedIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Pen="{StaticResource ChangedLine}" Geometry="M2.5,5.5 H13.5 M2.5,10.5 H13.5 M10.8,2 L5.2,14" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <!-- The other ones show the two sides -->
+    <DrawingImage x:Key="OneSidedIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource LeftOnlyFill}" Pen="{StaticResource LeftOnlyLine}" Geometry="M0.5,2.5 H6.5 V13.5 H0.5 Z" />
+                <GeometryDrawing Brush="{StaticResource RightOnlyFill}" Pen="{StaticResource RightOnlyLine}" Geometry="M9.5,2.5 H15.5 V13.5 H9.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="LeftNewerIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource NewerFill}" Pen="{StaticResource NewerLine}" Geometry="M0.5,2.5 H6.5 V13.5 H0.5 Z" />
+                <GeometryDrawing Brush="{StaticResource OlderFill}" Pen="{StaticResource NewerLine}" Geometry="M9.5,2.5 H15.5 V13.5 H9.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="LeftOnlyIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource LeftOnlyFill}" Pen="{StaticResource LeftOnlyLine}" Geometry="M0.5,2.5 H6.5 V13.5 H0.5 Z" />
+                <GeometryDrawing Pen="{StaticResource GapLine}" Geometry="M9.5,2.5 H15.5 V13.5 H9.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="RightNewerIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource OlderFill}" Pen="{StaticResource NewerLine}" Geometry="M0.5,2.5 H6.5 V13.5 H0.5 Z" />
+                <GeometryDrawing Brush="{StaticResource NewerFill}" Pen="{StaticResource NewerLine}" Geometry="M9.5,2.5 H15.5 V13.5 H9.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="RightOnlyIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Pen="{StaticResource GapLine}" Geometry="M0.5,2.5 H6.5 V13.5 H0.5 Z" />
+                <GeometryDrawing Brush="{StaticResource RightOnlyFill}" Pen="{StaticResource RightOnlyLine}" Geometry="M9.5,2.5 H15.5 V13.5 H9.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <!-- Half newer and half alone -->
+    <DrawingImage x:Key="LeftNewerOrOnlyIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource NewerFill}" Pen="{StaticResource NewerLine}" Geometry="M0.5,2.5 H6.5 V7 H0.5 Z" />
+                <GeometryDrawing Brush="{StaticResource LeftOnlyFill}" Pen="{StaticResource LeftOnlyLine}" Geometry="M0.5,9 H6.5 V13.5 H0.5 Z" />
+                <GeometryDrawing Brush="{StaticResource OlderFill}" Pen="{StaticResource NewerLine}" Geometry="M9.5,2.5 H15.5 V7 H9.5 Z" />
+                <GeometryDrawing Pen="{StaticResource GapLine}" Geometry="M9.5,9 H15.5 V13.5 H9.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="RightNewerOrOnlyIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource OlderFill}" Pen="{StaticResource NewerLine}" Geometry="M0.5,2.5 H6.5 V7 H0.5 Z" />
+                <GeometryDrawing Pen="{StaticResource GapLine}" Geometry="M0.5,9 H6.5 V13.5 H0.5 Z" />
+                <GeometryDrawing Brush="{StaticResource NewerFill}" Pen="{StaticResource NewerLine}" Geometry="M9.5,2.5 H15.5 V7 H9.5 Z" />
+                <GeometryDrawing Brush="{StaticResource RightOnlyFill}" Pen="{StaticResource RightOnlyLine}" Geometry="M9.5,9 H15.5 V13.5 H9.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+</ResourceDictionary>

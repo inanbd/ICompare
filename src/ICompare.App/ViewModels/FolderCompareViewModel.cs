@@ -29,8 +29,37 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     [ObservableProperty]
     public partial string Filter { get; set; } = "";
 
+    /// <summary>Which items are in the list.</summary>
     [ObservableProperty]
-    public partial bool ShowOnlyDifferences { get; set; }
+    [NotifyPropertyChangedFor(nameof(ShowsDifferences))]
+    public partial ItemFilter Shown { get; set; }
+
+    /// <summary>What the button for differences shows. It is the last choice from its menu.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DifferencesText))]
+    public partial ItemFilter Differences { get; private set; } = ItemFilter.Differences;
+
+    public bool ShowsDifferences
+    {
+        get => Shown is not (ItemFilter.All or ItemFilter.Same);
+        set
+        {
+            if (value) Shown = Differences;
+        }
+    }
+
+    public string DifferencesText => Differences switch
+    {
+        ItemFilter.Changed => "Diffs: on both sides",
+        ItemFilter.OneSided => "Diffs: on one side",
+        ItemFilter.LeftNewer => "Diffs: left newer",
+        ItemFilter.LeftOnly => "Diffs: left only",
+        ItemFilter.LeftNewerOrOnly => "Diffs: left newer or only",
+        ItemFilter.RightNewer => "Diffs: right newer",
+        ItemFilter.RightOnly => "Diffs: right only",
+        ItemFilter.RightNewerOrOnly => "Diffs: right newer or only",
+        _ => "Diffs",
+    };
 
     /// <summary>True if the sides are archives themselves and not folders, so that they can be shown in other ways too.</summary>
     [ObservableProperty]
@@ -153,7 +182,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var browser = new FolderBrowser(session) { ShowsOnlyDifferences = ShowOnlyDifferences, Sort = Browser?.Sort ?? default };
+            var browser = new FolderBrowser(session) { Filter = Shown, Sort = Browser?.Sort ?? default };
             isFirst = Browser?.Session.Root.LeftName != session.Root.LeftName || Browser?.Session.Root.RightName != session.Root.RightName;
             if (isFirst) browser.ExpandDifferences(MaxRowsToOpen);
             else browser.Restore(Browser!);
@@ -229,9 +258,14 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     partial void OnModeChanged(FolderCompareMode value) => _ = CompareAgainAsync();
 
-    partial void OnShowOnlyDifferencesChanged(bool value)
+    /// <summary>Shows only some of the items.</summary>
+    [RelayCommand]
+    private void Show(ItemFilter filter) => Shown = filter;
+
+    partial void OnShownChanged(ItemFilter value)
     {
-        if (Browser is not null) Browser.ShowsOnlyDifferences = value;
+        if (ShowsDifferences) Differences = value;
+        if (Browser is not null) Browser.Filter = value;
     }
 
     private async Task CompareAgainAsync()
@@ -294,7 +328,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     private Task CopyAsync(CompareSide target) =>
         RunPlanAsync($"Copy to the {Name(target)}", "Copy", "There is nothing to copy. The selected items are the same on both sides.",
-            () => FolderPlan.Copy(Browser!.GetSelectedItems(), target));
+            () => FolderPlan.Copy(Browser!.GetSelectedItems(), target, file => Browser.IsShown(file) || file.Status == ItemStatus.Pending));
 
     [RelayCommand(CanExecute = nameof(CanChangeSelection))]
     private Task DeleteAsync() =>
@@ -338,8 +372,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private static CompareSide Opposite(CompareSide side) => side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
 
     /// <summary>A plan with the way to carry it out.</summary>
+    /// <param name="Hidden">How many of the files are not in the list because of the filter.</param>
     /// <param name="Folder">Where files go if it is not the other side.</param>
-    private sealed record PlanJob(FolderPlan Plan, Func<IProgress<double>, CancellationToken, Task<PlanResult>> RunAsync, string? Folder = null);
+    private sealed record PlanJob(FolderPlan Plan, Func<IProgress<double>, CancellationToken, Task<PlanResult>> RunAsync, int Hidden, string? Folder = null);
 
     /// <summary>Shows a plan for the two sides, and carries it out if the user agrees.</summary>
     private Task RunPlanAsync(string title, string action, string nothingToDo, Func<FolderPlan> create)
@@ -349,9 +384,15 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         {
             if (session.IsOverlapping) throw new InvalidOperationException("One of these folders is inside the other one, so files cannot be copied or deleted here.");
             var plan = create();
-            return Task.FromResult(new PlanJob(plan, (progress, token) => session.RunAsync(plan, recycleBin, progress, token)));
+            int hidden = plan.Actions.Where(step => step.Kind != FileActionKind.CreateFolder).Sum(step => CountHidden([step.Item], step.Kind == FileActionKind.Delete ? step.Target : null));
+            return Task.FromResult(new PlanJob(plan, (progress, token) => session.RunAsync(plan, recycleBin, progress, token), hidden));
         });
     }
+
+    /// <summary>How many files in these items the filter hides.</summary>
+    /// <param name="side">Counts only files that exist there.</param>
+    private int CountHidden(IEnumerable<FolderItem> items, CompareSide? side) =>
+        FolderCompareSession.WithContents(items).Count(item => item is not FolderNode && (side is null || item.Exists(side.Value)) && !Browser!.IsShown(item));
 
     /// <summary>Shows a plan, carries it out if the user agrees, and tells what could not be done.</summary>
     private async Task RunPlanAsync(string title, string action, string nothingToDo, Func<CancellationToken, Task<PlanJob>> create)
@@ -369,7 +410,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             }
 
             progress.IsWaitingForUser = true;
-            bool isConfirmed = Dialogs.ConfirmPlan(new PlanPreview(title, action, plan, side => recycleBin.IsAvailable(session.Root.GetPath(side)), job.Folder));
+            bool isConfirmed = Dialogs.ConfirmPlan(new PlanPreview(title, action, plan, side => recycleBin.IsAvailable(session.Root.GetPath(side)), job.Hidden, job.Folder));
             progress.IsWaitingForUser = false;
             if (isConfirmed) result = await job.RunAsync(progress, cancellationToken);
         });
