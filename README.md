@@ -2,8 +2,8 @@
 
 A free, open-source file comparison tool for Windows, built to stay fast on very large files.
 
-> **Status:** early development. Comparing text, tables, pictures, binary files and folders works, and so does 3-way
-> merge; ZIP and 7z archives are next.
+> **Status:** early development. Comparing text, tables, pictures, binary files, folders and archives works, and so does
+> 3-way merge.
 
 ## What works today
 
@@ -68,6 +68,20 @@ replaced or deleted, and left alone if it changed after the comparison. Deleted 
 Replaced files do not, and drives without a Recycle Bin delete for good; the preview warns about both.
 Links are compared by their target and never followed.
 
+### ZIP and 7z archives
+
+- Archives open like folders: compare one with a folder, for example a backup, or with another archive of any kind
+- Archives store a checksum of every file, so ICompare often knows what is the same without unpacking anything. Choose
+  *Contents of all files* to read everything, which also finds damaged files
+- Open the files inside as text, tables, pictures or bytes, and archives inside archives as well
+- Copy files and folders out of an archive, or bring a folder up to date with it, with the same preview as always
+- All common ways to pack, including LZMA, PPMd, Zstandard, ZIP files over 4 GB and solid 7z archives. Files with other
+  names than `.zip` and `.7z` work too, such as `.jar`, `.nupkg` or self-extracting ZIP archives
+
+Archives are only read. ICompare never changes them, and does not open files that are protected with a password; if the
+names are readable, it still compares their checksums where the archive has them. Names that Windows does not allow, or
+that lead out of the folder, are never written to disk. To compare the bytes of two archives, choose *Hex* in the toolbar.
+
 ### 3-way merge
 
 - Two versions of a file and the base they started from are shown next to each other, with the result below in the same rows
@@ -83,8 +97,8 @@ Both are off until you turn them on in the settings (the gear at the top right),
 the changes. They are set up only for you, so no administrator rights are needed.
 
 - **Explorer:** select two files or folders, right-click and choose *Compare in ICompare*. Or choose
-  *Select left side to compare* on one, and then *Compare with …* on another. Everything opens as tabs in one
-  window. On Windows 11 the entries are under *Show more options*.
+  *Select left side to compare* on one, and then *Compare with …* on another. That also works for a folder and an
+  archive. Everything opens as tabs in one window. On Windows 11 the entries are under *Show more options*.
 - **Git:** `git difftool` shows one changed file after the other, and `git difftool -d` shows all of them in a
   folder comparison. Git asks before each file; `git difftool -y` skips that.
 - **Git conflicts:** after a merge, rebase or pull with conflicts, run `git mergetool`. Decide the conflicts, save, and
@@ -125,6 +139,7 @@ From the command line:
 ```
 ICompare.exe left.txt right.txt
 ICompare.exe left-folder right-folder
+ICompare.exe backup.zip right-folder
 ICompare.exe --contents left-folder right-folder
 ICompare.exe --merge left.txt base.txt right.txt result.txt
 ICompare.exe --enable explorer
@@ -136,7 +151,8 @@ result was saved without open conflicts, and with 1 otherwise. `--help` lists al
 
 ## Roadmap
 
-1. ZIP and 7z archives as folders
+1. Word and PDF files
+2. Folders on servers (SFTP) and in the cloud
 
 ## Building
 
@@ -165,5 +181,6 @@ tested with `dotnet test tests/ICompare.Core.Tests`.
 [MIT](LICENSE)
 
 ICompare uses these libraries, all under the MIT licence too: [.NET](https://github.com/dotnet),
-[CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) by the .NET Foundation and contributors, and
-[ExcelDataReader](https://github.com/ExcelDataReader/ExcelDataReader) by the ExcelDataReader developers.
+[CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) by the .NET Foundation and contributors,
+[ExcelDataReader](https://github.com/ExcelDataReader/ExcelDataReader) by the ExcelDataReader developers, and
+[SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock and contributors.

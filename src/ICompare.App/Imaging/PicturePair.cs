@@ -20,7 +20,7 @@ public sealed class PicturePair
         Diff = ImageDiff.Create(left.Pixels, right.Pixels, cancellationToken);
         HaveSamePixels = Diff.Find(0, cancellationToken).PixelCount == 0;
         AreFilesEqual = HaveSamePixels && left.Stamp?.Length == right.Stamp?.Length && left.PageCount > 0
-            && ContentComparer.AreEqual(leftPath, rightPath, null, cancellationToken);
+            && ContentComparer.AreEqual(leftPath, rightPath, cancellationToken);
     }
 
     /// <summary>Counted from 0.</summary>

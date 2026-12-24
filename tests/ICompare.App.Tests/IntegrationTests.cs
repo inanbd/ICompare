@@ -59,6 +59,9 @@ public sealed class IntegrationTests : WindowTests, IDisposable
             using var key = Registry.CurrentUser.OpenSubKey($@"{_classes}\{kind}\shell");
             Assert.Empty(key!.GetSubKeyNames());
         }
+
+        using var archives = Registry.CurrentUser.OpenSubKey($@"{_classes}\SystemFileAssociations");
+        Assert.Empty(archives!.GetSubKeyNames());
     }
 
     [Fact]
@@ -76,6 +79,17 @@ public sealed class IntegrationTests : WindowTests, IDisposable
         Assert.Equal(Folder, _menu.LeftPath);
         Assert.Null(Read(@"*\shell\ICompare.CompareTo", "MUIVerb"));
         Assert.StartsWith("Compare with “icompare-ui", Read(@"Directory\shell\ICompare.CompareTo", "MUIVerb"));
+
+        // A folder can be compared with an archive, and the other way round.
+        const string zipMenu = @"SystemFileAssociations\.zip\shell";
+        Assert.StartsWith("Compare with “icompare-ui", Read($@"{zipMenu}\ICompare.CompareTo", "MUIVerb"));
+        string archive = Path.Combine(Folder, "a.zip");
+        using (var zip = System.IO.Compression.ZipFile.Open(archive, System.IO.Compression.ZipArchiveMode.Create)) zip.CreateEntry("a.txt");
+        _menu.SelectLeft(archive);
+        Assert.Equal("Compare with “a.zip”", Read(@"*\shell\ICompare.CompareTo", "MUIVerb"));
+        Assert.Equal("Compare with “a.zip”", Read(@"Directory\shell\ICompare.CompareTo", "MUIVerb"));
+        using (var key = Registry.CurrentUser.OpenSubKey($@"{_classes}\{zipMenu}")) Assert.Null(key);
+        _menu.SelectLeft(Folder);
 
         Assert.Throws<FileNotFoundException>(() => _menu.SelectLeft(Path.Combine(Folder, "missing")));
         Assert.Equal(Folder, _menu.LeftPath);

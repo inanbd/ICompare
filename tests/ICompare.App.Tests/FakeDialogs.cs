@@ -17,6 +17,7 @@ internal sealed class FakeDialogs : IDialogs
     public IReadOnlyList<string> Steps { get; private set; } = [];
     public string? Folder { get; set; }
 
+    public string? Archive { get; set; }
 
     /// <summary>The answer when asked where to save a file.</summary>
     public string? SaveFile { get; set; }
@@ -26,6 +27,8 @@ internal sealed class FakeDialogs : IDialogs
     public string? PickSaveFile(string? currentPath) => SaveFile;
 
     public string? PickFolder(string? currentPath) => Folder;
+
+    public string? PickArchive(string? currentPath) => Archive;
 
     public bool ConfirmPlan(PlanPreview preview)
     {

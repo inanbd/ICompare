@@ -1,6 +1,5 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
-using ICompare.Core;
 
 namespace ICompare.App.ViewModels;
 
@@ -39,17 +38,6 @@ public abstract partial class FileTabViewModel(IDialogs dialogs, ITabs tabs) : C
 
     /// <summary>Looks for changes made by other programs. Runs in the background.</summary>
     protected abstract bool IsChangedOnDisk();
-
-    /// <summary>Shows the files in a way that always works, because this one does not.</summary>
-    /// <param name="problem">A sentence that says why.</param>
-    protected async Task ReplaceAsync(string problem)
-    {
-        var (left, right) = (CleanPath(LeftPath), CleanPath(RightPath));
-        bool areBinary = await Task.Run(() => FileKinds.IsAnyBinary(left, right));
-        if (Tabs.Replace(this, areBinary ? TabKind.Hex : TabKind.Text, isChosen: true) is not { } other) return;
-        await other.CompareCommand.ExecuteAsync(null);
-        other.ShowNotice($"{problem} The {(areBinary ? "bytes are" : "text is")} shown instead.");
-    }
 
     /// <summary>Must be called when other files or a new version of them are shown.</summary>
     protected void OnOpened()

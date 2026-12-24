@@ -44,6 +44,7 @@ public sealed record StartRequest(
     public const string Help = """
         ICompare.exe [--contents] [left] [right]
             Compare two files or two folders. The program ends when the window is closed.
+            ZIP and 7z archives are opened like folders. Paths can lead into them: C:\a.zip\folder\file.txt
             --contents reads all files in folders instead of relying on size and date.
 
         ICompare.exe --merge left base right [result]

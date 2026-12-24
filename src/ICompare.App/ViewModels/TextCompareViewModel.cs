@@ -135,7 +135,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
 
     private bool CanCopyToRight(int? hunk) => CanChange(CompareSide.Right) && (hunk ?? CurrentHunk) >= 0;
 
-    private bool CanChange(CompareSide side) => !IsBusy && Session?.HasFile(side) == true;
+    private bool CanChange(CompareSide side) => !IsBusy && Session is not null && Session.GetObstacle(side) is null;
 
     private void CopyHunk(int hunk, CompareSide target)
     {
@@ -304,6 +304,7 @@ public sealed partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) :
     private string DescribeFormat(CompareSide side)
     {
         if (Session?.HasFile(side) != true) return "";
-        return DescribeFormat(Session.GetFormat(side), Session.GetDocument(side));
+        string format = DescribeFormat(Session.GetFormat(side), Session.GetDocument(side));
+        return Session.GetObstacle(side) is null ? format : $"{format}  read-only";
     }
 }

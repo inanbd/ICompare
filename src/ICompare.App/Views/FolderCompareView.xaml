@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             xmlns:core="clr-namespace:ICompare.Core;assembly=ICompare.Core"
              xmlns:folders="clr-namespace:ICompare.Core.Folders;assembly=ICompare.Core"
              xmlns:views="clr-namespace:ICompare.App.Views"
              mc:Ignorable="d"
@@ -44,6 +45,7 @@
 
             <!-- One group, so that a narrow window moves all of it to a second row -->
             <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
+                <views:ViewPicker Visibility="{Binding ComparesFiles, Converter={StaticResource BoolToVisibility}}" />
                 <ComboBox ItemsSource="{x:Static viewModels:FolderCompareViewModel.Modes}"
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Mode}"
                           MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="How to compare files" />
@@ -58,7 +60,22 @@
             </StackPanel>
         </WrapPanel>
 
-        <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted" />
+        <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted">
+            <views:PathBar.LeftExtras>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding LeftDescription}" Style="{StaticResource FormatText}" />
+                    <controls:IconButton Glyph="&#xF012;" Label="Choose a ZIP or 7z archive for the left side"
+                                         Command="{Binding BrowseArchiveCommand}" CommandParameter="{x:Static core:CompareSide.Left}" />
+                </StackPanel>
+            </views:PathBar.LeftExtras>
+            <views:PathBar.RightExtras>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding RightDescription}" Style="{StaticResource FormatText}" />
+                    <controls:IconButton Glyph="&#xF012;" Label="Choose a ZIP or 7z archive for the right side"
+                                         Command="{Binding BrowseArchiveCommand}" CommandParameter="{x:Static core:CompareSide.Right}" />
+                </StackPanel>
+            </views:PathBar.RightExtras>
+        </views:PathBar>
 
         <!-- Status bar -->
         <DockPanel DockPanel.Dock="Bottom" Margin="12,6">

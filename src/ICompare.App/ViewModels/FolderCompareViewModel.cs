@@ -2,12 +2,13 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
+using ICompare.Core.Archives;
 using ICompare.Core.Folders;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
-/// <summary>One tab that compares two folders.</summary>
+/// <summary>One tab that compares two folders or archives.</summary>
 public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin) : ComparisonViewModel(dialogs, tabs)
 {
     private const int MaxRowsToOpen = 2000;
@@ -18,7 +19,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private CancellationTokenSource? _comparing;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSession))]
+    [NotifyPropertyChangedFor(nameof(HasSession), nameof(LeftDescription), nameof(RightDescription))]
     public partial FolderBrowser? Browser { get; private set; }
 
     [ObservableProperty]
@@ -33,7 +34,12 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     /// <summary>The side that was clicked last. Deleting with the keyboard applies to it.</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
     public partial CompareSide ActiveSide { get; set; }
+
+    /// <summary>True if the sides are archives themselves and not folders, so that they can be shown in other ways too.</summary>
+    [ObservableProperty]
+    public partial bool ComparesFiles { get; private set; }
 
     /// <summary>True while files are read in the background.</summary>
     [ObservableProperty]
@@ -53,6 +59,11 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     public override TabKind Kind => TabKind.Folders;
 
     public override bool HasSession => Browser is not null;
+
+    /// <summary>What kind of archive the left side is. Empty if it is a folder.</summary>
+    public string LeftDescription => Describe(CompareSide.Left);
+
+    public string RightDescription => Describe(CompareSide.Right);
 
     public string SummaryText
     {
@@ -85,7 +96,10 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         _ => "",
     };
 
-    private bool CanChange => !IsBusy && !IsComparing && Browser?.SelectedCount > 0;
+    /// <summary>True if the selected items can be copied to a side or deleted there. Archives can only be read.</summary>
+    private bool CanChange(CompareSide side) => !IsBusy && !IsComparing && Browser is { SelectedCount: > 0 } browser && browser.Session.CanChange(side);
+
+    private string Describe(CompareSide side) => Browser?.Session.GetDescription(side) is { Length: > 0 } kind ? $"{kind}, read-only" : "";
 
     public override void Dispose()
     {
@@ -111,9 +125,21 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         _comparing?.Cancel();
         bool isFirst = true;
         FolderBrowser? opened = null;
+        string? problem = null;
         await RunAsync(async (progress, cancellationToken) =>
         {
-            var session = await FolderCompareSession.OpenAsync(left, right, GetOptions(), progress, cancellationToken);
+            bool areFiles = await Task.Run(() => IsFile(left) && IsFile(right), cancellationToken);
+            FolderCompareSession session;
+            try
+            {
+                session = await FolderCompareSession.OpenAsync(left, right, GetOptions(), progress, cancellationToken);
+            }
+            catch (NotSupportedException e) when (areFiles)
+            {
+                problem = e.Message;
+                return;
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             var browser = new FolderBrowser(session) { ShowsOnlyDifferences = ShowOnlyDifferences };
             isFirst = Browser?.Session.Root.LeftName != session.Root.LeftName || Browser?.Session.Root.RightName != session.Root.RightName;
@@ -123,9 +149,11 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             browser.Changed += (_, _) => OnBrowserChanged();
             (LeftPath, RightPath) = (session.Root.LeftName!, session.Root.RightName!);
             _opened.Clear();
+            ComparesFiles = areFiles;
             Browser = opened = browser;
             OnBrowserChanged();
         });
+        if (problem is not null) await ReplaceAsync(problem);
         if (opened is null) return;
 
         await CompareContentsAsync(opened);
@@ -216,29 +244,45 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         string GetPath(CompareSide side) => item.Exists(side) ? item.GetPath(side) : NoFile.Path;
     }
 
-    [RelayCommand(CanExecute = nameof(CanChange))]
+    [RelayCommand]
+    private void BrowseArchive(CompareSide side)
+    {
+        bool isLeft = side == CompareSide.Left;
+        string current = CleanPath(isLeft ? LeftPath : RightPath);
+        if (Dialogs.PickArchive(ArchivePath.GetPathOnDisk(current)) is not { } path) return;
+        if (isLeft) LeftPath = path;
+        else RightPath = path;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanChangeLeft))]
     private Task CopyToLeftAsync() => CopyAsync(CompareSide.Left);
 
-    [RelayCommand(CanExecute = nameof(CanChange))]
+    private bool CanChangeLeft() => CanChange(CompareSide.Left);
+
+    [RelayCommand(CanExecute = nameof(CanChangeRight))]
     private Task CopyToRightAsync() => CopyAsync(CompareSide.Right);
+
+    private bool CanChangeRight() => CanChange(CompareSide.Right);
 
     private Task CopyAsync(CompareSide target) =>
         RunPlanAsync($"Copy to the {Name(target)}", "Copy", "There is nothing to copy. The selected items are the same or missing on the other side.",
             () => FolderPlan.Copy(Browser!.GetSelectedItems(), target));
 
     /// <summary>Deletes the selected items on the side that was clicked last.</summary>
-    [RelayCommand(CanExecute = nameof(CanChange))]
+    [RelayCommand(CanExecute = nameof(CanDelete))]
     private Task DeleteAsync()
     {
         var items = Browser!.GetSelectedItems();
-        var side = items.Any(item => item.Exists(ActiveSide)) ? ActiveSide : Opposite(ActiveSide);
-        return DeleteOnAsync(side);
+        bool isOnOtherSide = !items.Any(item => item.Exists(ActiveSide)) && CanChange(Opposite(ActiveSide));
+        return DeleteOnAsync(isOnOtherSide ? Opposite(ActiveSide) : ActiveSide);
     }
 
-    [RelayCommand(CanExecute = nameof(CanChange))]
+    private bool CanDelete() => CanChange(ActiveSide);
+
+    [RelayCommand(CanExecute = nameof(CanChangeLeft))]
     private Task DeleteLeftAsync() => DeleteOnAsync(CompareSide.Left);
 
-    [RelayCommand(CanExecute = nameof(CanChange))]
+    [RelayCommand(CanExecute = nameof(CanChangeRight))]
     private Task DeleteRightAsync() => DeleteOnAsync(CompareSide.Right);
 
     private Task DeleteOnAsync(CompareSide side) =>
@@ -259,14 +303,16 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         return RunPlanAsync(title, "Synchronise", "There is nothing to do.", () => FolderPlan.Synchronize(Browser!.Session.Root, mode));
     }
 
-    private bool CanSynchronize(SyncMode mode) => !IsBusy && !IsComparing && Browser is not null;
+    private bool CanSynchronize(SyncMode mode) => !IsBusy && !IsComparing && Browser is { Session: var session }
+        && (mode is SyncMode.UpdateRight or SyncMode.MirrorToRight || session.CanChange(CompareSide.Left))
+        && (mode is SyncMode.UpdateLeft or SyncMode.MirrorToLeft || session.CanChange(CompareSide.Right));
 
     [RelayCommand]
     private void ShowInExplorer()
     {
         if (Browser?.Current is not { } item) return;
         var side = item.Exists(ActiveSide) ? ActiveSide : Opposite(ActiveSide);
-        Dialogs.ShowInExplorer(item.GetPath(side));
+        Dialogs.ShowInExplorer(ArchivePath.GetPathOnDisk(item.GetPath(side)));
     }
 
     private static string Name(CompareSide side) => side == CompareSide.Left ? "left" : "right";

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using ICompare.Core.Archives;
 using ICompare.Core.Integration;
 using Microsoft.Win32;
 
@@ -25,6 +26,10 @@ public sealed class ExplorerMenu(string executable, string classes = @"Software\
     private const int MaxNameLength = 40;
 
     private static readonly string[] Kinds = [Files, Folders];
+
+    /// <summary>Files that can be compared with a folder.</summary>
+    private static readonly string[] Archives = [@"SystemFileAssociations\.zip", @"SystemFileAssociations\.7z"];
+    private static readonly string[] AllKinds = [.. Kinds, .. Archives];
     private static readonly string[] Verbs = [CompareVerb, CompareToVerb, SelectVerb];
 
     /// <summary>True if the menu starts this copy of the program.</summary>
@@ -38,7 +43,7 @@ public sealed class ExplorerMenu(string executable, string classes = @"Software\
     {
         get
         {
-            foreach (string kind in Kinds)
+            foreach (string kind in AllKinds)
             {
                 using var key = Registry.CurrentUser.OpenSubKey(GetKey(kind, CompareToVerb));
                 if (key?.GetValue(LeftPathValue) is string path) return path;
@@ -67,20 +72,48 @@ public sealed class ExplorerMenu(string executable, string classes = @"Software\
             foreach (string verb in Verbs) Registry.CurrentUser.DeleteSubKeyTree(GetKey(kind, verb), throwOnMissingSubKey: false);
         }
 
+        DeleteCompareTo();
         NotifyExplorer();
     }
 
-    /// <summary>Remembers the left side and adds "Compare with …" to the menu of items of the same kind.</summary>
+    /// <summary>Remembers the left side and adds "Compare with …" to the menu of items that it can be compared with.</summary>
     public void SelectLeft(string path)
     {
         bool isFolder = Directory.Exists(path);
         if (!isFolder && !File.Exists(path)) throw new FileNotFoundException($"'{path}' was not found.");
 
-        Registry.CurrentUser.DeleteSubKeyTree(GetKey(isFolder ? Files : Folders, CompareToVerb), throwOnMissingSubKey: false);
-        using var key = Write(isFolder ? Folders : Files, CompareToVerb, GetCompareToText(path), "Single", StartRequest.CompareToLeftOption, RegistryOptions.Volatile);
+        DeleteCompareTo();
+        foreach (string kind in isFolder ? [Folders, .. Archives] : ArchivePath.IsArchive(path) ? Kinds : [Files])
+        {
+            // Only the entry itself should be gone after signing out. Other programs must be able to add theirs next to it.
+            Registry.CurrentUser.CreateSubKey($@"{classes}\{kind}\shell").Dispose();
+            using var key = Write(kind, CompareToVerb, GetCompareToText(path), "Single", StartRequest.CompareToLeftOption, RegistryOptions.Volatile);
 
-        // The path is not part of the command, because Windows would replace a "%1" in it.
-        key.SetValue(LeftPathValue, path);
+            // The path is not part of the command, because Windows would replace a "%1" in it.
+            key.SetValue(LeftPathValue, path);
+        }
+    }
+
+    private void DeleteCompareTo()
+    {
+        foreach (string kind in AllKinds) Registry.CurrentUser.DeleteSubKeyTree(GetKey(kind, CompareToVerb), throwOnMissingSubKey: false);
+
+        // The menus of archives are only there for this entry, unless other programs use them too.
+        foreach (string kind in Archives)
+        {
+            DeleteIfEmpty($@"{classes}\{kind}\shell");
+            DeleteIfEmpty($@"{classes}\{kind}");
+        }
+    }
+
+    private static void DeleteIfEmpty(string path)
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(path))
+        {
+            if (key is null || key.SubKeyCount + key.ValueCount > 0) return;
+        }
+
+        Registry.CurrentUser.DeleteSubKey(path, throwOnMissingSubKey: false);
     }
 
     internal static string GetCompareToText(string path)

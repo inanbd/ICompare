@@ -2,6 +2,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
+using ICompare.Core.Archives;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -18,6 +19,8 @@ public enum TabKind
 
     /// <summary>Two CSV or Excel files.</summary>
     Table,
+
+    /// <summary>Two folders or archives.</summary>
     Folders,
 
     /// <summary>Two versions of a file and the base they started from.</summary>
@@ -90,6 +93,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         new(TabKind.Hex, "Hex"),
         new(TabKind.Image, "Picture"),
         new(TabKind.Table, "Table"),
+        new(TabKind.Folders, "Archive"),
     ];
 
     /// <summary>The kind of tab, without the difference between ways to show files.</summary>
@@ -111,7 +115,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     public virtual bool IsEmpty => LeftPath.Length == 0 && RightPath.Length == 0;
 
     /// <summary>What to do, on the page that is shown before there is something to compare.</summary>
-    public virtual string StartHint => "Choose both sides above, or drop two files or two folders here.";
+    public virtual string StartHint => "Choose both sides above, or drop two files or two folders here. ZIP and 7z archives open like folders.";
 
     public virtual string StartLabel => "Compare";
 
@@ -189,7 +193,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     private void BrowseRight() => RightPath = Pick(RightPath, LeftPath) ?? RightPath;
 
     private string? Pick(string current, string other) =>
-        Kind == TabKind.Folders || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(current);
+        Kind == TabKind.Folders || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(ArchivePath.GetPathOnDisk(CleanPath(current)));
 
     // Comparing again must be possible while files are still being read in the background.
     [RelayCommand(CanExecute = nameof(CanCompare), AllowConcurrentExecutions = true)]
@@ -198,41 +202,51 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         if (!await ConfirmCloseAsync()) return;
         string left = CleanPath(LeftPath), right = CleanPath(RightPath);
 
-        // Asking a network drive that is gone can take seconds.
-        var (leftIsFolder, rightIsFolder, kind) = await Task.Run(() => (Directory.Exists(left), Directory.Exists(right), FindKind(left, right)));
-        if (kind != Kind)
-        {
-            if (tabs.Replace(this, kind) is { } other) await other.CompareCommand.ExecuteAsync(null);
-        }
-        else if (Kind == TabKind.Merge && (leftIsFolder || rightIsFolder))
-        {
-            dialogs.ShowError("Only files can be merged.");
-        }
-        else if (leftIsFolder != rightIsFolder && (IsFile(left) || IsFile(right)))
-        {
-            dialogs.ShowError("Choose two files or two folders, not one of each.");
-        }
-        else
-        {
-            await OpenAsync(left, right);
-        }
+        // Asking a network drive that is gone can take seconds, and so can unpacking files from an archive to look at them.
+        var kind = Kind;
+        if (!await RunAsync((_, cancellationToken) => Task.Run(() => kind = FindKind(left, right, cancellationToken), cancellationToken))) return;
+        if (kind == Kind) await OpenAsync(left, right);
+        else if (tabs.Replace(this, kind) is { } other) await other.CompareCommand.ExecuteAsync(null);
     }
 
-    private static bool IsFile(string path) => NoFile.Is(path) || File.Exists(path);
+    /// <summary>True if there is a file, or if it is known that there is none.</summary>
+    protected static bool IsFile(string path) => NoFile.Is(path) || ArchivePath.IsFile(path);
 
     /// <summary>The kind of tab that suits two paths.</summary>
-    private TabKind FindKind(string left, string right)
+    /// <exception cref="NotSupportedException">They cannot be compared with each other.</exception>
+    private TabKind FindKind(string left, string right, CancellationToken cancellationToken)
     {
-        if (Kind == TabKind.Merge) return Kind;
-        if (Directory.Exists(left) && Directory.Exists(right)) return TabKind.Folders;
-        if (!IsFile(left) || !IsFile(right) || IsKindChosen) return Kind;
-        return FileKinds.Detect(left, right) switch
+        bool leftIsFolder = ArchivePath.IsFolder(left), rightIsFolder = ArchivePath.IsFolder(right);
+        if (Kind == TabKind.Merge) return leftIsFolder || rightIsFolder ? throw new NotSupportedException("Only files can be merged.") : Kind;
+        if (leftIsFolder && rightIsFolder) return TabKind.Folders;
+        if (leftIsFolder || rightIsFolder)
+        {
+            string file = leftIsFolder ? right : left;
+            if (!ArchivePath.IsFile(file) || ArchivePath.IsArchive(file, cancellationToken)) return TabKind.Folders;
+            throw new NotSupportedException("Choose two files or two folders, not one of each. Only ZIP and 7z archives can be compared with a folder.");
+        }
+
+        // Without a file, trying to open it tells what is wrong.
+        if (IsKindChosen || !IsFile(left) || !IsFile(right)) return Kind;
+        return FileKinds.Detect(left, right, cancellationToken) switch
         {
             FileKind.Image => TabKind.Image,
             FileKind.Table => TabKind.Table,
+            FileKind.Archive => TabKind.Folders,
             FileKind.Binary => TabKind.Hex,
             _ => TabKind.Text,
         };
+    }
+
+    /// <summary>Shows the files in a way that always works, because this one does not.</summary>
+    /// <param name="problem">A sentence that says why.</param>
+    protected async Task ReplaceAsync(string problem)
+    {
+        var (left, right) = (CleanPath(LeftPath), CleanPath(RightPath));
+        bool areBinary = await Task.Run(() => FileKinds.IsAnyBinary(left, right));
+        if (tabs.Replace(this, areBinary ? TabKind.Hex : TabKind.Text, isChosen: true) is not { } other) return;
+        await other.CompareCommand.ExecuteAsync(null);
+        other.ShowNotice($"{problem} The {(areBinary ? "bytes are" : "text is")} shown instead.");
     }
 
     private async void ShowAs(TabKind kind)
@@ -327,7 +341,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         while (_running == running)
         {
             Progress = progress.Fraction;
-            IsProgressUnknown = progress.Fraction == 0 && progress.Count > 0;
+            IsProgressUnknown = progress.Fraction == 0;
             ProgressText = progress.Count > 0 ? $"{progress.Count:N0} items found…" : "Working…";
             ShowsProgress = !progress.IsWaitingForUser;
             await Task.Delay(ProgressInterval);

@@ -56,12 +56,18 @@ public static class ArchivePath
     }
 
     /// <summary>True if a path leads to a file that can be opened like a folder.</summary>
-    public static bool IsArchive(string path)
+    public static bool IsArchive(string path, CancellationToken cancellationToken = default)
     {
         try
         {
-            using var file = OpenFile(path);
-            return Archive.IsArchive(file);
+            using (var file = OpenFile(path, cancellationToken))
+            {
+                if (Archive.IsArchive(file)) return true;
+            }
+
+            // An archive that unpacks itself starts with a program.
+            OpenFolder(path, cancellationToken);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {

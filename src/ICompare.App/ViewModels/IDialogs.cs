@@ -17,6 +17,8 @@ public interface IDialogs
 
     string? PickFolder(string? currentPath);
 
+    string? PickArchive(string? currentPath);
+
     /// <summary>Shows what is about to happen to the user's files. Returns true if it should be done.</summary>
     bool ConfirmPlan(PlanPreview preview);
 

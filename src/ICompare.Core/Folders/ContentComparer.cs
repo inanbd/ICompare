@@ -1,17 +1,26 @@
 using System.Buffers;
+using ICompare.Core.Archives;
 
 namespace ICompare.Core.Folders;
 
 /// <summary>Compares and reads files byte by byte.</summary>
-internal static class ContentComparer
+public static class ContentComparer
 {
     private const int BlockSize = 256 * 1024;
 
     /// <summary>Handles the next bytes of a file.</summary>
-    public delegate void BlockHandler(ReadOnlySpan<byte> block);
+    internal delegate void BlockHandler(ReadOnlySpan<byte> block);
+
+    /// <summary>Compares two files, which can be in archives.</summary>
+    public static bool AreEqual(string left, string right, CancellationToken cancellationToken)
+    {
+        using var leftStream = new FileStream(ArchivePath.OpenFile(left, cancellationToken), FileAccess.Read, bufferSize: 0);
+        using var rightStream = new FileStream(ArchivePath.OpenFile(right, cancellationToken), FileAccess.Read, bufferSize: 0);
+        return AreEqual(leftStream, rightStream, null, cancellationToken);
+    }
 
     /// <param name="read">Called with the number of bytes compared since the last call.</param>
-    public static bool AreEqual(Stream left, Stream right, Action<long>? read, CancellationToken cancellationToken)
+    internal static bool AreEqual(Stream left, Stream right, Action<long>? read, CancellationToken cancellationToken)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(2 * BlockSize);
         try
@@ -34,7 +43,7 @@ internal static class ContentComparer
 
     /// <summary>Reads a file to its end.</summary>
     /// <param name="read">Called with the number of bytes read since the last call.</param>
-    public static void ForEachBlock(Stream stream, BlockHandler handle, Action<long>? read, CancellationToken cancellationToken)
+    internal static void ForEachBlock(Stream stream, BlockHandler handle, Action<long>? read, CancellationToken cancellationToken)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(BlockSize);
         try

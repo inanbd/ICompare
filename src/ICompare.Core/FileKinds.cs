@@ -25,9 +25,10 @@ public enum FileKind
 public static class FileKinds
 {
     /// <summary>The best way to compare two files. Files that cannot be read count as text, and opening them reports the problem.</summary>
-    public static FileKind Detect(string left, string right)
+    /// <param name="cancellationToken">Stops unpacking files that are in archives.</param>
+    public static FileKind Detect(string left, string right, CancellationToken cancellationToken = default)
     {
-        var (leftKind, rightKind) = (Detect(left), Detect(right));
+        var (leftKind, rightKind) = (DetectOne(left, cancellationToken), DetectOne(right, cancellationToken));
         if (leftKind is null || rightKind is null) return leftKind ?? rightKind ?? FileKind.Text;
 
         // A text file can be a table without a name that says so.
@@ -58,12 +59,12 @@ public static class FileKinds
     internal static bool IsWorkbook(string path) => Workbook.Is(ReadStart(path, 8), path);
 
     /// <summary>Returns null if there is no file, or nothing in it.</summary>
-    private static FileKind? Detect(string path)
+    private static FileKind? DetectOne(string path, CancellationToken cancellationToken)
     {
         if (NoFile.Is(path)) return null;
         try
         {
-            var start = ReadStart(path, EncodingDetector.SampleSize);
+            var start = ReadStart(path, EncodingDetector.SampleSize, cancellationToken);
             if (start.Length == 0) return null;
             if (ImageFormats.Detect(start) is not null) return FileKind.Image;
             if (Workbook.Is(start, path)) return FileKind.Table;
@@ -77,9 +78,9 @@ public static class FileKinds
         }
     }
 
-    private static byte[] ReadStart(string path, int size)
+    private static byte[] ReadStart(string path, int size, CancellationToken cancellationToken = default)
     {
-        using var file = ArchivePath.OpenFile(path);
+        using var file = ArchivePath.OpenFile(path, cancellationToken);
         var start = new byte[Math.Min(RandomAccess.GetLength(file), size)];
         int length = 0;
         while (length < start.Length && RandomAccess.Read(file, start.AsSpan(length), length) is > 0 and var count) length += count;

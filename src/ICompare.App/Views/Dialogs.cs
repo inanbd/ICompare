@@ -20,6 +20,9 @@ internal sealed class Dialogs : IDialogs
         return Show(dialog, currentPath);
     }
 
+    public string? PickArchive(string? currentPath) =>
+        Show(new OpenFileDialog { Title = "Choose an archive to compare", Filter = "ZIP and 7z archives|*.zip;*.7z|All files|*.*" }, currentPath);
+
     public string? PickSaveFile(string? currentPath)
     {
         // The caller asks before it replaces a file, whether it was picked here or typed.

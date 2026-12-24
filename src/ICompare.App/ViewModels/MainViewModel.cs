@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ICompare.Core.Archives;
 using ICompare.Core.Folders;
 using ICompare.Core.Integration;
 using ICompare.Core.Text;
@@ -67,11 +68,13 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         }
         else if (request.Action == StartAction.Open && request.Left.Length + request.Right.Length > 0)
         {
-            if (request.ReadsContents && Directory.Exists(request.Left) && SelectedTab is { IsEmpty: true, StartKind: TabKind.Text } tab) Replace(tab, TabKind.Folders);
+            if (request.ReadsContents && IsFolder(request.Left) && SelectedTab is { IsEmpty: true, StartKind: TabKind.Text } tab) Replace(tab, TabKind.Folders);
             if (request.ReadsContents && SelectedTab is FolderCompareViewModel { IsEmpty: true } folders) folders.Mode = FolderCompareMode.Contents;
             Open(request.Left, request.Right);
         }
     }
+
+    private static bool IsFolder(string path) => ArchivePath.IsFolder(path) || ArchivePath.IsArchive(path);
 
     /// <summary>
     /// Compares two items that come one after the other. That is how Explorer passes on what is selected, in no
@@ -133,7 +136,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 
     private ComparisonViewModel CreateTab(TabKind kind, bool isChosen = false) => kind switch
     {
-        TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin),
+        TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin) { IsKindChosen = isChosen },
         TabKind.Merge => new MergeViewModel(_dialogs, this),
         TabKind.Hex => new HexCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         TabKind.Image => new ImageCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
