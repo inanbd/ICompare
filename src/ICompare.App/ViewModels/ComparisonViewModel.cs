@@ -233,7 +233,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
             FileKind.Image => TabKind.Image,
             FileKind.Table => TabKind.Table,
             FileKind.Archive => TabKind.Folders,
-            FileKind.Binary => TabKind.Hex,
+            FileKind.Binary or FileKind.Document => TabKind.Hex,
             _ => TabKind.Text,
         };
     }

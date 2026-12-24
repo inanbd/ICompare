@@ -1,6 +1,8 @@
 using ICompare.Core.Archives;
 using ICompare.Core.Diff;
+using ICompare.Core.Documents;
 using ICompare.Core.Editing;
+using ICompare.Core.Folders;
 using ICompare.Core.Text;
 
 namespace ICompare.Core;
@@ -34,6 +36,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     private readonly TextSource[] _sources;
     private readonly string[] _paths;
     private readonly bool[] _areInArchives;
+    private readonly DocumentText?[] _documents;
     private readonly FileStamp?[] _stamps;
     private readonly TextFormat[] _formats;
     private readonly TextDocument[] _saved;
@@ -41,12 +44,24 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     private (EditKind Kind, CompareSide Side, TextPosition Caret)? _lastEdit;
     private bool _showsOnlyDifferences;
 
-    private TextCompareSession(TextSource left, TextSource right, State state)
+    /// <summary>A file that was opened.</summary>
+    /// <param name="Format">The encoding of the file. The text can be in another one.</param>
+    /// <param name="Document">Only if it is a Word or PDF file.</param>
+    private sealed record OpenFile(string Path, FileStamp? Stamp, TextSource Text, TextFormat Format, DocumentText? Document = null)
     {
-        _sources = [left, right];
-        _paths = [left.Path!, right.Path!];
+        public OpenFile(TextSource text)
+            : this(text.Path!, (text.Bytes as FileByteSource)?.Stamp, text, text.Format)
+        {
+        }
+    }
+
+    private TextCompareSession(OpenFile left, OpenFile right, State state)
+    {
+        _sources = [left.Text, right.Text];
+        _paths = [left.Path, right.Path];
         _areInArchives = [.. _paths.Select(ArchivePath.IsInside)];
-        _stamps = [(left.Bytes as FileByteSource)?.Stamp, (right.Bytes as FileByteSource)?.Stamp];
+        _documents = [left.Document, right.Document];
+        _stamps = [left.Stamp, right.Stamp];
         _formats = [left.Format, right.Format];
         _saved = [state.Left, state.Right];
         _state = state;
@@ -94,13 +109,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         {
             left = await TextSource.OpenAsync(leftPath, null, progress.Part(0, 0.2), cancellationToken).ConfigureAwait(false);
             right = await TextSource.OpenAsync(rightPath, null, progress.Part(0.2, 0.4), cancellationToken).ConfigureAwait(false);
-
-            // A file without any line break has no ending of its own, so it follows the other file.
-            var leftDocument = new TextDocument(left, Known(right.Lines.DominantEnding));
-            var rightDocument = new TextDocument(right, Known(left.Lines.DominantEnding));
-            var state = await CompareAsync(leftDocument, rightDocument, options, progress.Part(0.4, 1), cancellationToken)
-                .ConfigureAwait(false);
-            return new TextCompareSession(left, right, state);
+            return await CreateAsync(new OpenFile(left), new OpenFile(right), options, progress.Part(0.4, 1), cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -108,6 +117,63 @@ public sealed class TextCompareSession : ITextSession, IDisposable
             right?.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Compares the text of Word and PDF files, or one of them with a text file. Nothing can be changed then.</summary>
+    /// <param name="withNumbers">
+    /// Compare the numbers of lists and footnotes too, although one more item changes all that follow. Only Word
+    /// can leave them out, so this matters only for two Word files.
+    /// </param>
+    /// <exception cref="NotSupportedException">The files cannot be compared as documents. The message says why.</exception>
+    public static Task<TextCompareSession> OpenDocumentsAsync(
+        string leftPath, string rightPath, CompareOptions options, bool withNumbers = false,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.Run(async () =>
+    {
+        DocumentFormat? leftFormat = Document.Detect(leftPath, cancellationToken), rightFormat = Document.Detect(rightPath, cancellationToken);
+        if (leftFormat is null && rightFormat is null) throw new NotSupportedException("There is no Word or PDF file to compare.");
+        withNumbers = GetNumbersMode(leftFormat, rightFormat) ?? withNumbers;
+        var left = Open(leftPath, progress.Part(0, 0.45));
+        var right = Open(rightPath, progress.Part(0.45, 0.9));
+        var session = await CreateAsync(left, right, options, progress.Part(0.9, 1), cancellationToken).ConfigureAwait(false);
+        session.HasNumbersChoice = GetNumbersMode(leftFormat, rightFormat) is null;
+        session.HasSameBytes = session.Diff.Hunks.IsEmpty && session.HasFile(CompareSide.Left) && session.HasFile(CompareSide.Right)
+            && ContentComparer.AreEqual(left.Path, right.Path, cancellationToken);
+        return session;
+
+        OpenFile Open(string path, IProgress<double>? part)
+        {
+            if (NoFile.Is(path)) return new OpenFile(NoFile.Path, null, TextSource.FromBytes(default), TextFormat.Utf8);
+            path = Path.GetFullPath(path);
+            var stamp = FileStamp.Read(path);
+            if (Document.Read(path, withNumbers, part, cancellationToken) is { } document)
+            {
+                if (document.PageCount > 0 && document.Text.IsEmpty) throw new NotSupportedException($"{Path.GetFileName(path)} has only pictures and no text.");
+                return new OpenFile(path, stamp, TextSource.FromBytes(document.Text, TextFormat.Utf8), TextFormat.Utf8, document);
+            }
+
+            // Empty lines and the like do not count, because they do not count in documents either.
+            using var file = TextSource.Open(new FileByteSource(path, cancellationToken), null, path, part, cancellationToken);
+            if (file.LooksBinary) throw new NotSupportedException($"{Path.GetFileName(path)} is not text.");
+            var paragraphs = new ParagraphList();
+            for (int line = 0; line < file.LineCount; line++) paragraphs.Add(file.GetLineText(line));
+            return new OpenFile(path, stamp, TextSource.FromBytes(paragraphs.ToUtf8(), TextFormat.Utf8), file.Format);
+        }
+
+        // PDF files always have the numbers, and the old format of Word never.
+        static bool? GetNumbersMode(DocumentFormat? left, DocumentFormat? right) =>
+            left == DocumentFormat.OldWord || right == DocumentFormat.OldWord ? false
+            : (left ?? right) == DocumentFormat.Word && (right ?? left) == DocumentFormat.Word && left is not null && right is not null ? null
+            : true;
+    }, cancellationToken);
+
+    private static async Task<TextCompareSession> CreateAsync(
+        OpenFile left, OpenFile right, CompareOptions options, IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        // A file without any line break has no ending of its own, so it follows the other file.
+        var leftDocument = new TextDocument(left.Text, Known(right.Text.Lines.DominantEnding));
+        var rightDocument = new TextDocument(right.Text, Known(left.Text.Lines.DominantEnding));
+        var state = await CompareAsync(leftDocument, rightDocument, options, progress, cancellationToken).ConfigureAwait(false);
+        return new TextCompareSession(left, right, state);
 
         static LineEnding Known(LineEnding ending) => ending == LineEnding.None ? LineEnding.CrLf : ending;
     }
@@ -116,11 +182,26 @@ public sealed class TextCompareSession : ITextSession, IDisposable
 
     public string GetPath(CompareSide side) => _paths[(int)side];
 
+    /// <summary>The Word or PDF file that the text of a side is from, or null if it is a text file.</summary>
+    public DocumentText? GetSource(CompareSide side) => _documents[(int)side];
+
+    /// <summary>True if one of the files is a Word or PDF file.</summary>
+    public bool HasDocuments => _documents.Any(document => document is not null);
+
+    bool ITextSession.HasCells => HasDocuments;
+
+    /// <summary>True if numbers of lists can be compared or not.</summary>
+    public bool HasNumbersChoice { get; private set; }
+
+    /// <summary>True if two documents without differences in their text are the same in everything else.</summary>
+    public bool HasSameBytes { get; private set; }
+
     /// <summary>False if the side is empty because there is no such file.</summary>
     public bool HasFile(CompareSide side) => !NoFile.Is(GetPath(side));
 
     public string? GetObstacle(CompareSide side) =>
         !HasFile(side) ? "There is no file on this side."
+        : HasDocuments ? "The text of documents can only be compared, not changed."
         : _areInArchives[(int)side] ? "Files in archives cannot be changed."
         : null;
 

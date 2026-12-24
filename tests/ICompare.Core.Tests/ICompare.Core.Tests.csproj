@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <None Update="Archives\Files\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Documents\Files\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

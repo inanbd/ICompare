@@ -31,6 +31,9 @@ public interface ITextSession
 
     RowMap Rows { get; }
 
+    /// <summary>True if tabs separate the cells of a table, instead of only moving the text after them.</summary>
+    bool HasCells => false;
+
     /// <summary>The cursor. Undo and redo restore it, so it belongs to the session and not to the view.</summary>
     TextSelection Selection { get; set; }
 

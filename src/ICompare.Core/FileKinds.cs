@@ -1,4 +1,5 @@
 using ICompare.Core.Archives;
+using ICompare.Core.Documents;
 using ICompare.Core.Images;
 using ICompare.Core.Tables;
 using ICompare.Core.Text;
@@ -13,6 +14,9 @@ public enum FileKind
 
     /// <summary>A CSV or Excel file.</summary>
     Table,
+
+    /// <summary>A Word or PDF file.</summary>
+    Document,
 
     /// <summary>A ZIP or 7z file, which can be shown like a folder.</summary>
     Archive,
@@ -33,6 +37,9 @@ public static class FileKinds
 
         // A text file can be a table without a name that says so.
         if ((leftKind, rightKind) is (FileKind.Text, FileKind.Table) or (FileKind.Table, FileKind.Text)) return FileKind.Table;
+
+        // Text is all that matters in documents, so a text file is as good.
+        if ((leftKind, rightKind) is (FileKind.Text, FileKind.Document) or (FileKind.Document, FileKind.Text)) return FileKind.Document;
 
         // The bytes are all that files of different kinds have in common.
         return leftKind == rightKind ? leftKind.Value : FileKind.Binary;
@@ -68,6 +75,7 @@ public static class FileKinds
             if (start.Length == 0) return null;
             if (ImageFormats.Detect(start) is not null) return FileKind.Image;
             if (Workbook.Is(start, path)) return FileKind.Table;
+            if (Document.Detect(start, path) is not null) return FileKind.Document;
             if (Archive.IsArchive(start)) return FileKind.Archive;
             if (EncodingDetector.Detect(start).LooksBinary) return FileKind.Binary;
             return Path.GetExtension(path).ToLowerInvariant() is ".csv" or ".tsv" or ".tab" ? FileKind.Table : FileKind.Text;
