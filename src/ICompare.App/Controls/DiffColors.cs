@@ -19,6 +19,7 @@ public sealed class DiffColors
         Text = Brush(0x1B, 0x1B, 0x1B),
         LineNumber = Brush(0x6E, 0x6E, 0x6E),
         Gap = Brush(0xEE, 0xEE, 0xEE),
+        Stripe = Brush(0x00, 0x00, 0x00, 0x09),
         Changed = Brush(0xFF, 0xF5, 0xD6),
         ChangedText = Brush(0xFF, 0xD5, 0x66),
         LeftOnly = Brush(0xFD, 0xE4, 0xE4),
@@ -41,6 +42,7 @@ public sealed class DiffColors
         Text = Brush(0xE6, 0xE6, 0xE6),
         LineNumber = Brush(0x9A, 0x9A, 0x9A),
         Gap = Brush(0x2D, 0x2D, 0x2D),
+        Stripe = Brush(0xFF, 0xFF, 0xFF, 0x09),
         Changed = Brush(0x3D, 0x35, 0x1C),
         ChangedText = Brush(0x7A, 0x5F, 0x0C),
         LeftOnly = Brush(0x4A, 0x25, 0x27),
@@ -61,6 +63,9 @@ public sealed class DiffColors
     public required Brush Text { get; init; }
     public required Brush LineNumber { get; init; }
     public required Brush Gap { get; init; }
+
+    /// <summary>Goes over every second row of a list, so that the eye stays in the row. Other colours can be seen through it.</summary>
+    public required Brush Stripe { get; init; }
     public required Brush Changed { get; init; }
     public required Brush ChangedText { get; init; }
     public required Brush LeftOnly { get; init; }

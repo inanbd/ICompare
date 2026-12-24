@@ -176,8 +176,10 @@ public sealed class FolderSurface : RowSurface
         {
             double y = GetRowTop(index);
             var (item, depth) = browser.Rows[index];
-            DrawSide(drawing, colors, left, item, depth, CompareSide.Left, y);
-            DrawSide(drawing, colors, right, item, depth, CompareSide.Right, y);
+            var stripe = index % 2 == 1 ? colors.Stripe : null;
+            DrawSide(drawing, colors, left, item, depth, CompareSide.Left, y, stripe);
+            DrawSide(drawing, colors, right, item, depth, CompareSide.Right, y, stripe);
+            if (stripe is not null) drawing.DrawRectangle(stripe, null, new Rect(left.Width, y, CenterWidth, RowHeight));
             DrawStatus(drawing, item, GetMark(colors, item.Status), left.Width + CenterWidth / 2, y);
             if (index == browser.CurrentRow && IsKeyboardFocused)
             {
@@ -263,7 +265,7 @@ public sealed class FolderSurface : RowSurface
         Hover(null);
     }
 
-    private void DrawSide(DrawingContext drawing, DiffColors colors, Pane pane, FolderItem item, int depth, CompareSide side, double y)
+    private void DrawSide(DrawingContext drawing, DiffColors colors, Pane pane, FolderItem item, int depth, CompareSide side, double y, Brush? stripe)
     {
         var area = new Rect(pane.Left, y, pane.Width, RowHeight);
         bool isSelected = Browser!.IsSelected(item, side);
@@ -278,6 +280,7 @@ public sealed class FolderSurface : RowSurface
             _ => null,
         };
         if (background is not null) drawing.DrawRectangle(background, null, area);
+        if (stripe is not null && background != colors.Selection) drawing.DrawRectangle(stripe, null, area);
         if (!item.Exists(side)) return;
 
         double x = pane.Name.X + CellPadding + depth * Indent;

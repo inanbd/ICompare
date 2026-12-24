@@ -98,6 +98,54 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         AssertNoErrors();
     });
 
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public Task EverySecondRowIsShaded(string theme) => WithProject(async (window, _, tab) =>
+    {
+        window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
+        await WpfFixture.SettleAsync();
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "LICENSE", CompareSide.Left);
+        surface.InvalidateVisual();
+        await WpfFixture.SettleAsync();
+        var bitmap = WpfFixture.Capture(surface, window, "folders-stripes-" + theme);
+        double scale = bitmap.PixelWidth / surface.ActualWidth, center = surface.ActualWidth / 2;
+
+        // Next to the text: at the end of the left side, beside the sign in the middle, and at the end of the right side.
+        foreach (double x in new[] { center - 30, center - 18, surface.ActualWidth - 6 })
+        {
+            // From the top: docs, src, Legacy, Orders, Discount.cs, Order.cs, PriceCalculator.cs, Program.cs, LICENSE, README.md.
+            var (plain, striped) = (GetBrightness("docs", x), GetBrightness("src", x));
+            Assert.InRange(theme == "dark" ? striped - plain : plain - striped, 4, 14);
+            Assert.Equal((striped, striped), (GetBrightness("Orders", x), GetBrightness("Order.cs", x)));
+
+            // Colours can still be told apart, and are striped as well.
+            Assert.InRange(theme == "dark" ? GetBrightness("Program.cs", x) - GetBrightness("PriceCalculator.cs", x) : GetBrightness("PriceCalculator.cs", x) - GetBrightness("Program.cs", x), 4, 14);
+        }
+
+        // What is selected has the same colour in every row.
+        var selected = GetColor("LICENSE", center - 30);
+        Click(surface, tab, "Order.cs", CompareSide.Left);
+        await WpfFixture.SettleAsync();
+        bitmap = WpfFixture.Capture(surface, window, "folders-stripes-selected-" + theme);
+        Assert.Equal(selected, GetColor("Order.cs", center - 30));
+
+        Color GetColor(string name, double x)
+        {
+            byte[] pixel = new byte[4];
+            double y = surface.GetNamePosition(Find(tab, name), CompareSide.Left).Y;
+            bitmap.CopyPixels(new Int32Rect((int)(x * scale), (int)(y * scale), 1, 1), pixel, 4, 0);
+            return Color.FromRgb(pixel[2], pixel[1], pixel[0]);
+        }
+
+        int GetBrightness(string name, double x)
+        {
+            var color = GetColor(name, x);
+            return (color.R + color.G + color.B) / 3;
+        }
+    });
+
     [Fact]
     public Task CopiesTheSelectionAfterAPreview() => WithProject(async (window, _, tab) =>
     {

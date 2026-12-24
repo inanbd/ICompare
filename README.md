@@ -97,6 +97,7 @@ Binary files are only shown. They cannot be edited here.
 - Compare by size and date, or by contents, which are read in the background
 - Compare the contents of selected files byte by byte, by their checksum, or as text without looking at line endings
 - Show everything, only the differences or only what is the same, or for example just what is newer on the left
+- Every second row is shaded a little, so that the eye finds the size and date that belong to a name
 - Sort by name, size or date with a click on the heading of a column; another click turns the order around
 - Select on one side at a time, and right-click for everything that can be done with it: copy, move, rename, delete,
   change dates and attributes, open with another view or program, show in Explorer, and Explorer's own menu
