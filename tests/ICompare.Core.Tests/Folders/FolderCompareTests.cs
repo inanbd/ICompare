@@ -217,6 +217,19 @@ public sealed class FolderCompareTests : IDisposable
         _folders.Write(CompareSide.Left, "x/a.txt", "new", 9);
         await session.RefreshAsync([file]);
         Assert.Equal((ItemStatus.Same, ItemStatus.Same, 2), (file.Status, session.Root.Status, session.Root.GetCount(ItemStatus.Same)));
+
+        // Another program can also delete or create something. Afterwards there is nothing left to look at.
+        File.Delete(Path.Combine(_folders.Left, "x", "a.txt"));
+        File.Delete(Path.Combine(_folders.Right, "x", "a.txt"));
+        _folders.Write(CompareSide.Left, "x/new.txt", "1");
+        await session.RefreshAsync([file]);
+        Assert.Equal(["b.txt", "new.txt"], file.Parent!.Children.Select(child => child.Name));
+        changes = 0;
+        await session.RefreshAsync([file]);
+        Assert.Equal(0, changes);
+        _folders.Write(CompareSide.Right, "x/new.txt", "1");
+        await session.RefreshAsync([file.Parent]);
+        Assert.Equal((ItemStatus.Same, 2), (session.Root.Status, session.Root.GetCount(ItemStatus.Same)));
     }
 
     [Fact]

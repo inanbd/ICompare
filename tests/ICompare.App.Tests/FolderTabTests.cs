@@ -5,6 +5,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using ICompare.App.Controls;
 using ICompare.App.ViewModels;
@@ -362,10 +363,9 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
     {
         var surface = Find<FolderSurface>(window);
         surface.Press(surface.GetNamePosition(Find(tab, "Order.cs"), CompareSide.Left), 1, ModifierKeys.None);
-        surface.ContextMenu.PlacementTarget = surface;
-        surface.ContextMenu.IsOpen = true;
-        await WpfFixture.SettleAsync();
-        Assert.All(surface.ContextMenu.Items.OfType<MenuItem>(), item => Assert.NotNull(item.Command));
+        await OpenMenuAsync(surface);
+        Assert.All(GetLines(surface.ContextMenu), item => Assert.True(item.HasItems || item.Command is not null, $"{item.Header}"));
+        Assert.All(GetLines(surface.ContextMenu).Where(item => item.HasItems && item.Name != "ExplorerMenu").SelectMany(GetLines), item => Assert.True(item.Command is not null, $"{item.Header}"));
         surface.ContextMenu.IsOpen = false;
 
         var synchronize = Find<Menu>(window).Items.OfType<MenuItem>().Single();
@@ -373,5 +373,390 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await WpfFixture.SettleAsync();
         Assert.All(synchronize.Items.OfType<MenuItem>(), item => Assert.True(item.IsEnabled && item.Command == tab.SynchronizeCommand));
         synchronize.IsSubmenuOpen = false;
+    });
+
+    private static async Task OpenMenuAsync(FolderSurface surface)
+    {
+        surface.ContextMenu.PlacementTarget = surface;
+        surface.ContextMenu.IsOpen = true;
+        await WpfFixture.SettleAsync();
+    }
+
+    private static IEnumerable<MenuItem> GetLines(ItemsControl menu) => menu.Items.OfType<MenuItem>();
+
+    /// <summary>What a menu offers. Lines that cannot be used are in brackets.</summary>
+    private static string Describe(ItemsControl menu) => string.Join(", ", GetLines(menu).Select(item => item.IsEnabled ? $"{item.Header}" : $"({item.Header})"));
+
+    private static void Click(FolderSurface surface, FolderCompareViewModel tab, string name, CompareSide side, ModifierKeys modifiers = ModifierKeys.None) =>
+        surface.Press(surface.GetNamePosition(Find(tab, name), side), 1, modifiers);
+
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public Task OffersEverythingInAMenu(string theme) => WithProject(async (window, _, tab) =>
+    {
+        window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
+        await WpfFixture.SettleAsync();
+        var surface = Find<FolderSurface>(window);
+        surface.PressRight(surface.GetNamePosition(Find(tab, "Orders"), CompareSide.Left));
+        await OpenMenuAsync(surface);
+        var menu = surface.ContextMenu;
+        Assert.True(CountColors(WpfFixture.Capture(menu, window, "folder-menu-" + theme)) > 10, "The menu looks empty.");
+        Assert.Equal(
+            "Close folder, Open subfolders, Close subfolders, Set as base folder, Set as base on other side, Open in new tab, Open with, Compare to…, Align with…, "
+            + "Compare contents, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Attributes…, Change date…, Exclude, New folder…, "
+            + "Copy file name, Ignored, Refresh selection, Synchronise, Open in Explorer, Explorer", Describe(menu));
+        menu.IsOpen = false;
+
+        // A file that is only on the right.
+        surface.PressRight(surface.GetNamePosition(Find(tab, "Discount.cs"), CompareSide.Right));
+        await OpenMenuAsync(surface);
+        Assert.StartsWith("Open, (Open subfolders), (Close subfolders), (Set as base folder), (Set as base on other side), Open in new tab, Open with, ", Describe(menu));
+        Assert.Contains("Copy to left…, Move to left…,", Describe(menu));
+        Assert.Equal("Text, Table, Document, Picture, Hex, The usual program, Another program…", Describe(GetLines(menu).Single(item => (string)item.Header == "Open with")));
+        menu.IsOpen = false;
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task ShowsTheMenuOfExplorer() => WithProject(async (window, _, tab) =>
+    {
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "Program.cs", CompareSide.Left);
+        await OpenMenuAsync(surface);
+        var explorer = GetLines(surface.ContextMenu).Single(item => item.Name == "ExplorerMenu");
+        explorer.IsSubmenuOpen = true;
+        await WpfFixture.SettleAsync();
+        string all = Describe(explorer);
+        Assert.Contains("P_roperties", all);
+        Assert.True(explorer.Items.Count > 5, all);
+        Assert.False(explorer.Items[^1] is Separator);
+        WpfFixture.Capture((FrameworkElement)VisualTreeHelper.GetParent((DependencyObject)explorer.Items[0]), window, "folder-menu-explorer");
+
+        // Programs and Windows itself fill their submenus when they open.
+        var nested = GetLines(explorer).FirstOrDefault(item => item.HasItems);
+        if (nested is not null)
+        {
+            nested.IsSubmenuOpen = true;
+            await WpfFixture.SettleAsync();
+            Assert.All(GetLines(nested), item => Assert.NotEqual("", item.Header));
+        }
+
+        // It really does something: this is the usual way to copy a file for pasting it elsewhere.
+        var copy = GetLines(explorer).Single(item => (string)item.Header == "_Copy");
+        copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await WpfFixture.WaitUntilAsync(() => Clipboard.ContainsFileDropList());
+        Assert.Equal(Path.Combine(LeftRoot, "src", "Program.cs"), Clipboard.GetFileDropList()[0]);
+        surface.ContextMenu.IsOpen = false;
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task NoticesWhatOtherProgramsDid() => WithProject(async (_, _, tab) =>
+    {
+        tab.Browser!.GoTo(Find(tab, "Program.cs"));
+        tab.OpenWithProgramCommand.Execute(false);
+        Assert.Equal("Open " + Path.Combine(LeftRoot, "src", "Program.cs"), Dialogs.Questions[^1]);
+        WriteSide(CompareSide.Left, "src/Program.cs", "Console.WriteLine(22);");
+        await tab.CheckForExternalChangesAsync();
+        Assert.Equal(ItemStatus.Same, Find(tab, "Program.cs").Status);
+
+        tab.Browser.GoTo(Find(tab, "Orders"));
+        tab.ExpectChanges();
+        File.Delete(Path.Combine(LeftRoot, "src", "Orders", "PriceCalculator.cs"));
+        WriteSide(CompareSide.Left, "src/Orders/New.cs", "1");
+        await tab.CheckForExternalChangesAsync();
+        Assert.Equal((ItemStatus.RightOnly, ItemStatus.LeftOnly), (Find(tab, "PriceCalculator.cs").Status, Find(tab, "New.cs").Status));
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task GoesDeeperIntoFolders() => WithProject(async (window, viewModel, tab) =>
+    {
+        var surface = Find<FolderSurface>(window);
+        tab.CollapseAllCommand.Execute(null);
+        Click(surface, tab, "docs", CompareSide.Left);
+        Click(surface, tab, "src", CompareSide.Left, ModifierKeys.Control);
+        tab.ExpandSelectionCommand.Execute(null);
+        Assert.Equal(13, tab.Browser!.Rows.Count);
+        tab.CollapseSelectionCommand.Execute(null);
+        Assert.Equal("docs src LICENSE README.md", ShowRows(tab));
+        Assert.False(tab.SetAsBaseCommand.CanExecute(null));
+
+        Click(surface, tab, "src", CompareSide.Left);
+        tab.OpenInNewTabCommand.Execute(null);
+        await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab != tab && viewModel.SelectedTab is FolderCompareViewModel { HasSession: true, IsBusy: false, IsComparing: false });
+        Assert.Equal((Path.Combine(LeftRoot, "src"), Path.Combine(RightRoot, "src"), 2), (viewModel.SelectedTab!.LeftPath, viewModel.SelectedTab.RightPath, viewModel.Tabs.Count));
+        await viewModel.CloseTabCommand.ExecuteAsync(null);
+
+        await tab.SetAsBaseCommand.ExecuteAsync(null);
+        Assert.Equal((Path.Combine(LeftRoot, "src"), RightRoot), (tab.LeftPath, tab.RightPath));
+        tab.Browser!.GoTo(Find(tab, "Orders"));
+        await tab.SetAsOtherBaseCommand.ExecuteAsync(null);
+        Assert.Equal((Path.Combine(LeftRoot, "src"), Path.Combine(LeftRoot, "src", "Orders")), (tab.LeftPath, tab.RightPath));
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task OpensFilesInAnyView() => WithProject(async (window, viewModel, tab) =>
+    {
+        Click(Find<FolderSurface>(window), tab, "README.md", CompareSide.Left);
+        tab.OpenWithCommand.Execute(TabKind.Hex);
+        await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is HexCompareViewModel { HasSession: true, IsBusy: false });
+        await viewModel.CloseTabCommand.ExecuteAsync(null);
+        Assert.Same(tab, viewModel.SelectedTab);
+        tab.OpenInNewTabCommand.Execute(null);
+        await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is TextCompareViewModel { HasSession: true, IsBusy: false });
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task LetsTheUserClickASecondItem() => WithProject(async (window, viewModel, tab) =>
+    {
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "PriceCalculator.cs", CompareSide.Left);
+        tab.AlignCommand.Execute(null);
+        await WpfFixture.SettleAsync();
+        Assert.True(Find<TextBlock>(window, text => text.Name == "PickText").IsVisible);
+        Assert.Equal("Click the item on the right that belongs to 'PriceCalculator.cs', in 'Orders'", tab.PickPrompt);
+        WpfFixture.Capture(window, "folders-align");
+        Click(surface, tab, "README.md", CompareSide.Right);
+        Assert.Contains("in the same folder", tab.Notice);
+        Assert.True(tab.IsPicking);
+        Click(surface, tab, "Discount.cs", CompareSide.Right);
+        await WpfFixture.WaitUntilAsync(() => tab is { IsPicking: false, IsBusy: false, IsComparing: false });
+        var pair = tab.Browser!.Current!;
+        Assert.Equal(("PriceCalculator.cs", "Discount.cs"), (pair.LeftName, pair.RightName));
+
+        // It stays a pair when everything is read again, and also when the sides are swapped.
+        await tab.CompareCommand.ExecuteAsync(null);
+        await tab.SwapCommand.ExecuteAsync(null);
+        Assert.Equal(("Discount.cs", "PriceCalculator.cs"), (Find(tab, "Discount.cs").LeftName, Find(tab, "Discount.cs").RightName));
+        await tab.SwapCommand.ExecuteAsync(null);
+        tab.Browser!.GoTo(Find(tab, "PriceCalculator.cs"));
+        Assert.Equal("Take the pair apart", tab.AlignText);
+        await tab.AlignCommand.ExecuteAsync(null);
+        Assert.Equal("PriceCalculator.cs", Find(tab, "PriceCalculator.cs").RightName);
+
+        // Comparing works with any two files.
+        Click(surface, tab, "Order.cs", CompareSide.Right);
+        tab.CompareToCommand.Execute(null);
+        Press(surface, Key.Down);
+        Press(surface, Key.Enter);
+        await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is TextCompareViewModel { HasSession: true, IsBusy: false });
+        Assert.Equal("Order.cs ↔ PriceCalculator.cs", viewModel.SelectedTab!.Title);
+        await viewModel.CloseTabCommand.ExecuteAsync(null);
+        tab.CompareToCommand.Execute(null);
+        tab.CancelPickingCommand.Execute(null);
+        Assert.False(tab.IsPicking);
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task MovesFiles() => WithProject(async (window, _, tab) =>
+    {
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "Legacy", CompareSide.Left);
+        await tab.MoveSelectionCommand.ExecuteAsync(null);
+        Assert.Equal(["Move 2 files (32 bytes) to the right."], Dialogs.Plans[0].Facts);
+        Assert.Equal([@"New folder on right: src\Legacy", @"Move to right: src\Legacy\OldOrder.cs", @"Move to right: src\Legacy\OldTotals.cs"], Dialogs.Steps);
+        Assert.Equal(("2 files moved", ItemStatus.RightOnly), (tab.Notice, Find(tab, "Legacy").Status));
+        Assert.False(Directory.Exists(Path.Combine(LeftRoot, "src", "Legacy")));
+
+        string other = Dialogs.Folder = Directory.CreateDirectory(Path.Combine(Folder, "other")).FullName;
+        Click(surface, tab, "Discount.cs", CompareSide.Right);
+        Click(surface, tab, "README.md", CompareSide.Right, ModifierKeys.Control);
+        await tab.CopyToFolderCommand.ExecuteAsync(null);
+        Assert.Equal([$"Copy 2 files (41 bytes) to '{other}'."], Dialogs.Plans[1].Facts);
+        Assert.Equal(["Copy: Discount.cs", "Copy: README.md"], Dialogs.Steps);
+        await tab.MoveToFolderCommand.ExecuteAsync(null);
+        Assert.Contains("already there", tab.Notice);
+
+        // Into one of the compared folders, which then shows the file.
+        Dialogs.Folder = Path.Combine(LeftRoot, "docs");
+        Click(surface, tab, "Discount.cs", CompareSide.Right);
+        await tab.MoveToFolderCommand.ExecuteAsync(null);
+        Assert.Equal(("docs", ItemStatus.LeftOnly), (Find(tab, "Discount.cs").Parent!.Name, Find(tab, "Discount.cs").Status));
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task RenamesAndCreatesFolders() => WithProject(async (window, _, tab) =>
+    {
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "OldOrder.cs", CompareSide.Left);
+        Assert.False(tab.RenameCommand.CanExecute(null));
+        tab.Browser!.SetExpandedInside([Find(tab, "Legacy")], true);
+        Click(surface, tab, "OldOrder.cs", CompareSide.Left);
+        Dialogs.Answer = question =>
+        {
+            var name = (NameViewModel)question;
+            Assert.Equal(("OldOrder.cs", 8, false), (name.Name, name.SelectionLength, name.CanAccept));
+            name.Name = "Order.cs";
+        };
+        await tab.RenameCommand.ExecuteAsync(null);
+        Assert.Equal(("Order.cs", "Legacy"), (tab.Browser.Current!.Name, tab.Browser.Current.Parent!.Name));
+        Assert.True(File.Exists(Path.Combine(LeftRoot, "src", "Legacy", "Order.cs")));
+
+        // Next to the file, and only on this side.
+        Dialogs.Answer = question => ((NameViewModel)question).Name = "Archive";
+        await tab.NewFolderCommand.ExecuteAsync(null);
+        Assert.Equal("In " + Path.Combine(LeftRoot, "src", "Legacy"), Dialogs.Questions[^1]);
+        Assert.Equal(("Archive", ItemStatus.LeftOnly), (tab.Browser.Current!.Name, tab.Browser.Current.Status));
+        AssertNoErrors();
+        await tab.NewFolderCommand.ExecuteAsync(null);
+        Assert.Contains("already a file or folder", Assert.Single(Dialogs.Errors));
+    });
+
+    [Fact]
+    public Task ChangesDatesAndAttributes() => WithProject(async (window, _, tab) =>
+    {
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "Program.cs", CompareSide.Left);
+        Click(surface, tab, "Orders", CompareSide.Left, ModifierKeys.Control);
+        Dialogs.Answer = question =>
+        {
+            var date = (DateViewModel)question;
+            Assert.True(date is { HasFolders: true, HasOtherSide: true, Description: "2 items on the left" });
+            (date.Choice, date.IncludesContents) = (DateChoice.OtherSide, true);
+        };
+        await tab.ChangeDateCommand.ExecuteAsync(null);
+        Assert.Equal(Noon.AddHours(30), File.GetLastWriteTimeUtc(Path.Combine(LeftRoot, "src", "Orders", "PriceCalculator.cs")));
+        Assert.Equal(Noon, File.GetLastWriteTimeUtc(Path.Combine(LeftRoot, "src", "Program.cs")));
+
+        Click(surface, tab, "LICENSE", CompareSide.Left);
+        Dialogs.Answer = question =>
+        {
+            var date = (DateViewModel)question;
+            date.Choice = DateChoice.Other;
+            date.Time = "nonsense";
+            Assert.False(date.CanAccept);
+            (date.Date, date.Time) = (new DateTime(2020, 2, 3), new TimeOnly(4, 5, 6).ToString("T", null));
+        };
+        await tab.ChangeDateCommand.ExecuteAsync(null);
+        Assert.Equal(new DateTime(2020, 2, 3, 4, 5, 6), File.GetLastWriteTime(Path.Combine(LeftRoot, "LICENSE")));
+
+        string readMe = Path.Combine(LeftRoot, "README.md");
+        File.SetAttributes(readMe, FileAttributes.Hidden | FileAttributes.Archive);
+        await tab.CompareCommand.ExecuteAsync(null);
+        Click(surface, tab, "LICENSE", CompareSide.Left);
+        Click(surface, tab, "README.md", CompareSide.Left, ModifierKeys.Control);
+        Dialogs.Answer = question =>
+        {
+            var attributes = (AttributesViewModel)question;
+            Assert.Equal([false, null, false, true], attributes.Choices.Select(choice => choice.IsSet));
+            attributes.Choices[0].IsSet = true;
+        };
+        await tab.ChangeAttributesCommand.ExecuteAsync(null);
+        Assert.Equal(FileAttributes.Hidden | FileAttributes.Archive | FileAttributes.ReadOnly, File.GetAttributes(readMe));
+        Assert.Equal(FileAttributes.Archive | FileAttributes.ReadOnly, File.GetAttributes(Path.Combine(LeftRoot, "LICENSE")));
+
+        // Or the folder could not be deleted after the test.
+        foreach (string name in new[] { "README.md", "LICENSE" }) File.SetAttributes(Path.Combine(LeftRoot, name), FileAttributes.Normal);
+        AssertNoErrors();
+    });
+
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public Task LeavesItemsOut(string theme) => WithProject(async (window, _, tab) =>
+    {
+        window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
+        await WpfFixture.SettleAsync();
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "README.md", CompareSide.Left);
+        Click(surface, tab, "Legacy", CompareSide.Left, ModifierKeys.Control);
+        await tab.ToggleIgnoredCommand.ExecuteAsync(null);
+        Assert.Equal("2 different, 1 only on the right, 4 the same, 3 ignored", tab.SummaryText);
+        Assert.True(tab.IsIgnored);
+        tab.Browser!.Select(0);
+        await WpfFixture.SettleAsync();
+        WpfFixture.Capture(window, "folders-ignored-" + theme);
+        await tab.CompareCommand.ExecuteAsync(null);
+        Assert.Equal(ItemStatus.Ignored, Find(tab, "README.md").Status);
+        tab.Browser!.GoTo(Find(tab, "README.md"));
+        await tab.ToggleIgnoredCommand.ExecuteAsync(null);
+        Assert.Equal(ItemStatus.Different, Find(tab, "README.md").Status);
+
+        Click(surface, tab, "docs", CompareSide.Left);
+        Click(surface, tab, "LICENSE", CompareSide.Left, ModifierKeys.Control);
+        tab.CopyFilenameCommand.Execute(null);
+        Assert.Equal($"{Path.Combine(LeftRoot, "docs")}\r\n{Path.Combine(LeftRoot, "LICENSE")}", Dialogs.Clipboard);
+        await tab.ExcludeCommand.ExecuteAsync(null);
+        Assert.Equal(@"-docs\;-LICENSE", tab.Filter);
+        Assert.Equal("src Legacy Orders Discount.cs Order.cs PriceCalculator.cs Program.cs README.md", ShowRows(tab));
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task WorksOnlyOnTheSelection() => WithProject(async (window, _, tab) =>
+    {
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "Orders", CompareSide.Left);
+        await tab.SynchronizeSelectionCommand.ExecuteAsync(SyncMode.MirrorToRight);
+        Assert.Equal("Make the right side like the left side, only the selected items", Dialogs.Plans[0].Title);
+        Assert.Equal((ItemStatus.Same, ItemStatus.LeftOnly), (Find(tab, "Orders").Status, Find(tab, "Legacy").Status));
+
+        // The same size and date, so that only reading it finds the difference.
+        WriteSide(CompareSide.Right, "LICENSE", "BSD");
+        Click(surface, tab, "LICENSE", CompareSide.Left);
+        await tab.RefreshSelectionCommand.ExecuteAsync(null);
+        Assert.Equal(ItemStatus.Same, Find(tab, "LICENSE").Status);
+        await tab.CompareSelectionCommand.ExecuteAsync(null);
+        Assert.Equal(ItemStatus.Different, Find(tab, "LICENSE").Status);
+        AssertNoErrors();
+    });
+
+    [Theory]
+    [InlineData("name")]
+    [InlineData("date")]
+    [InlineData("attributes")]
+    public Task AsksInASmallWindow(string kind) => ShowAsync(async (window, _) =>
+    {
+        QuestionViewModel question = kind switch
+        {
+            "name" => new NameViewModel("Rename", "New name on the left:", "Rename", "PriceCalculator.cs", isFile: true),
+            "date" => new DateViewModel(@"C:\Shop 1.0\src", new DateTime(2026, 5, 1, 12, 0, 0), hasFolders: true, hasOtherSide: true),
+            _ => new AttributesViewModel("2 items on the left", [FileAttributes.Archive, FileAttributes.Archive | FileAttributes.Hidden], hasFolders: true),
+        };
+        var dialog = new QuestionWindow { DataContext = question, Owner = window };
+        var clicking = dialog.Dispatcher.InvokeAsync(() =>
+        {
+            var button = Find<Button>(dialog, button => button.Name == "AcceptButton");
+            try
+            {
+                WpfFixture.Capture(dialog, "ask-" + kind);
+                if (question is NameViewModel name)
+                {
+                    var box = Find<TextBox>(dialog);
+                    Assert.Equal((true, "PriceCalculator"), (box.IsKeyboardFocused, box.SelectedText));
+                    Assert.False(button.IsEnabled);
+                    box.Text = "Prices.cs";
+                    Assert.Equal("Prices.cs", name.Name);
+                }
+                else if (question is DateViewModel date)
+                {
+                    Find<RadioButton>(dialog, choice => (string)choice.Content == "Another date").IsChecked = true;
+                    Assert.Equal((DateChoice.Other, new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Local).ToUniversalTime()), (date.Choice, date.GetModifiedUtc()));
+                }
+                else
+                {
+                    Find<CheckBox>(dialog, box => (string)box.Content == "Read-only").IsChecked = true;
+                    Assert.Equal((FileAttributes.ReadOnly | FileAttributes.Archive, FileAttributes.System), ((AttributesViewModel)question).GetChange());
+                }
+
+                dialog.UpdateLayout();
+                Assert.True(button.IsEnabled);
+                IInvokeProvider provider = new ButtonAutomationPeer(button);
+                provider.Invoke();
+            }
+            catch
+            {
+                dialog.Close();
+                throw;
+            }
+        }, DispatcherPriority.ContextIdle);
+        Assert.True(dialog.ShowDialog());
+        await clicking;
     });
 }

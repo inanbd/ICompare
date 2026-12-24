@@ -3,14 +3,22 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
+using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 
 namespace ICompare.App.Views;
 
 public partial class FolderCompareView : UserControl
 {
-    public FolderCompareView() => InitializeComponent();
+    private ShellMenu? _shellMenu;
+
+    public FolderCompareView()
+    {
+        InitializeComponent();
+        Unloaded += (_, _) => CloseShellMenu();
+    }
 
     private FolderCompareViewModel? ViewModel => DataContext as FolderCompareViewModel;
 
@@ -41,6 +49,49 @@ public partial class FolderCompareView : UserControl
         // The rows are not visible before the next layout.
         bool isShown = e.PropertyName == nameof(FolderCompareViewModel.Browser) || (e.PropertyName == nameof(ComparisonViewModel.IsSelected) && ViewModel!.IsSelected);
         if (isShown && !FilterBox.IsKeyboardFocused) Dispatcher.BeginInvoke(() => Surface.Focus(), DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Asks Windows what Explorer would offer for the selected items, or for one line of that.</summary>
+    private void OnSubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not MenuItem menu || (menu != ExplorerMenu && menu.Tag is not ShellMenuItem)) return;
+        if (menu == ExplorerMenu)
+        {
+            CloseShellMenu();
+            _shellMenu = ShellMenu.Open(ViewModel!.SelectedPaths);
+        }
+
+        menu.Items.Clear();
+        foreach (var line in _shellMenu?.Read(menu.Tag as ShellMenuItem) ?? []) menu.Items.Add(line.Text.Length == 0 ? new Separator() : CreateMenuItem(line));
+        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "Windows has no menu for these items", IsEnabled = false });
+    }
+
+    private MenuItem CreateMenuItem(ShellMenuItem line)
+    {
+        // Windows marks the letter for the keyboard in another way than WPF.
+        string text = line.Text.Replace("_", "__").Replace("&&", "\0").Replace('&', '_').Replace('\0', '&');
+        var item = new MenuItem { Header = text, InputGestureText = line.Shortcut, IsEnabled = line.IsEnabled, IsChecked = line.IsChecked, Tag = line };
+        if (line.Submenu != 0)
+        {
+            item.Items.Add(new MenuItem());
+            return item;
+        }
+
+        item.Click += (_, _) =>
+        {
+            ViewModel!.ExpectChanges();
+            _shellMenu?.Invoke(line, new WindowInteropHelper(Window.GetWindow(this)!).Handle);
+
+            // Some things are done already, and the window was active all the time.
+            _ = ViewModel.CheckForExternalChangesAsync();
+        };
+        return item;
+    }
+
+    private void CloseShellMenu()
+    {
+        _shellMenu?.Dispose();
+        _shellMenu = null;
     }
 
     private void OnToolbarClick(object sender, RoutedEventArgs e)

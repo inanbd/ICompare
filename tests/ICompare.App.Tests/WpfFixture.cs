@@ -74,9 +74,11 @@ public sealed class WpfFixture : IDisposable
     }
 
     /// <summary>Saves a picture of the window's content. CI publishes the folder, so the design can be reviewed.</summary>
-    public static BitmapSource Capture(Window window, string name)
+    public static BitmapSource Capture(Window window, string name) => Capture((FrameworkElement)window.Content, window, name);
+
+    /// <param name="content">What to show, for example a menu, which has a window of its own.</param>
+    public static BitmapSource Capture(FrameworkElement content, Window window, string name)
     {
-        var content = (FrameworkElement)window.Content;
         const double scale = 1.5;
 
         // Tests give the main window another size with margins on the right and below. Those are not part of the picture.

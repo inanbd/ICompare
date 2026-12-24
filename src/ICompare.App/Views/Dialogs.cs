@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -48,9 +49,9 @@ internal sealed class Dialogs : IDialogs
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
 
-    public string? PickFolder(string? currentPath)
+    public string? PickFolder(string? currentPath, string title)
     {
-        var dialog = new OpenFolderDialog { Title = "Choose a folder to compare" };
+        var dialog = new OpenFolderDialog { Title = title };
         if (Directory.Exists(currentPath)) dialog.InitialDirectory = currentPath;
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
     }
@@ -67,6 +68,8 @@ internal sealed class Dialogs : IDialogs
     public bool Confirm(string message, string action) =>
         MessageBox.Show($"{message}\n\n{action}", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
             == MessageBoxResult.Yes;
+
+    public bool Ask(QuestionViewModel question) => new QuestionWindow { DataContext = question, Owner = Application.Current.MainWindow }.ShowDialog() == true;
 
     public SaveChoice AskToSave(string message) =>
         MessageBox.Show(message, Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning) switch
@@ -104,7 +107,20 @@ internal sealed class Dialogs : IDialogs
     }
 
     // File names cannot contain quotes, so nothing can break out of them.
-    public void ShowInExplorer(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
+    public void ShowInExplorer(string path) => Process.Start("explorer.exe", Directory.Exists(path) ? $"\"{path}\"" : $"/select,\"{path}\"")?.Dispose();
+
+    public void OpenFile(string path, bool choosesProgram)
+    {
+        try
+        {
+            var start = choosesProgram ? new ProcessStartInfo("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {path}") : new ProcessStartInfo(path) { UseShellExecute = true };
+            Process.Start(start)?.Dispose();
+        }
+        catch (Win32Exception e)
+        {
+            ShowError(e.Message);
+        }
+    }
 
     public void ShowSettings()
     {

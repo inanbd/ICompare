@@ -14,7 +14,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private const int MaxRowsToOpen = 2000;
     private const int MaxListedProblems = 10;
 
-    // Files that were opened from here may have been edited since.
+    // What was opened from here may have been changed since.
     private readonly HashSet<FolderItem> _opened = [];
     private CancellationTokenSource? _comparing;
 
@@ -87,6 +87,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             Add(root.GetCount(ItemStatus.RightOnly), "only on the right");
             Add(root.GetCount(ItemStatus.Unreadable), "could not be read");
             Add(root.GetCount(ItemStatus.Same), "the same");
+            Add(root.GetCount(ItemStatus.Ignored), "ignored");
             if (!IsComparing) Add(root.GetCount(ItemStatus.Pending), "not compared");
             string text = parts.Count == 0 ? "Nothing to compare" : string.Join(", ", parts);
             return IsComparing ? $"Reading files… {ComparingProgress:P0}   {text}" : text;
@@ -118,7 +119,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         _comparing?.Cancel();
     }
 
-    /// <summary>Looks again at the files that were opened from here.</summary>
+    /// <summary>Looks again at the files and folders that were opened from here.</summary>
     public override async Task CheckForExternalChangesAsync()
     {
         if (Browser is not { } browser || IsBusy || IsComparing || _opened.Count == 0) return;
@@ -143,7 +144,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             FolderCompareSession session;
             try
             {
-                session = await FolderCompareSession.OpenAsync(left, right, GetOptions(), progress, cancellationToken);
+                session = await FolderCompareSession.OpenAsync(left, right, GetOptions(left, right), progress, cancellationToken);
             }
             catch (NotSupportedException e) when (areFiles)
             {
@@ -160,6 +161,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             browser.Changed += (_, _) => OnBrowserChanged();
             (LeftPath, RightPath) = (session.Root.LeftName!, session.Root.RightName!);
             _opened.Clear();
+            CancelPickingCommand.Execute(null);
             ComparesFiles = areFiles;
             Browser = opened = browser;
             OnBrowserChanged();
@@ -175,9 +177,23 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         SynchronizingOffered?.Invoke(this, EventArgs.Empty);
     }
 
-    private FolderCompareOptions GetOptions() => new() { Mode = Mode, Filter = Filter.Trim() };
+    /// <summary>What the user ignored or aligned stays that way as long as the folders are the same ones.</summary>
+    private FolderCompareOptions GetOptions(string left, string right)
+    {
+        var options = FolderCompareOptions.Default;
+        if (Browser is { Session: { Root: var root, Options: var current } })
+        {
+            if (IsSame(root.LeftName!, left) && IsSame(root.RightName!, right)) options = current;
+            else if (IsSame(root.LeftName!, right) && IsSame(root.RightName!, left)) options = current.Swap();
+        }
 
-    private async Task CompareContentsAsync(FolderBrowser browser)
+        return options with { Mode = Mode, Filter = Filter.Trim() };
+
+        static bool IsSame(string path, string other) => string.Equals(path, other, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <param name="items">Files to read in any case, or null for those that have not been compared yet.</param>
+    private async Task CompareContentsAsync(FolderBrowser browser, IReadOnlyList<FolderItem>? items = null)
     {
         using var comparing = new CancellationTokenSource();
         _comparing = comparing;
@@ -185,7 +201,8 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         UpdateCommands();
         try
         {
-            await browser.Session.CompareContentsAsync(new Progress<double>(value => ComparingProgress = value), comparing.Token);
+            var progress = new Progress<double>(value => ComparingProgress = value);
+            await (items is null ? browser.Session.CompareContentsAsync(progress, comparing.Token) : browser.Session.CompareContentsAsync(items, progress, comparing.Token));
         }
         catch (OperationCanceledException)
         {
@@ -220,8 +237,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private async Task CompareAgainAsync()
     {
         // While something is running, the end of it picks up the latest options.
-        if (IsBusy || Browser is not { } browser || browser.Session.Options == GetOptions()) return;
-        await OpenAsync(browser.Session.Root.LeftName!, browser.Session.Root.RightName!);
+        if (IsBusy || Browser is not { Session: var session }) return;
+        string left = session.Root.LeftName!, right = session.Root.RightName!;
+        if (session.Options != GetOptions(left, right)) await OpenAsync(left, right);
     }
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
@@ -251,11 +269,8 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         }
         else
         {
-            _opened.Add(item);
-            Tabs.Open(GetPath(CompareSide.Left), GetPath(CompareSide.Right), isRemembered: false);
+            OpenFile(item, null);
         }
-
-        string GetPath(CompareSide side) => item.Exists(side) ? item.GetPath(side) : NoFile.Path;
     }
 
     [RelayCommand]
@@ -289,7 +304,10 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private bool CanChangeSelection() => HasSelection && Browser!.Session.CanChange(ActiveSide);
 
     [RelayCommand(CanExecute = nameof(CanSynchronize))]
-    private Task SynchronizeAsync(SyncMode mode)
+    private Task SynchronizeAsync(SyncMode mode) => SynchronizeAsync(mode, null);
+
+    /// <param name="items">The only items to change, or null for all.</param>
+    private Task SynchronizeAsync(SyncMode mode, IReadOnlyList<FolderItem>? items)
     {
         string title = mode switch
         {
@@ -299,7 +317,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             SyncMode.MirrorToLeft => "Make the left side like the right side",
             _ => "Make the right side like the left side",
         };
-        return RunPlanAsync(title, "Synchronise", "There is nothing to do.", () => FolderPlan.Synchronize(Browser!.Session.Root, mode));
+        return items is null
+            ? RunPlanAsync(title, "Synchronise", "There is nothing to do.", () => FolderPlan.Synchronize(Browser!.Session.Root, mode))
+            : RunPlanAsync($"{title}, only the selected items", "Synchronise", "There is nothing to do.", () => FolderPlan.Synchronize(items, mode));
     }
 
     private bool CanSynchronize(SyncMode mode) => !IsBusy && !IsComparing && Browser is { Session: var session }
@@ -317,20 +337,31 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     private static CompareSide Opposite(CompareSide side) => side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
 
+    /// <summary>A plan with the way to carry it out.</summary>
+    /// <param name="Folder">Where files go if it is not the other side.</param>
+    private sealed record PlanJob(FolderPlan Plan, Func<IProgress<double>, CancellationToken, Task<PlanResult>> RunAsync, string? Folder = null);
+
+    /// <summary>Shows a plan for the two sides, and carries it out if the user agrees.</summary>
+    private Task RunPlanAsync(string title, string action, string nothingToDo, Func<FolderPlan> create)
+    {
+        var session = Browser!.Session;
+        return RunPlanAsync(title, action, nothingToDo, _ =>
+        {
+            if (session.IsOverlapping) throw new InvalidOperationException("One of these folders is inside the other one, so files cannot be copied or deleted here.");
+            var plan = create();
+            return Task.FromResult(new PlanJob(plan, (progress, token) => session.RunAsync(plan, recycleBin, progress, token)));
+        });
+    }
+
     /// <summary>Shows a plan, carries it out if the user agrees, and tells what could not be done.</summary>
-    private async Task RunPlanAsync(string title, string action, string nothingToDo, Func<FolderPlan> create)
+    private async Task RunPlanAsync(string title, string action, string nothingToDo, Func<CancellationToken, Task<PlanJob>> create)
     {
         var session = Browser!.Session;
         PlanResult? result = null;
         await RunAsync(async (progress, cancellationToken) =>
         {
-            if (session.IsOverlapping)
-            {
-                Dialogs.ShowError("One of these folders is inside the other one, so files cannot be copied or deleted here.");
-                return;
-            }
-
-            var plan = create();
+            var job = await create(cancellationToken);
+            var plan = job.Plan;
             if (plan.Actions.Count == 0)
             {
                 ShowNotice(plan.Skipped.Count > 0 ? $"{FolderTexts.Count(plan.Skipped.Count, "item")} left out: {plan.Skipped[0].Reason}" : nothingToDo);
@@ -338,9 +369,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             }
 
             progress.IsWaitingForUser = true;
-            bool isConfirmed = Dialogs.ConfirmPlan(new PlanPreview(title, action, plan, side => recycleBin.IsAvailable(session.Root.GetPath(side))));
+            bool isConfirmed = Dialogs.ConfirmPlan(new PlanPreview(title, action, plan, side => recycleBin.IsAvailable(session.Root.GetPath(side)), job.Folder));
             progress.IsWaitingForUser = false;
-            if (isConfirmed) result = await session.RunAsync(plan, recycleBin, progress, cancellationToken);
+            if (isConfirmed) result = await job.RunAsync(progress, cancellationToken);
         });
 
         if (result is not null) Report(result);
@@ -350,15 +381,21 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private void Report(PlanResult result)
     {
         var done = new List<string>();
+        if (result.Moved > 0) done.Add($"{FolderTexts.Count(result.Moved, "file")} moved");
         if (result.Copied > 0) done.Add($"{FolderTexts.Count(result.Copied, "file")} copied");
         if (result.Deleted > 0) done.Add($"{FolderTexts.Count(result.Deleted, "file")} deleted");
-        string summary = (result.WasCancelled ? "Stopped. " : "") + (done.Count == 0 ? "Done" : string.Join(", ", done));
-        ShowNotice(summary);
-        if (result.Problems.Count == 0) return;
+        Report((result.WasCancelled ? "Stopped. " : "") + (done.Count == 0 ? "Done" : string.Join(", ", done)), result.Problems);
+    }
 
-        var lines = result.Problems.Take(MaxListedProblems).Select(problem => problem.Path.Length == 0 ? problem.Message : $"{problem.Path}\n{problem.Message}");
-        string more = result.Problems.Count > MaxListedProblems ? $"\n\n…and {result.Problems.Count - MaxListedProblems:N0} more." : "";
-        Dialogs.ShowError($"{summary}. {FolderTexts.Count(result.Problems.Count, "problem")}:\n\n{string.Join("\n\n", lines)}{more}");
+    /// <summary>Tells what was done, and shows the first problems.</summary>
+    private void Report(string summary, IReadOnlyList<PlanProblem> problems)
+    {
+        ShowNotice(summary);
+        if (problems.Count == 0) return;
+
+        var lines = problems.Take(MaxListedProblems).Select(problem => problem.Path.Length == 0 ? problem.Message : $"{problem.Path}\n{problem.Message}");
+        string more = problems.Count > MaxListedProblems ? $"\n\n…and {problems.Count - MaxListedProblems:N0} more." : "";
+        Dialogs.ShowError($"{summary}. {FolderTexts.Count(problems.Count, "problem")}:\n\n{string.Join("\n\n", lines)}{more}");
     }
 
     protected override void UpdateCommands()
@@ -372,6 +409,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         {
             command.NotifyCanExecuteChanged();
         }
+
+        UpdateMenu();
+        foreach (var command in MenuCommands) command.NotifyCanExecuteChanged();
     }
 
     private void OnBrowserChanged()

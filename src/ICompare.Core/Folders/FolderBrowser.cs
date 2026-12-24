@@ -26,6 +26,7 @@ public sealed class FolderBrowser
     private List<FolderRow> _rows = [];
     private List<FolderRow> _previousRows = [];
     private int _anchor;
+    private IReadOnlyList<FolderItem>? _selectedItems;
     private int _selectedCount;
     private bool _showsOnlyDifferences;
 
@@ -79,7 +80,7 @@ public sealed class FolderBrowser
     public bool IsExpanded(FolderItem item) => item is FolderNode folder && _expanded.Contains(folder);
 
     /// <summary>The selected items in order, without those inside a selected folder. All of them exist on the selected side.</summary>
-    public IReadOnlyList<FolderItem> GetSelectedItems() =>
+    public IReadOnlyList<FolderItem> GetSelectedItems() => _selectedItems ??=
         _rows.Where(row => IsSelected(row.Item, Side) && !IsInsideSelection(row.Item)).Select(row => row.Item).ToList();
 
     public void Select(int row, SelectionMode mode = SelectionMode.Replace) => Select(row, Side, mode);
@@ -122,6 +123,18 @@ public sealed class FolderBrowser
     public void SetExpanded(FolderNode folder, bool isExpanded)
     {
         if (isExpanded ? _expanded.Add(folder) : _expanded.Remove(folder)) Rebuild();
+    }
+
+    /// <summary>Opens or closes folders with all folders in them.</summary>
+    public void SetExpandedInside(IEnumerable<FolderItem> items, bool isExpanded)
+    {
+        foreach (var folder in FolderCompareSession.WithContents(items).OfType<FolderNode>().ToList())
+        {
+            if (isExpanded) _expanded.Add(folder);
+            else _expanded.Remove(folder);
+        }
+
+        Rebuild();
     }
 
     public void ExpandAll()
@@ -227,6 +240,15 @@ public sealed class FolderBrowser
         Select(FindRow(item));
     }
 
+    /// <summary>Selects an item on a side. Returns false if it is not in the list or does not exist there.</summary>
+    public bool GoTo(FolderItem item, CompareSide side)
+    {
+        if (!item.Exists(side)) return false;
+        Side = side;
+        GoTo(item);
+        return ReferenceEquals(Current, item);
+    }
+
     /// <summary>
     /// The next (1) or previous (-1) item that differs, also in closed folders. A folder that exists only on
     /// one side counts as one difference.
@@ -317,6 +339,7 @@ public sealed class FolderBrowser
 
     private void OnChanged()
     {
+        _selectedItems = null;
         _selectedCount = _selection.Count(item => item.Exists(Side));
         Changed?.Invoke(this, EventArgs.Empty);
     }

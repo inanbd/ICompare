@@ -111,9 +111,10 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     }
 
     /// <summary>Starts a comparison in the current tab if it is empty, or else in a new one.</summary>
-    public void Open(string left, string right, bool isRemembered = true)
+    public void Open(string left, string right, bool isRemembered = true, TabKind? kind = null)
     {
-        if (SelectedTab is HomeViewModel home) Replace(home, TabKind.Text);
+        if (kind is { } chosen) Insert(CreateTab(chosen, isChosen: true));
+        else if (SelectedTab is HomeViewModel home) Replace(home, TabKind.Text);
         else if (SelectedTab is not { IsEmpty: true, Kind: not TabKind.Merge }) Insert(CreateTab(TabKind.Text));
         SelectedTab!.IsRemembered = isRemembered;
         SelectedTab.LeftPath = left;

@@ -61,6 +61,7 @@ jobs:
           name: screenshots
           path: screenshots
           if-no-files-found: ignore
+          retention-days: 7
 
   publish:
     runs-on: windows-latest
@@ -82,3 +83,4 @@ jobs:
         with:
           name: ICompare-win-x64
           path: publish
+          retention-days: 7

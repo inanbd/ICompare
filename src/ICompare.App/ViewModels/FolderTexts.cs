@@ -34,6 +34,7 @@ internal static class FolderTexts
             ItemStatus.RightNewer => $"Different, the right {kind} is newer",
             ItemStatus.LeftOnly => $"This {kind} exists only on the left",
             ItemStatus.RightOnly => $"This {kind} exists only on the right",
+            ItemStatus.Ignored => "Ignored, whatever it contains",
             ItemStatus.Unreadable => "Something in this folder could not be read",
             _ => item is FolderNode ? "Contains differences" : "Different",
         };

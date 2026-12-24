@@ -27,7 +27,7 @@ internal sealed class FakeDialogs : IDialogs
 
     public string? PickSaveFile(string? currentPath) => SaveFile;
 
-    public string? PickFolder(string? currentPath) => Folder;
+    public string? PickFolder(string? currentPath, string title) => Folder;
 
     public string? PickArchive(string? currentPath) => Archive;
 
@@ -55,6 +55,16 @@ internal sealed class FakeDialogs : IDialogs
         return Confirms;
     }
 
+    /// <summary>Fills in what the user is asked for. Without it, the user gives up.</summary>
+    public Action<QuestionViewModel>? Answer { get; set; }
+
+    public bool Ask(QuestionViewModel question)
+    {
+        Questions.Add(question.Description);
+        Answer?.Invoke(question);
+        return Answer is not null && question.CanAccept;
+    }
+
     public SaveChoice AskToSave(string message)
     {
         Questions.Add(message);
@@ -68,6 +78,8 @@ internal sealed class FakeDialogs : IDialogs
     public string? GetClipboardText() => Clipboard;
 
     public void ShowInExplorer(string path) => Questions.Add(path);
+
+    public void OpenFile(string path, bool choosesProgram) => Questions.Add($"{(choosesProgram ? "Choose a program for" : "Open")} {path}");
 
     public void ShowSettings() => Questions.Add("Settings");
 }

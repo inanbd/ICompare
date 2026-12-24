@@ -66,37 +66,42 @@ public sealed partial class FolderCompareSession
     public Task CompareContentsAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
         ReadPendingAsync(EnumerateItems(Root), progress, cancellationToken);
 
-    /// <summary>Looks at some files again, for example after they were edited.</summary>
-    public async Task RefreshAsync(IReadOnlyCollection<FolderItem> files, CancellationToken cancellationToken = default)
+    /// <summary>Looks again at items that other programs may have changed, and at everything next to them if they did.</summary>
+    public async Task RefreshAsync(IReadOnlyCollection<FolderItem> items, CancellationToken cancellationToken = default)
     {
-        var details = await Task.Run(() => files.Select(file => (File: file, Left: Read(file, _left), Right: Read(file, _right))).ToList(), cancellationToken);
-        var changed = new List<FolderItem>();
-        foreach (var (file, left, right) in details)
+        var folders = await Task.Run(() => items.Where(IsListed).Where(IsChanged).SelectMany(GetFolders).Distinct().ToList(), cancellationToken);
+        if (folders.Count > 0) await RescanAsync(folders, Nothing, cancellationToken);
+
+        // The item can have disappeared since it was opened.
+        static bool IsListed(FolderItem item)
         {
-            // Files that appeared or vanished need a new comparison, because they can change the folders around them.
-            if (left is null != file.LeftName is null || right is null != file.RightName is null) continue;
-            if ((left ?? default) == file.Left && (right ?? default) == file.Right) continue;
-            if (left is { } l) file.Left = l;
-            if (right is { } r) file.Right = r;
-            file.Problem = null;
-            file.Parent!.SetStatus(file, FolderScanner.JudgeFile(file, _left, _right, Options, cancellationToken));
-            changed.Add(file);
+            for (; item.Parent is { } folder; item = folder)
+            {
+                if (!folder.Children.Contains(item)) return false;
+            }
+
+            return true;
         }
 
-        if (changed.Count == 0) return;
-        Changed?.Invoke(this, FolderChange.Statuses);
-        await ReadPendingAsync(changed, null, cancellationToken);
+        // Nobody can tell from outside if something in a folder is different.
+        bool IsChanged(FolderItem item) => item is FolderNode || IsOther(item, _left) || IsOther(item, _right);
 
-        FileDetails? Read(FolderItem file, FolderSource source)
+        bool IsOther(FolderItem file, FolderSource source)
         {
             try
             {
-                return file.Exists(source.Side) ? source.ReadDetails(file, cancellationToken) : null;
+                return file.Exists(source.Side) && source.ReadDetails(file, cancellationToken) != file.GetDetails(source.Side);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                return null;
+                return false;
             }
+        }
+
+        static IEnumerable<FolderNode> GetFolders(FolderItem item)
+        {
+            if (item.Parent is { } parent) yield return parent;
+            if (item is FolderNode folder) yield return folder;
         }
     }
 

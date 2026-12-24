@@ -40,7 +40,8 @@ public interface ITabs
 {
     /// <summary>Starts a comparison in a new tab, or in the current one if that is empty.</summary>
     /// <param name="isRemembered">False if the user will not look for it on the start page.</param>
-    void Open(string left, string right, bool isRemembered = true);
+    /// <param name="kind">How to show files, or null to find out what suits them.</param>
+    void Open(string left, string right, bool isRemembered = true, TabKind? kind = null);
 
     /// <summary>Lists a comparison on the start page.</summary>
     void Remember(HistoryEntry comparison);

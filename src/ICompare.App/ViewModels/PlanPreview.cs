@@ -5,7 +5,9 @@ using static ICompare.App.ViewModels.FolderTexts;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One line in the list of a preview.</summary>
-public sealed class PlanStep(FileAction action)
+/// <param name="isMove">True if the original disappears afterwards.</param>
+/// <param name="isOtherFolder">True if the target is not one of the two sides.</param>
+public sealed class PlanStep(FileAction action, bool isMove, bool isOtherFolder)
 {
     private CompareSide Source => action.Target == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
 
@@ -13,12 +15,13 @@ public sealed class PlanStep(FileAction action)
     {
         get
         {
-            string side = action.Target == CompareSide.Left ? "left" : "right";
+            string side = action.Target == CompareSide.Left ? "left" : "right", on = isOtherFolder ? "" : $" on {side}";
             return action.Kind switch
             {
-                FileActionKind.Delete => $"Delete on {side}",
-                FileActionKind.CreateFolder => $"New folder on {side}",
-                _ => action.Item.Exists(action.Target) ? $"Replace on {side}" : $"Copy to {side}",
+                FileActionKind.Delete => $"Delete{on}",
+                FileActionKind.CreateFolder => $"New folder{on}",
+                _ when action.Item.Exists(action.Target) => $"Replace{on}",
+                _ => (isMove ? "Move" : "Copy") + (isOtherFolder ? "" : $" to {side}"),
             };
         }
     }
@@ -50,14 +53,15 @@ public sealed class PlanPreview
     /// <param name="title">What the user asked for, for example "Copy to the right".</param>
     /// <param name="action">The text of the button that starts it.</param>
     /// <param name="hasRecycleBin">Tells whether deleted files on a side can be restored.</param>
-    public PlanPreview(string title, string action, FolderPlan plan, Func<CompareSide, bool> hasRecycleBin)
+    /// <param name="folder">Where files go if it is not the other side.</param>
+    public PlanPreview(string title, string action, FolderPlan plan, Func<CompareSide, bool> hasRecycleBin, string? folder = null)
     {
         Title = title;
         Action = action;
         Plan = plan;
-        Facts = [.. DescribeChanges(plan, hasRecycleBin)];
+        Facts = [.. DescribeChanges(plan, hasRecycleBin, folder)];
         Warnings = [.. DescribeRisks(plan, hasRecycleBin)];
-        Steps = [.. plan.Actions.Select(action => new PlanStep(action))];
+        Steps = [.. plan.Actions.Select(action => new PlanStep(action, plan.Moved.Count > 0, folder is not null))];
         LosesData = plan.ReplaceNewerCount > 0 || plan.Actions.Any(action => action.Kind == FileActionKind.Delete && !hasRecycleBin(action.Target));
     }
 
@@ -78,22 +82,22 @@ public sealed class PlanPreview
     /// <summary>What cannot be undone, and what is left out.</summary>
     public IReadOnlyList<string> Warnings { get; }
 
-    private static IEnumerable<string> DescribeChanges(FolderPlan plan, Func<CompareSide, bool> hasRecycleBin)
+    private static IEnumerable<string> DescribeChanges(FolderPlan plan, Func<CompareSide, bool> hasRecycleBin, string? folder)
     {
         foreach (var side in new[] { CompareSide.Right, CompareSide.Left })
         {
-            string name = side == CompareSide.Left ? "left" : "right";
+            string name = side == CompareSide.Left ? "left" : "right", place = folder is null ? $"the {name}" : $"'{folder}'";
             var source = side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
             var actions = plan.Actions.Where(action => action.Target == side).ToLookup(action => action.Kind);
             int copies = actions[FileActionKind.Copy].Count(), folders = actions[FileActionKind.CreateFolder].Count();
             if (copies > 0)
             {
                 long size = actions[FileActionKind.Copy].Sum(action => action.Item.GetDetails(source).Size);
-                yield return $"Copy {Count(copies, "file")} ({FormatSize(size)}) to the {name}.";
+                yield return $"{(plan.Moved.Count > 0 ? "Move" : "Copy")} {Count(copies, "file")} ({FormatSize(size)}) to {place}.";
             }
             else if (folders > 0)
             {
-                yield return $"Create {Count(folders, "empty folder")} on the {name}.";
+                yield return $"{(plan.Moved.Count > 0 ? "Move" : "Create")} {Count(folders, "empty folder")} {(folder is null && plan.Moved.Count == 0 ? "on" : "to")} {place}.";
             }
 
             int deletedFolders = actions[FileActionKind.Delete].Count(action => action.Item is FolderNode);

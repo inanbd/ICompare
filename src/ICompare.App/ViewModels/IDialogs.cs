@@ -17,7 +17,7 @@ public interface IDialogs
     /// <summary>Asks where to save a file. The file may exist already.</summary>
     string? PickSaveFile(string? currentPath);
 
-    string? PickFolder(string? currentPath);
+    string? PickFolder(string? currentPath, string title = "Choose a folder to compare");
 
     string? PickArchive(string? currentPath);
 
@@ -30,6 +30,9 @@ public interface IDialogs
 
     bool Confirm(string message, string action);
 
+    /// <summary>Lets the user fill something in. Returns false if the user gave up.</summary>
+    bool Ask(QuestionViewModel question);
+
     SaveChoice AskToSave(string message);
 
     void ShowError(string message);
@@ -38,7 +41,12 @@ public interface IDialogs
 
     string? GetClipboardText();
 
+    /// <summary>Opens a folder in Explorer, or the folder around a file.</summary>
     void ShowInExplorer(string path);
+
+    /// <summary>Opens a file in the program that belongs to it.</summary>
+    /// <param name="choosesProgram">True to let Windows ask which program to use.</param>
+    void OpenFile(string path, bool choosesProgram);
 
     void ShowSettings();
 }

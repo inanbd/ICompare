@@ -87,6 +87,15 @@
                        Foreground="{DynamicResource SystemFillColorCautionBrush}" />
         </DockPanel>
 
+        <!-- What to click, after commands that need a second item -->
+        <Border DockPanel.Dock="Top" Padding="12,6" Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+                Visibility="{Binding IsPicking, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Cancel" ToolTip="Esc" Command="{Binding CancelPickingCommand}" />
+                <TextBlock x:Name="PickText" Text="{Binding PickPrompt}" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+            </DockPanel>
+        </Border>
+
         <Grid>
             <Grid Visibility="{Binding HasSession, Converter={StaticResource BoolToVisibility}}">
                 <Grid.ColumnDefinitions>
@@ -94,16 +103,75 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <controls:FolderSurface x:Name="Surface" Browser="{Binding Browser}"
-                                        OpenCommand="{Binding OpenItemCommand}" DeleteCommand="{Binding DeleteCommand}">
+                                        OpenCommand="{Binding OpenItemCommand}" DeleteCommand="{Binding DeleteCommand}"
+                                        PickCommand="{Binding PickItemCommand}" IsPicking="{Binding IsPicking}">
+                    <controls:FolderSurface.InputBindings>
+                        <KeyBinding Gesture="Ctrl+L" Command="{Binding CopyToLeftCommand}" />
+                        <KeyBinding Gesture="Ctrl+R" Command="{Binding CopyToRightCommand}" />
+                        <KeyBinding Gesture="F2" Command="{Binding RenameCommand}" />
+                        <KeyBinding Gesture="F6" Command="{Binding AlignCommand}" />
+                        <KeyBinding Gesture="Shift+F6" Command="{Binding CompareToCommand}" />
+                        <KeyBinding Gesture="Shift+F5" Command="{Binding RefreshSelectionCommand}" />
+                        <KeyBinding Gesture="Insert" Command="{Binding NewFolderCommand}" />
+                        <KeyBinding Gesture="Escape" Command="{Binding CancelPickingCommand}" />
+                    </controls:FolderSurface.InputBindings>
                     <controls:FolderSurface.ContextMenu>
-                        <ContextMenu>
-                            <MenuItem Header="Open" InputGestureText="Enter" Command="{Binding OpenItemCommand}" />
-                            <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
+                        <ContextMenu MenuItem.SubmenuOpened="OnSubmenuOpened">
+                            <ContextMenu.Resources>
+                                <!-- There are many items, so they get less room than usual. -->
+                                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                    <Setter Property="Padding" Value="10,3" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                </Style>
+                            </ContextMenu.Resources>
+                            <MenuItem Header="{Binding OpenText}" FontWeight="SemiBold" InputGestureText="Enter" Command="{Binding OpenItemCommand}" />
+                            <MenuItem Header="Open subfolders" Command="{Binding ExpandSelectionCommand}" />
+                            <MenuItem Header="Close subfolders" Command="{Binding CollapseSelectionCommand}" />
+                            <MenuItem Header="Set as base folder" Command="{Binding SetAsBaseCommand}" />
+                            <MenuItem Header="Set as base on other side" Command="{Binding SetAsOtherBaseCommand}" />
+                            <MenuItem Header="Open in new tab" Command="{Binding OpenInNewTabCommand}" />
+                            <MenuItem Header="Open with">
+                                <MenuItem Header="Text" CommandParameter="{x:Static viewModels:TabKind.Text}" Command="{Binding OpenWithCommand}" />
+                                <MenuItem Header="Table" CommandParameter="{x:Static viewModels:TabKind.Table}" Command="{Binding OpenWithCommand}" />
+                                <MenuItem Header="Document" CommandParameter="{x:Static viewModels:TabKind.Document}" Command="{Binding OpenWithCommand}" />
+                                <MenuItem Header="Picture" CommandParameter="{x:Static viewModels:TabKind.Image}" Command="{Binding OpenWithCommand}" />
+                                <MenuItem Header="Hex" CommandParameter="{x:Static viewModels:TabKind.Hex}" Command="{Binding OpenWithCommand}" />
+                                <Separator />
+                                <MenuItem Header="The usual program" CommandParameter="{StaticResource False}" Command="{Binding OpenWithProgramCommand}" />
+                                <MenuItem Header="Another program…" CommandParameter="{StaticResource True}" Command="{Binding OpenWithProgramCommand}" />
+                            </MenuItem>
+                            <MenuItem Header="Compare to…" InputGestureText="Shift+F6" Command="{Binding CompareToCommand}" />
+                            <MenuItem Header="{Binding AlignText}" InputGestureText="F6" Command="{Binding AlignCommand}" />
                             <Separator />
-                            <MenuItem Header="Copy to left" InputGestureText="Alt+Left" Command="{Binding CopyToLeftCommand}" />
-                            <MenuItem Header="Copy to right" InputGestureText="Alt+Right" Command="{Binding CopyToRightCommand}" />
+                            <MenuItem Header="Compare contents" Command="{Binding CompareSelectionCommand}" />
+                            <MenuItem Header="{Binding CopyText}" InputGestureText="{Binding CopyShortcut}" Command="{Binding CopySelectionCommand}" />
+                            <MenuItem Header="{Binding MoveText}" Command="{Binding MoveSelectionCommand}" />
+                            <MenuItem Header="Copy to folder…" Command="{Binding CopyToFolderCommand}" />
+                            <MenuItem Header="Move to folder…" Command="{Binding MoveToFolderCommand}" />
+                            <MenuItem Header="Delete…" InputGestureText="Del" Command="{Binding DeleteCommand}" />
+                            <MenuItem Header="Rename…" InputGestureText="F2" Command="{Binding RenameCommand}" />
+                            <MenuItem Header="Attributes…" Command="{Binding ChangeAttributesCommand}" />
+                            <MenuItem Header="Change date…" Command="{Binding ChangeDateCommand}" />
+                            <MenuItem Header="Exclude" Command="{Binding ExcludeCommand}" />
+                            <MenuItem Header="New folder…" InputGestureText="Ins" Command="{Binding NewFolderCommand}" />
+                            <MenuItem Header="Copy file name" Command="{Binding CopyFilenameCommand}" />
+                            <MenuItem Header="Ignored" IsChecked="{Binding IsIgnored, Mode=OneWay}" Command="{Binding ToggleIgnoredCommand}" />
+                            <MenuItem Header="Refresh selection" InputGestureText="Shift+F5" Command="{Binding RefreshSelectionCommand}" />
                             <Separator />
-                            <MenuItem Header="Delete" InputGestureText="Del" Command="{Binding DeleteCommand}" />
+                            <MenuItem Header="Synchronise">
+                                <MenuItem Header="Update right: copy new and newer files" CommandParameter="{x:Static folders:SyncMode.UpdateRight}" Command="{Binding SynchronizeSelectionCommand}" />
+                                <MenuItem Header="Update left: copy new and newer files" CommandParameter="{x:Static folders:SyncMode.UpdateLeft}" Command="{Binding SynchronizeSelectionCommand}" />
+                                <MenuItem Header="Update both sides" CommandParameter="{x:Static folders:SyncMode.UpdateBoth}" Command="{Binding SynchronizeSelectionCommand}" />
+                                <Separator />
+                                <MenuItem Header="Mirror to right: make right exactly like left" CommandParameter="{x:Static folders:SyncMode.MirrorToRight}" Command="{Binding SynchronizeSelectionCommand}" />
+                                <MenuItem Header="Mirror to left: make left exactly like right" CommandParameter="{x:Static folders:SyncMode.MirrorToLeft}" Command="{Binding SynchronizeSelectionCommand}" />
+                            </MenuItem>
+                            <Separator />
+                            <MenuItem Header="Open in Explorer" Command="{Binding ShowInExplorerCommand}" />
+                            <MenuItem x:Name="ExplorerMenu" Header="Explorer" IsEnabled="{Binding SelectedPaths.Count}">
+                                <!-- Filled when it opens. Without an item, it could not open. -->
+                                <MenuItem Header="…" />
+                            </MenuItem>
                         </ContextMenu>
                     </controls:FolderSurface.ContextMenu>
                 </controls:FolderSurface>

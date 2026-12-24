@@ -9,6 +9,7 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <controls:EqualityConverter x:Key="IsEqual" />
         <system:Boolean x:Key="False">False</system:Boolean>
+        <system:Boolean x:Key="True">True</system:Boolean>
         <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
         <!-- Takes no room if there is no text -->

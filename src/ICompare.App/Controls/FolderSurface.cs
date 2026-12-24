@@ -37,6 +37,13 @@ public sealed class FolderSurface : RowSurface
     public static readonly DependencyProperty DeleteCommandProperty = DependencyProperty.Register(
         nameof(DeleteCommand), typeof(ICommand), typeof(FolderSurface));
 
+    public static readonly DependencyProperty PickCommandProperty = DependencyProperty.Register(
+        nameof(PickCommand), typeof(ICommand), typeof(FolderSurface));
+
+    public static readonly DependencyProperty IsPickingProperty = DependencyProperty.Register(
+        nameof(IsPicking), typeof(bool), typeof(FolderSurface),
+        new PropertyMetadata(false, (element, e) => ((FolderSurface)element).Cursor = (bool)e.NewValue ? Cursors.Hand : null));
+
     private int _shownVersion;
     private int _shownCurrentRow;
     private FolderItem? _shownCurrent;
@@ -65,6 +72,20 @@ public sealed class FolderSurface : RowSurface
     {
         get => (ICommand?)GetValue(DeleteCommandProperty);
         set => SetValue(DeleteCommandProperty, value);
+    }
+
+    /// <summary>What to do with a <see cref="PickedItem"/> while <see cref="IsPicking"/> is true.</summary>
+    public ICommand? PickCommand
+    {
+        get => (ICommand?)GetValue(PickCommandProperty);
+        set => SetValue(PickCommandProperty, value);
+    }
+
+    /// <summary>True if the next click does not select an item, but answers a question.</summary>
+    public bool IsPicking
+    {
+        get => (bool)GetValue(IsPickingProperty);
+        set => SetValue(IsPickingProperty, value);
     }
 
     protected override long RowCount => Browser?.Rows.Count ?? 0;
@@ -179,6 +200,7 @@ public sealed class FolderSurface : RowSurface
         bool isSelected = Browser!.IsSelected(item, side);
         var background = !item.Exists(side) ? colors.Gap : isSelected ? colors.Selection : item switch
         {
+            { IsIgnored: true } => null,
             { Status: ItemStatus.LeftOnly } => colors.LeftOnly,
             { Status: ItemStatus.RightOnly } => colors.RightOnly,
 
@@ -203,13 +225,14 @@ public sealed class FolderSurface : RowSurface
         }
 
         drawing.Pop();
+        var textColor = item.IsIgnored && !isSelected ? colors.LineNumber : colors.Text;
         double nameX = x + ExpanderWidth + IconWidth - CellPadding + 2;
-        DrawCell(drawing, Format(item.GetName(side)!, colors.Text), new Rect(nameX, 0, Math.Max(0, pane.Name.Right - nameX), RowHeight), y, false);
+        DrawCell(drawing, Format(item.GetName(side)!, textColor), new Rect(nameX, 0, Math.Max(0, pane.Name.Right - nameX), RowHeight), y, false);
         if (item is FolderNode) return;
 
-        if (!details.IsLink) DrawCell(drawing, Format(details.Size.ToString("N0", CultureInfo.CurrentCulture), colors.Text), pane.Size, y, true);
+        if (!details.IsLink) DrawCell(drawing, Format(details.Size.ToString("N0", CultureInfo.CurrentCulture), textColor), pane.Size, y, true);
         bool isNewer = item.Status == (side == CompareSide.Left ? ItemStatus.LeftNewer : ItemStatus.RightNewer);
-        var date = Format(details.ModifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), isNewer && !isSelected ? colors.ChangedMark : colors.Text);
+        var date = Format(details.ModifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), isNewer && !isSelected ? colors.ChangedMark : textColor);
         if (isNewer) date.SetFontWeight(FontWeights.SemiBold);
         DrawCell(drawing, date, pane.Date, y, false);
     }
@@ -235,10 +258,11 @@ public sealed class FolderSurface : RowSurface
             ItemStatus.LeftOnly => "−",
             ItemStatus.RightOnly => "+",
             ItemStatus.Unreadable => "!",
+            ItemStatus.Ignored => "○",
             _ => "≠",
         };
         var text = Format(sign, brush);
-        if (status != ItemStatus.Same) text.SetFontWeight(FontWeights.Bold);
+        if (status is not (ItemStatus.Same or ItemStatus.Ignored)) text.SetFontWeight(FontWeights.Bold);
         drawing.DrawText(text, new Point(centerX - text.Width / 2, y + (RowHeight - text.Height) / 2));
     }
 
@@ -246,7 +270,7 @@ public sealed class FolderSurface : RowSurface
     {
         ItemStatus.LeftOnly or ItemStatus.Unreadable => colors.LeftOnlyMark,
         ItemStatus.RightOnly => colors.RightOnlyMark,
-        ItemStatus.Pending or ItemStatus.Same => colors.LineNumber,
+        ItemStatus.Pending or ItemStatus.Same or ItemStatus.Ignored => colors.LineNumber,
         _ => colors.ChangedMark,
     };
 
@@ -283,6 +307,10 @@ public sealed class FolderSurface : RowSurface
         {
             Browser.SetExpanded(folder, !Browser.IsExpanded(folder));
         }
+        else if (IsPicking)
+        {
+            Pick(item, side);
+        }
         else if (clicks == 2 && modifiers == ModifierKeys.None && side == Browser.Side)
         {
             if (OpenCommand?.CanExecute(null) == true) OpenCommand.Execute(null);
@@ -291,6 +319,11 @@ public sealed class FolderSurface : RowSurface
         {
             Browser.Select(row, side, GetMode(modifiers));
         }
+    }
+
+    private void Pick(FolderItem item, CompareSide side)
+    {
+        if (item.Exists(side)) PickCommand?.Execute(new PickedItem(item, side));
     }
 
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
@@ -350,6 +383,7 @@ public sealed class FolderSurface : RowSurface
             case Key.Tab when modifiers == ModifierKeys.Shift && browser.Side == CompareSide.Right: browser.SelectSide(CompareSide.Left); break;
             case Key.A when modifiers == ModifierKeys.Control: browser.SelectAll(); break;
             case Key.Space when modifiers == ModifierKeys.Control: browser.Select(browser.CurrentRow, SelectionMode.Toggle); break;
+            case Key.Enter when IsPicking && browser.Current is { } item: Pick(item, browser.Side); break;
             case Key.Enter when OpenCommand?.CanExecute(null) == true: OpenCommand.Execute(null); break;
             case Key.Delete when DeleteCommand?.CanExecute(null) == true: DeleteCommand.Execute(null); break;
             default: return false;
