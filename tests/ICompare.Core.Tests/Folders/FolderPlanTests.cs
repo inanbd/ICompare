@@ -220,6 +220,36 @@ public sealed class FolderPlanTests : IDisposable
         Assert.Equal(["inner", "inner/a.txt"], _folders.Read(CompareSide.Left).Keys);
     }
 
+    /// <summary>Whole drives are no normal folders for Windows.</summary>
+    [Fact]
+    public async Task CopiesToAWholeDrive()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        _folders.Write(CompareSide.Left, "sub/a.txt", "1");
+        var used = DriveInfo.GetDrives().Select(drive => drive.Name[0]).ToHashSet();
+        char letter = "ZYXWVUTSR".First(letter => !used.Contains(letter));
+        Run($"{letter}:", _folders.Right);
+        try
+        {
+            var session = await FolderCompareSession.OpenAsync(_folders.Left, $@"{letter}:\", FolderCompareOptions.Default);
+            Assert.False(session.IsOverlapping);
+            var result = await session.RunAsync(FolderPlan.Synchronize(session.Root, SyncMode.MirrorToRight), _folders);
+            Assert.Empty(result.Problems);
+            Assert.Equal(["sub", "sub/a.txt"], _folders.Read(CompareSide.Right).Keys);
+        }
+        finally
+        {
+            Run($"{letter}:", "/d");
+        }
+
+        static void Run(params string[] arguments)
+        {
+            using var process = System.Diagnostics.Process.Start("subst", arguments);
+            process.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+        }
+    }
+
     [Fact]
     public async Task ReplacesReadOnlyFilesAndFoldersWithTheNameOfAFile()
     {

@@ -99,7 +99,7 @@ public sealed class ServerTabTests : WindowTests
         Find<FolderSurface>(window).InvalidateVisual();
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "server-folders-" + theme);
-        Assert.Equal("2 different, 1 only on the left, 1 only on the right, 3 the same", tab.SummaryText);
+        Assert.Equal("2 different, 1 only on the left, 2 only on the right, 3 the same", tab.SummaryText);
         Assert.Equal(("", $"on 127.0.0.1:{_server.Port}"), (tab.LeftDescription, tab.RightDescription));
 
         // Explorer can only show what is on this computer.

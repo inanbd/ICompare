@@ -118,7 +118,9 @@ public sealed class FolderCompareSession
 
             static string Resolve(string path)
             {
-                string target = Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+                // Windows cannot look for the target of a whole drive or share, so ask first if there is one.
+                var folder = new DirectoryInfo(path);
+                string target = folder.LinkTarget is null ? path : folder.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
                 return Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar;
             }
 

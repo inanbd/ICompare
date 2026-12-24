@@ -84,8 +84,9 @@ public sealed class WpfFixture : IDisposable
         {
             drawing.DrawRectangle(window.Background is SolidColorBrush { Color.A: 255 } brush ? brush
                 : window.TryFindResource("ApplicationBackgroundBrush") as Brush ?? Brushes.White, null, new Rect(size));
-            drawing.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top },
-                null, new Rect(size));
+
+            // Without a view box, a brush leaves out empty space at the edges.
+            drawing.DrawRectangle(new VisualBrush(content) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(size) }, null, new Rect(size));
         }
 
         var bitmap = new RenderTargetBitmap((int)(size.Width * scale), (int)(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);

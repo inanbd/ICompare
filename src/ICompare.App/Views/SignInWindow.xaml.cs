@@ -14,7 +14,7 @@ public partial class SignInWindow : Window
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            if (UserBox.Text.Length == 0) UserBox.Focus();
+            if (((SignInViewModel)DataContext).User.Length == 0) UserBox.Focus();
             else PasswordBox.Focus();
         };
     }
