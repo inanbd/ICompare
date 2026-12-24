@@ -21,11 +21,6 @@ jobs:
   engine:
     runs-on: windows-latest
     timeout-minutes: 20
-    # For now, look for a test that hangs only now and then.
-    strategy:
-      fail-fast: false
-      matrix:
-        attempt: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v5
 
@@ -41,10 +36,6 @@ jobs:
         env:
           # This computer is thrown away afterwards, so a test may add a user and share a folder.
           ICOMPARE_TEST_SHARES: "1"
-
-      - name: Look for a test that hangs
-        if: success() || failure()
-        run: foreach ($i in 1..3) { dotnet test tests/ICompare.Core.Tests -c Release --no-build --blame-hang-timeout 90s --blame-hang-dump-type none }
 
       - name: Time a folder comparison
         run: dotnet run --project tools/ICompare.Bench -c Release --no-build folders 30000
