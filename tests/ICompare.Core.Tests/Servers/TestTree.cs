@@ -106,6 +106,20 @@ internal sealed class TestTree
         return node;
     }
 
+    /// <summary>The path without links, as far as it exists.</summary>
+    public string Resolve(string path)
+    {
+        string result = "";
+        foreach (string name in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string next = $"{result}/{name}";
+            string? target = Find(next, false) is { Kind: LinkKind } link ? Encoding.UTF8.GetString(link.Contents) : null;
+            result = target is null ? next : Resolve(target.StartsWith('/') ? target : $"{result}/{target}");
+        }
+
+        return result.Length > 0 ? result : "/";
+    }
+
     public Node? FindParent(string path, out string name)
     {
         int slash = path.TrimEnd('/').LastIndexOf('/');

@@ -13,6 +13,8 @@ internal static class FileNames
         ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", .. "123456789¹²³".SelectMany(digit => new[] { $"COM{digit}", $"LPT{digit}" })],
         StringComparer.OrdinalIgnoreCase);
 
+    public static bool IsValidOnServer(string name) => name is not ("" or "." or "..") && !name.AsSpan().ContainsAny('/', '\0');
+
     public static bool IsValid(string name)
     {
         // Windows drops dots and spaces at the end, so that another file could be meant.

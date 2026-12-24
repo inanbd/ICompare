@@ -343,7 +343,7 @@ internal sealed class TestServer : ITcpListenerFactory, IDisposable
                     return Status(0);
 
                 case Request.Resolve:
-                    return new Writer(104).Write(id).Write(1u).Write(path).Write("").Write(0u);
+                    return new Writer(104).Write(id).Write(1u).Write(files.Resolve(path)).Write("").Write(0u);
 
                 case Request.ReadLink:
                     return item?.Kind == TestTree.LinkKind

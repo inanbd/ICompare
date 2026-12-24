@@ -1,3 +1,5 @@
+using ICompare.Core.Servers;
+
 namespace ICompare.Core.Folders;
 
 public enum FileActionKind
@@ -162,13 +164,14 @@ public sealed class FolderPlan
         if (file.GetDetails(target).ModifiedTicks - file.GetDetails(Opposite(target)).ModifiedTicks > FolderCompareOptions.DateTolerance) ReplaceNewerCount++;
     }
 
-    /// <summary>Skips an item if Windows cannot create it, or one of the folders around it.</summary>
+    /// <summary>Skips an item if the other side cannot have it, or one of the folders around it.</summary>
     private bool IsNameRefused(FolderItem item, CompareSide target)
     {
         for (var missing = item; missing is not null && !missing.Exists(target); missing = missing.Parent)
         {
-            if (FileNames.IsValid(missing.Name)) continue;
-            _skipped.Add(new SkippedItem(item, "Windows does not allow the name."));
+            bool isOnServer = ServerPath.Is(missing.GetPath(target));
+            if (isOnServer ? FileNames.IsValidOnServer(missing.Name) : FileNames.IsValid(missing.Name)) continue;
+            _skipped.Add(new SkippedItem(item, isOnServer ? "The name is not valid." : "Windows does not allow the name."));
             return true;
         }
 

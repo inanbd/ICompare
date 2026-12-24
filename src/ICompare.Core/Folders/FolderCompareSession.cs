@@ -38,7 +38,7 @@ public sealed class FolderCompareSession
     public FolderCompareOptions Options { get; }
 
     /// <summary>Lists both folders. Files whose contents matter are left <see cref="ItemStatus.Pending"/>.</summary>
-    /// <param name="left">A folder, an archive, a folder in an archive, or <see cref="Text.NoFile"/>.</param>
+    /// <param name="left">A folder, an archive, a folder in an archive or on a server, or <see cref="Text.NoFile"/>.</param>
     /// <param name="progress">Receives the number of items found so far.</param>
     public static async Task<FolderCompareSession> OpenAsync(
         string left, string right, FolderCompareOptions options, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
@@ -55,9 +55,9 @@ public sealed class FolderCompareSession
     }
 
     /// <summary>False if files on a side can only be read, because it is an archive or does not exist.</summary>
-    public bool CanChange(CompareSide side) => GetSource(side).CanChange;
+    public bool CanChange(CompareSide side) => GetSource(side) is ChangeableFolder;
 
-    /// <summary>What kind of archive a side is, or "" for a normal folder.</summary>
+    /// <summary>Which kind of archive or server a side is, or "" for a normal folder.</summary>
     public string GetDescription(CompareSide side) => GetSource(side).Description;
 
     /// <summary>Reads the files that are still pending, and updates their status bit by bit.</summary>
@@ -78,7 +78,7 @@ public sealed class FolderCompareSession
             if (left is { } l) file.Left = l;
             if (right is { } r) file.Right = r;
             file.Problem = null;
-            file.Parent!.SetStatus(file, FolderScanner.JudgeFile(file, _left, _right, Options));
+            file.Parent!.SetStatus(file, FolderScanner.JudgeFile(file, _left, _right, Options, cancellationToken));
             changed.Add(file);
         }
 
@@ -86,11 +86,11 @@ public sealed class FolderCompareSession
         Changed?.Invoke(this, FolderChange.Statuses);
         await CompareContentsAsync(changed.Where(file => file.Status == ItemStatus.Pending).ToList(), null, cancellationToken);
 
-        static FileDetails? Read(FolderItem file, FolderSource source)
+        FileDetails? Read(FolderItem file, FolderSource source)
         {
             try
             {
-                return file.Exists(source.Side) ? source.ReadDetails(file) : null;
+                return file.Exists(source.Side) ? source.ReadDetails(file, cancellationToken) : null;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -107,6 +107,11 @@ public sealed class FolderCompareSession
     {
         get
         {
+            if (_left is ServerFolder { Location: var one } && _right is ServerFolder { Location: var other })
+            {
+                return one.Server == other.Server && (IsInside(one.Path, other.Path) || IsInside(other.Path, one.Path));
+            }
+
             if (_left is not DiskFolder || _right is not DiskFolder) return false;
             string left = Resolve(Root.LeftName!), right = Resolve(Root.RightName!);
             return left.StartsWith(right, StringComparison.OrdinalIgnoreCase) || right.StartsWith(left, StringComparison.OrdinalIgnoreCase);
@@ -116,6 +121,8 @@ public sealed class FolderCompareSession
                 string target = Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
                 return Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar;
             }
+
+            static bool IsInside(string path, string folder) => (path.TrimEnd('/') + "/").StartsWith(folder.TrimEnd('/') + "/", StringComparison.Ordinal);
         }
     }
 

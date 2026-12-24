@@ -10,9 +10,9 @@ internal static class Unpacker
     private const string OriginStream = ":Zone.Identifier";
 
     /// <summary>Unpacks a file into a new one, with its date.</summary>
-    /// <param name="archivePath">The archive on disk that it comes from.</param>
+    /// <param name="archivePath">The archive on disk that it comes from, or null.</param>
     /// <param name="written">Called with the number of bytes written since the last call.</param>
-    public static void Unpack(Stream contents, string archivePath, string target, DateTime modifiedUtc, Action<long>? written, CancellationToken cancellationToken)
+    public static void Unpack(Stream contents, string? archivePath, string target, DateTime modifiedUtc, Action<long>? written, CancellationToken cancellationToken)
     {
         using (var file = File.OpenHandle(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, FileOptions.None, GetPreallocationSize(contents.Length)))
         {
@@ -51,9 +51,9 @@ internal static class Unpacker
     /// Windows remembers which files come from the internet, and warns before it starts one. What is unpacked from
     /// such a file comes from there too.
     /// </summary>
-    public static void CopyOrigin(string archivePath, string target)
+    public static void CopyOrigin(string? archivePath, string target)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() || archivePath is null) return;
         try
         {
             if (File.Exists(archivePath + OriginStream)) File.WriteAllBytes(target + OriginStream, File.ReadAllBytes(archivePath + OriginStream));

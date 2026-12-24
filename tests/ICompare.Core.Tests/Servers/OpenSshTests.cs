@@ -74,7 +74,7 @@ public sealed class OpenSshTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherWrite, File.GetUnixFileMode(data + "/large ü.bin"));
 
         connection.CreateFolder(data + "/new", default);
-        connection.CreateFolder(data + "/new", default);
+        Assert.Throws<IOException>(() => connection.CreateFolder(data + "/new", default));
         connection.Move(data + "/large ü.bin", data + "/new/moved", default);
         Assert.Throws<IOException>(() => connection.DeleteFolder(data + "/new", default));
         connection.DeleteFile(data + "/new/moved", default);

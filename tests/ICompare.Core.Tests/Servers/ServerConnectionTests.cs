@@ -321,7 +321,7 @@ public sealed class ServerConnectionTests : IDisposable
         connection.DeleteFile("/data/folder/file", default);
         connection.DeleteFolder("/data/folder", default);
         connection.CreateFolder("/data/new", default);
-        connection.CreateFolder("/data/new", default);
+        Assert.Throws<IOException>(() => connection.CreateFolder("/data/new", default));
         Assert.Equal(["new/"], _server.Files.Read("/data").Keys);
     }
 

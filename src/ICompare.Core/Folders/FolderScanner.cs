@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Runtime.ExceptionServices;
+using ICompare.Core.Servers;
 
 namespace ICompare.Core.Folders;
 
@@ -25,50 +25,24 @@ internal static class FolderScanner
     {
         var filter = new NameFilter(options.Filter);
         var visited = new ConcurrentQueue<FolderNode>();
-        using var open = new BlockingCollection<FolderNode>(new ConcurrentStack<FolderNode>());
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        open.Add(root, CancellationToken.None);
-        int remaining = 1, found = 0;
-
-        var workers = Enumerable.Range(0, Workers).Select(_ => Task.Factory.StartNew(() =>
-        {
-            try
-            {
-                foreach (var folder in open.GetConsumingEnumerable(stop.Token))
-                {
-                    stop.Token.ThrowIfCancellationRequested();
-                    Visit(folder, left, right, options, filter);
-                    visited.Enqueue(folder); // Always before its subfolders.
-                    foreach (var child in folder.Children)
-                    {
-                        if (child is not FolderNode subfolder) break; // Folders come first.
-                        Interlocked.Increment(ref remaining);
-                        open.Add(subfolder, CancellationToken.None);
-                    }
-
-                    progress?.Report(Interlocked.Add(ref found, folder.Children.Count));
-                    if (Interlocked.Decrement(ref remaining) == 0) open.CompleteAdding();
-                }
-            }
-            catch
-            {
-                stop.Cancel();
-                throw;
-            }
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
-
-        try
-        {
-            Task.WaitAll(workers, CancellationToken.None);
-        }
-        catch (AggregateException e)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var errors = e.Flatten().InnerExceptions;
-            ExceptionDispatchInfo.Throw(errors.FirstOrDefault(error => error is not OperationCanceledException) ?? errors[0]);
-        }
-
+        int found = 0;
+        var queue = new WorkQueue(left is ServerFolder || right is ServerFolder ? ServerConnection.ParallelCalls : Workers, cancellationToken);
+        queue.Add(() => Read(root));
+        queue.Run();
         Summarize(visited, filter.HasIncludes);
+
+        void Read(FolderNode folder)
+        {
+            Visit(folder, left, right, options, filter, cancellationToken);
+            visited.Enqueue(folder); // Always before its subfolders.
+            foreach (var child in folder.Children)
+            {
+                if (child is not FolderNode subfolder) break; // Folders come first.
+                queue.Add(() => Read(subfolder));
+            }
+
+            progress?.Report(Interlocked.Add(ref found, folder.Children.Count));
+        }
     }
 
     /// <summary>Counts the statuses below every folder, from the inside out.</summary>
@@ -102,21 +76,22 @@ internal static class FolderScanner
         static bool IsEmpty(FolderItem item) => item is FolderNode { Children.Count: 0, Problem: null };
     }
 
-    private static void Visit(FolderNode folder, FolderSource left, FolderSource right, FolderCompareOptions options, NameFilter filter)
+    private static void Visit(
+        FolderNode folder, FolderSource left, FolderSource right, FolderCompareOptions options, NameFilter filter, CancellationToken cancellationToken)
     {
-        var leftEntries = ReadEntries(folder, left, filter);
-        var rightEntries = ReadEntries(folder, right, filter);
+        var leftEntries = ReadEntries(folder, left, filter, cancellationToken);
+        var rightEntries = ReadEntries(folder, right, filter, cancellationToken);
 
         // Without one of the sides, the other side's items would all look as if they existed only there.
-        if (folder.Problem is null) folder.Children = Pair(leftEntries, rightEntries, (l, r) => Create(folder, l, r, left, right, options));
+        if (folder.Problem is null) folder.Children = Pair(leftEntries, rightEntries, (l, r) => Create(folder, l, r, left, right, options, cancellationToken));
     }
 
-    private static List<FolderEntry> ReadEntries(FolderNode folder, FolderSource source, NameFilter filter)
+    private static List<FolderEntry> ReadEntries(FolderNode folder, FolderSource source, NameFilter filter, CancellationToken cancellationToken)
     {
         if (!folder.Exists(source.Side)) return [];
         try
         {
-            var entries = source.List(folder, filter).ToList();
+            var entries = source.List(folder, filter, cancellationToken).ToList();
             entries.Sort((a, b) => a.IsFolder != b.IsFolder ? (a.IsFolder ? -1 : 1) : CompareNames(a.Name, b.Name));
             return entries;
         }
@@ -190,7 +165,8 @@ internal static class FolderScanner
     }
 
     private static FolderItem Create(
-        FolderNode parent, FolderEntry? left, FolderEntry? right, FolderSource leftSource, FolderSource rightSource, FolderCompareOptions options)
+        FolderNode parent, FolderEntry? left, FolderEntry? right, FolderSource leftSource, FolderSource rightSource,
+        FolderCompareOptions options, CancellationToken cancellationToken)
     {
         // Equal names share one string, because there can be millions.
         string? leftName = left?.Name, rightName = right?.Name == leftName ? leftName : right?.Name;
@@ -199,12 +175,12 @@ internal static class FolderScanner
         if (left is { } l) item.Left = l.Details;
         if (right is { } r) item.Right = r.Details;
         item.Problem = left?.Problem ?? right?.Problem;
-        if (!isFolder) item.Status = JudgeFile(item, leftSource, rightSource, options);
+        if (!isFolder) item.Status = JudgeFile(item, leftSource, rightSource, options, cancellationToken);
         return item;
     }
 
     /// <summary>The status of a file as far as it can be told without reading it.</summary>
-    public static ItemStatus JudgeFile(FolderItem item, FolderSource left, FolderSource right, FolderCompareOptions options)
+    public static ItemStatus JudgeFile(FolderItem item, FolderSource left, FolderSource right, FolderCompareOptions options, CancellationToken cancellationToken)
     {
         if (item.Problem is not null) return ItemStatus.Unreadable;
         if (item.LeftName is null) return ItemStatus.RightOnly;
@@ -215,7 +191,7 @@ internal static class FolderScanner
         {
             // Archives use the slashes of the system that they come from.
             bool isSame = item.Left.IsLink && item.Right.IsLink
-                && left.GetLinkTarget(item) is { } leftTarget && right.GetLinkTarget(item) is { } rightTarget
+                && left.GetLinkTarget(item, cancellationToken) is { } leftTarget && right.GetLinkTarget(item, cancellationToken) is { } rightTarget
                 && leftTarget.Replace('\\', '/') == rightTarget.Replace('\\', '/');
             return isSame ? ItemStatus.Same : ItemStatus.Different;
         }

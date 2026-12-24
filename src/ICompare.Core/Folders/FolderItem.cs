@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using ICompare.Core.Servers;
 
 namespace ICompare.Core.Folders;
 
@@ -86,7 +87,9 @@ public class FolderItem
     public string GetPath(CompareSide side)
     {
         string name = GetName(side) ?? Name;
-        return Parent is null ? name : Path.Join(Parent.GetPath(side), name);
+        if (Parent is null) return name;
+        string folder = Parent.GetPath(side);
+        return ServerPath.Is(folder) ? ServerPath.Join(folder, name) : Path.Join(folder, name);
     }
 
     internal void Set(CompareSide side, string? name, FileDetails details)

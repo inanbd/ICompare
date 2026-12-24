@@ -56,7 +56,7 @@ public sealed class FolderPlanTests : IDisposable
         }
     }
 
-    private static void CreateRandomTrees(TestFolders folders, Random random)
+    internal static void CreateRandomTrees(TestFolders folders, Random random)
     {
         Fill("", 0);
 

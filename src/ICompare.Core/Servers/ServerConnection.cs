@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.ExceptionServices;
 using ICompare.Core.Folders;
@@ -16,14 +17,21 @@ internal sealed class SignInException(string message) : IOException(message);
 /// <param name="login">Null to use the keys that are set up on this computer.</param>
 internal sealed class ServerConnection(ServerAddress address, ServerLogin? login, ISignIn? signIn, KnownServers knownServers) : IDisposable
 {
+    /// <summary>How many threads should use a connection at the same time. Most of the time they wait for answers.</summary>
+    public const int ParallelCalls = 32;
+
     private const int ParallelRequests = ServerReadStream.MaxPending;
     private const string Leftover = ".icompare-";
 
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(15);
 
+    /// <summary>After a failure, how long to wait before the next try. Otherwise each of thousands of files would wait for the server.</summary>
+    private static readonly TimeSpan Pause = TimeSpan.FromSeconds(3);
+
     private readonly SemaphoreSlim _connecting = new(1);
     private Link? _link;
+    private (long Time, string Message)? _failure;
     private bool _isDisposed;
 
     private sealed record Link(SshClient Client, SftpClient Files, FileSwapper? Swapper)
@@ -87,20 +95,15 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
     public string GetLinkTarget(string path, CancellationToken cancellationToken) =>
         Run(path, true, async files => await files.GetLinkTargetAsync(path, cancellationToken).ConfigureAwait(false), cancellationToken);
 
+    /// <summary>The path without links.</summary>
+    public string GetRealPath(string path, CancellationToken cancellationToken) =>
+        Run(path, true, async files => await files.GetRealPathAsync(path, cancellationToken).ConfigureAwait(false), cancellationToken);
+
     /// <summary>Opens a file for reading from start to end.</summary>
     public Stream OpenRead(string path, CancellationToken cancellationToken) => Run<Stream>(path, true, async files =>
     {
         var file = await files.OpenFileAsync(path, FileAccess.Read, null, cancellationToken).ConfigureAwait(false) ?? throw Explain(SftpError.NoSuchFile, path);
-        try
-        {
-            long length = (await file.GetAttributesAsync(cancellationToken).ConfigureAwait(false)).Length;
-            return new ServerReadStream(file, length, e => Explain(e, path), cancellationToken);
-        }
-        catch
-        {
-            file.Dispose();
-            throw;
-        }
+        return await ServerReadStream.OpenAsync(file, e => Explain(e, path), cancellationToken).ConfigureAwait(false);
     }, cancellationToken);
 
     /// <summary>Creates a new file. If this fails, an unfinished one can be left.</summary>
@@ -124,7 +127,7 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
                 }
 
                 // Servers take away permissions from new files, depending on how they are set up.
-                (DateTimeOffset, DateTimeOffset)? times = modifiedUtc is { } modified ? (modified, modified) : null;
+                (DateTimeOffset, DateTimeOffset)? times = modifiedUtc is { } modified ? (ToServerTime(modified), ToServerTime(modified)) : null;
                 if (times is not null || old is not null) await files.SetAttributesAsync(path, old?.Permissions, times, cancellationToken: cancellationToken).ConfigureAwait(false);
                 return true;
             }, cancellationToken);
@@ -172,6 +175,10 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
         }
     }
 
+    /// <summary>Servers count seconds from 1970, with 32 bits.</summary>
+    private static DateTimeOffset ToServerTime(DateTime utc) =>
+        DateTimeOffset.FromUnixTimeSeconds(Math.Clamp(new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeSeconds(), 0, uint.MaxValue));
+
     /// <summary>A name for a new file in the same folder, which does not look like a normal file.</summary>
     public static string GetTemporaryPath(string path) => $"{path[..(path.LastIndexOf('/') + 1)]}{Leftover}{Guid.NewGuid():N}.tmp";
 
@@ -215,11 +222,25 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
         DeleteFile(old, CancellationToken.None);
     }
 
-    /// <summary>Creates a folder. It does not matter if there is one already.</summary>
-    public void CreateFolder(string path, CancellationToken cancellationToken) => Do(path, files => files.CreateDirectoryAsync(path, cancellationToken: cancellationToken), cancellationToken);
+    /// <summary>Creates a folder. Fails if there is anything with the same name.</summary>
+    public void CreateFolder(string path, CancellationToken cancellationToken) => Do(path, files => files.CreateNewDirectoryAsync(path, cancellationToken: cancellationToken), cancellationToken);
 
     /// <summary>Deletes a file, or a link but not what it leads to.</summary>
     public void DeleteFile(string path, CancellationToken cancellationToken) => Do(path, files => files.DeleteFileAsync(path, cancellationToken), cancellationToken);
+
+    /// <summary>Deletes a file if that is possible.</summary>
+    public void TryDeleteFile(string path)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(ConnectTimeout);
+            DeleteFile(path, timeout.Token);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            // Only used to clean up after another error, which is the one to report.
+        }
+    }
 
     /// <summary>Deletes an empty folder. Fails if there is anything in it.</summary>
     public void DeleteFolder(string path, CancellationToken cancellationToken) => Do(path, files => files.DeleteDirectoryAsync(path, false, null, cancellationToken), cancellationToken);
@@ -243,18 +264,36 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var link = GetLink(cancellationToken);
+            var link = Reconnect();
             try
             {
                 return Wait(() => action(link.Files));
+            }
+            catch (OperationCanceledException)
+            {
+                cancellationToken.ThrowIfCancellationRequested(); // With the right token.
+                throw;
             }
             catch (Exception e) when (repeats && e is SshException && link.IsLost && !_isDisposed)
             {
                 repeats = false;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e)
             {
                 throw Explain(e, path);
+            }
+        }
+
+        Link Reconnect()
+        {
+            try
+            {
+                return GetLink(cancellationToken);
+            }
+            catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The user was asked again and gave up. That is no reason to stop everything else.
+                throw new IOException($"The connection to {address.DisplayName} was lost.", e);
             }
         }
     }
@@ -270,11 +309,17 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
             if (_link is { IsLost: false } other) return other;
+            if (_failure is { } failure && Stopwatch.GetElapsedTime(failure.Time) < Pause) throw new IOException(failure.Message);
             Close(_link);
             _link = null;
             link = Wait(() => ConnectAsync(cancellationToken));
             Volatile.Write(ref _link, link);
             return link;
+        }
+        catch (IOException e) when (_failure is not { } last || Stopwatch.GetElapsedTime(last.Time) >= Pause)
+        {
+            _failure = (Stopwatch.GetTimestamp(), e.Message);
+            throw;
         }
         finally
         {

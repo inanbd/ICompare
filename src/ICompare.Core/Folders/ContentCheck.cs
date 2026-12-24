@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Hashing;
 using System.Security.Cryptography;
+using ICompare.Core.Servers;
 
 namespace ICompare.Core.Folders;
 
@@ -39,9 +40,9 @@ internal sealed class ContentCheck(
     private bool NeedsPass(FolderSource source, FolderItem file) => source.ReadsInOrder && !HasChecksum(source, file);
 
     /// <summary>Compares files that can be opened in any order, many at the same time.</summary>
-    private void Compare(IEnumerable<FolderItem> files) => Parallel.ForEach(
-        Partitioner.Create(files, EnumerablePartitionerOptions.NoBuffering),
-        new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8) },
+    private void Compare(IEnumerable<FolderItem> files) => WorkQueue.ForEach(
+        files,
+        left is ServerFolder || right is ServerFolder ? ServerConnection.ParallelCalls : Math.Clamp(Environment.ProcessorCount, 2, 8),
         file => Report(file, count =>
         {
             if (HasChecksum(left, file)) return IsMatch(file, left, right, count);
@@ -49,7 +50,8 @@ internal sealed class ContentCheck(
             using var leftStream = left.Open(file, cancellationToken);
             using var rightStream = right.Open(file, cancellationToken);
             return ContentComparer.AreEqual(leftStream, rightStream, count, cancellationToken);
-        }));
+        }),
+        cancellationToken);
 
     private bool IsMatch(FolderItem file, FolderSource known, FolderSource other, Action<long> count)
     {
