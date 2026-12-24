@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -18,10 +17,6 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 {
     /// <summary>Two items that are added within this time belong together. The user can hardly pick two others that fast.</summary>
     private static readonly TimeSpan PairingTime = TimeSpan.FromSeconds(5);
-
-    /// <summary>Sorts names like Explorer does, so that "version 9" comes before "version 10".</summary>
-    private static readonly StringComparer NameOrder =
-        StringComparer.Create(CultureInfo.CurrentCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
 
     private readonly IDialogs _dialogs;
     private readonly IRecycleBin _recycleBin;
@@ -88,7 +83,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
             && (first.Tab.LeftPath, first.Tab.RightPath) == (first.Path, ""))
         {
             _added = null;
-            bool isInOrder = NameOrder.Compare(first.Path, path) <= 0;
+            bool isInOrder = ServerListing.NameOrder.Compare(first.Path, path) <= 0;
             first.Tab.LeftPath = isInOrder ? first.Path : path;
             first.Tab.RightPath = isInOrder ? path : first.Path;
             first.Tab.CompareCommand.Execute(null);

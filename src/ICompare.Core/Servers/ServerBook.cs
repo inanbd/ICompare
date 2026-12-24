@@ -41,13 +41,27 @@ public sealed class ServerBook(SettingsFile settings, IPasswordStore? passwords)
         return new ServerLogin(saved.User, password ?? "", saved.KeyFile, IsRemembered: password is not null);
     }
 
+    /// <summary>Remembers a server that was used without a question, and puts it at the front.</summary>
+    internal void Add(string address, string user)
+    {
+        try
+        {
+            var known = Servers;
+            var latest = known.FirstOrDefault(server => IsSame(server.Address, address)) ?? new SavedServer(address, user);
+            if (known.Count == 0 || known[0] != latest) PutFirst(latest);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Not worth to interrupt what the user is doing.
+        }
+    }
+
     /// <summary>Remembers a server, and the password only if the user wants that.</summary>
     internal void Remember(string address, ServerLogin login)
     {
         try
         {
-            var latest = new SavedServer(address, login.User, login.KeyFile);
-            settings.Change(current => current with { Servers = [latest, .. current.Servers.Where(server => !IsSame(server.Address, address)).Take(MaxServers - 1)] });
+            PutFirst(new SavedServer(address, login.User, login.KeyFile));
             if (login.IsRemembered && login.Password.Length > 0) passwords?.Write(address, login.User, login.Password);
             else passwords?.Delete(address);
         }
@@ -64,6 +78,9 @@ public sealed class ServerBook(SettingsFile settings, IPasswordStore? passwords)
         passwords?.Delete(server.Address);
         settings.Change(current => current with { Servers = [.. current.Servers.Where(other => other != server)] });
     }
+
+    private void PutFirst(SavedServer latest) => settings.Change(
+        current => current with { Servers = [latest, .. current.Servers.Where(server => !IsSame(server.Address, latest.Address)).Take(MaxServers - 1)] });
 
     private static bool IsSame(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 }

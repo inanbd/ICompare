@@ -12,6 +12,8 @@ public static class WindowsShare
     public const string Prefix = "smb://";
 
     private const int AccessDenied = 5;
+    private const int NoSuchServer = 53;
+    private const int NoSuchName = 67;
     private const int AlreadyKnown = 1219;
     private static readonly HashSet<int> NotSignedIn = [AccessDenied, 86, 1326, 1327, 1328, 1330, 1331, 1385, 1907, 1909, 2202];
 
@@ -46,6 +48,7 @@ public static class WindowsShare
     /// <exception cref="IOException">There is no such server or share.</exception>
     internal static void Connect(string path)
     {
+        path = ToPath(path);
         if (!OperatingSystem.IsWindows() || Path.Exists(path)) return;
         var (server, share) = Split(path);
         if (share.Length == 0) throw new IOException($"Choose one of the shared folders of {server}.");
@@ -108,6 +111,13 @@ public static class WindowsShare
 
     private static int AddConnection(string server, string share, ServerLogin? login)
     {
+        // Windows says the same if there is no such share and if there is no such server.
+        int error = TryAddConnection(server, share, login);
+        return error == NoSuchName && ListShares(server, out _) is not (0 or AccessDenied) ? NoSuchServer : error;
+    }
+
+    private static int TryAddConnection(string server, string share, ServerLogin? login)
+    {
         const int disk = 1, any = 0, temporary = 4;
         string remote = $@"\\{server}\{share}";
         var resource = new NetResource { Type = share == "IPC$" ? any : disk, RemoteName = remote };
@@ -149,8 +159,8 @@ public static class WindowsShare
         AccessDenied => $"{server} does not allow access to {(share is "" or "IPC$" ? "its shared folders" : $"the shared folder “{share}”")}.",
         86 or 1326 => $"{server} does not accept this user name or password.",
         AlreadyKnown => $"Windows is already signed in to {server} as another user, and can use only one at a time. Close what uses the server, or sign in as that user.",
-        67 => $"{server} has no shared folder “{share}”.",
-        53 or 51 or 64 or 121 or 1203 or 1222 or 1231 or 1702 or 1722 => $"There is no connection to {server}.",
+        NoSuchName => $"{server} has no shared folder “{share}”.",
+        NoSuchServer or 51 or 64 or 121 or 1203 or 1222 or 1231 or 1702 or 1722 => $"There is no connection to {server}.",
         _ => $"There is no connection to {server}. {new Win32Exception(error).Message}",
     });
 
