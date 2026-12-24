@@ -202,10 +202,12 @@ public sealed class IntegrationTests : WindowTests, IDisposable
     public Task TheThemeCanBeChosenAndIsRemembered() => ShowAsync(async (window, viewModel) =>
     {
         var file = new SettingsFile(Path.Combine(Folder, "settings.json"));
-        viewModel.Open(Write("a.txt", "one\ntwo\nthree"), Write("b.txt", "one\n2\nthree"));
+        string lines = string.Concat(Enumerable.Range(1, 200).Select(i => $"line {i}\n"));
+        viewModel.Open(Write("a.txt", lines), Write("b.txt", lines.Replace("line 60\n", "another line\n")));
         await WpfFixture.WaitUntilAsync(() => ((TextCompareViewModel)viewModel.SelectedTab!).HasSession);
         var surface = Find<DiffSurface>(window);
         Assert.True(surface.IsKeyboardFocused);
+        surface.TopRow = 100;
         var settings = new SettingsViewModel(Dialogs, new Appearance(file), _menu, new GitTool(Executable));
         var settingsWindow = new SettingsWindow { DataContext = settings, Owner = window };
         settingsWindow.Show();
@@ -223,6 +225,10 @@ public sealed class IntegrationTests : WindowTests, IDisposable
                 await WpfFixture.SettleAsync();
                 Assert.Equal(name, file.Read().Theme.ToString());
                 Assert.Equal(name, new Appearance(file).Theme.ToString());
+
+                // The view is still the same one, and shows the same lines.
+                Assert.Same(surface, Find<DiffSurface>(window));
+                Assert.Equal(100, surface.TopRow);
 
                 // Text is bright on a dark background.
                 string state = $"app {Application.Current.ThemeMode}, settings {GetTextColor(settingsWindow)}, window {GetTextColor(window)}, "
@@ -249,7 +255,7 @@ public sealed class IntegrationTests : WindowTests, IDisposable
 
         static Color GetTextColor(FrameworkElement element) => ((SolidColorBrush)element.FindResource("TextFillColorPrimaryBrush")).Color;
 
-        // The colour of a pixel in the empty space below the text, as it was drawn last.
+        // The colour of a pixel to the right of the short lines, as it was drawn last.
         static Color GetBackground(FrameworkElement element)
         {
             // Draws the element if it has to be drawn again, and otherwise not.
@@ -257,7 +263,7 @@ public sealed class IntegrationTests : WindowTests, IDisposable
             var bitmap = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(element);
             var pixel = new byte[4];
-            bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth / 4, bitmap.PixelHeight - 20, 1, 1), pixel, 4, 0);
+            bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth / 3, bitmap.PixelHeight - 20, 1, 1), pixel, 4, 0);
             return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
         }
     });

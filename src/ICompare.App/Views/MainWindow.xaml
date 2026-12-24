@@ -86,6 +86,12 @@
 
         <!-- Every tab keeps its own view, so scroll positions and selections survive switching. -->
         <ItemsControl ItemsSource="{Binding Tabs}" Focusable="False">
+            <!-- Every theme has a template of its own, and another template would create the views again. -->
+            <ItemsControl.Template>
+                <ControlTemplate TargetType="ItemsControl">
+                    <ItemsPresenter />
+                </ControlTemplate>
+            </ItemsControl.Template>
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <Grid />
