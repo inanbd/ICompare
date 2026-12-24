@@ -3,6 +3,21 @@ namespace ICompare.Core.Folders;
 /// <summary>A visible item. The depth is zero for items directly in the compared folders.</summary>
 public readonly record struct FolderRow(FolderItem Item, int Depth);
 
+public enum SortColumn
+{
+    Name,
+    Size,
+    Modified,
+}
+
+/// <summary>The order of the rows in a folder. Folders always come before files.</summary>
+/// <param name="Side">Whose sizes and dates count. Names are the same on both sides.</param>
+public readonly record struct FolderSort(SortColumn Column, CompareSide Side, bool IsDescending)
+{
+    /// <summary>True if the rows are in the order of this column.</summary>
+    public bool IsBy(SortColumn column, CompareSide side) => column == Column && (column == SortColumn.Name || side == Side);
+}
+
 public enum SelectionMode
 {
     /// <summary>Select only the given row.</summary>
@@ -23,18 +38,24 @@ public sealed class FolderBrowser
 {
     private readonly HashSet<FolderNode> _expanded = [];
     private readonly HashSet<FolderItem> _selection = [];
+
+    // Rows are made again whenever a folder opens, and sorting a large folder every time would be slow.
+    private readonly Dictionary<FolderNode, IReadOnlyList<FolderItem>> _sorted = [];
     private List<FolderRow> _rows = [];
     private List<FolderRow> _previousRows = [];
     private int _anchor;
     private IReadOnlyList<FolderItem>? _selectedItems;
     private int _selectedCount;
     private bool _showsOnlyDifferences;
+    private FolderSort _sort;
 
     public FolderBrowser(FolderCompareSession session)
     {
         Session = session;
         session.Changed += (_, change) =>
         {
+            if (change == FolderChange.Items) _sorted.Clear();
+
             // Results arrive several times a second, so do not go through all rows if they stay the same.
             if (change == FolderChange.Items || _showsOnlyDifferences) Rebuild();
             else OnChanged();
@@ -73,6 +94,27 @@ public sealed class FolderBrowser
             _showsOnlyDifferences = value;
             Rebuild();
         }
+    }
+
+    /// <summary>By name at first.</summary>
+    public FolderSort Sort
+    {
+        get => _sort;
+        set
+        {
+            if (_sort == value) return;
+            _sort = value;
+            _sorted.Clear();
+            Rebuild();
+        }
+    }
+
+    /// <summary>Sorts by a column, or turns the order around if the rows are already sorted by it.</summary>
+    public void SortBy(SortColumn column, CompareSide side)
+    {
+        // As in Explorer, the newest and the largest files come first.
+        bool isDescending = Sort.IsBy(column, side) ? !Sort.IsDescending : column != SortColumn.Name;
+        Sort = new FolderSort(column, side, isDescending);
     }
 
     public bool IsSelected(FolderItem item, CompareSide side) => side == Side && item.Exists(side) && _selection.Contains(item);
@@ -270,7 +312,7 @@ public sealed class FolderBrowser
         if (direction > 0 && item is FolderNode node && !IsOneSided(node) && FindInside(node, direction) is { } inside) return inside;
         for (; item.Parent is { } parent; item = parent)
         {
-            var siblings = parent.Children;
+            var siblings = GetChildren(parent);
             for (int i = IndexOf(siblings, item) + direction; i >= 0 && i < siblings.Count; i += direction)
             {
                 if (Find(siblings[i], direction) is { } found) return found;
@@ -294,20 +336,47 @@ public sealed class FolderBrowser
         return -1;
     }
 
-    private static FolderItem? Find(FolderItem item, int direction)
+    private FolderItem? Find(FolderItem item, int direction)
     {
         if (!IsDifference(item.Status)) return null;
         return item is FolderNode { Problem: null } folder && !IsOneSided(folder) ? FindInside(folder, direction) : item;
     }
 
-    private static FolderItem? FindInside(FolderNode folder, int direction)
+    private FolderItem? FindInside(FolderNode folder, int direction)
     {
-        for (int i = direction > 0 ? 0 : folder.Children.Count - 1; i >= 0 && i < folder.Children.Count; i += direction)
+        var children = GetChildren(folder);
+        for (int i = direction > 0 ? 0 : children.Count - 1; i >= 0 && i < children.Count; i += direction)
         {
-            if (Find(folder.Children[i], direction) is { } found) return found;
+            if (Find(children[i], direction) is { } found) return found;
         }
 
         return null;
+    }
+
+    /// <summary>What is in a folder, in the order of the rows.</summary>
+    private IReadOnlyList<FolderItem> GetChildren(FolderNode folder)
+    {
+        if (_sort is { Column: SortColumn.Name, IsDescending: false }) return folder.Children;
+        if (!_sorted.TryGetValue(folder, out var children)) _sorted[folder] = children = SortItems(folder.Children);
+        return children;
+    }
+
+    private FolderItem[] SortItems(IReadOnlyList<FolderItem> items)
+    {
+        // They are sorted by name already, and that also decides between equal sizes or dates.
+        var folders = items.Where(item => item is FolderNode);
+        var files = items.Where(item => item is not FolderNode);
+        if (_sort.Column == SortColumn.Name) return [.. folders.Reverse(), .. files.Reverse()];
+
+        // Folders have no size or date in the list, so they stay sorted by name.
+        return [.. folders, .. _sort.IsDescending ? files.OrderByDescending(GetKey) : files.OrderBy(GetKey)];
+
+        long GetKey(FolderItem file)
+        {
+            // Files that are missing on this side go where they would be with the size or date of the other side.
+            var details = file.Exists(_sort.Side) ? file.GetDetails(_sort.Side) : file.Exists(CompareSide.Left) ? file.Left : file.Right;
+            return _sort.Column == SortColumn.Size ? details.Size : details.ModifiedTicks;
+        }
     }
 
     private bool IsInsideSelection(FolderItem item)
@@ -378,9 +447,10 @@ public sealed class FolderBrowser
 
         void Push(FolderNode folder, int depth)
         {
-            for (int i = folder.Children.Count - 1; i >= 0; i--)
+            var children = GetChildren(folder);
+            for (int i = children.Count - 1; i >= 0; i--)
             {
-                var child = folder.Children[i];
+                var child = children[i];
                 if (!_showsOnlyDifferences || IsDifference(child.Status)) stack.Push(new FolderRow(child, depth));
             }
         }

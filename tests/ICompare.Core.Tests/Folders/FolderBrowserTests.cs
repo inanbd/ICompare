@@ -192,4 +192,71 @@ public sealed class FolderBrowserTests : IDisposable
         Assert.Equal(1, browser.CurrentRow);
         Assert.False(browser.GoToName("nothing", skipCurrent: false));
     }
+
+    private async Task<FolderBrowser> OpenForSorting()
+    {
+        _folders.WriteBoth("a/1.txt", "1");
+        _folders.WriteBoth("b/2.txt", "1");
+        _folders.Write(CompareSide.Left, "c.txt", "333", 1);
+        _folders.Write(CompareSide.Right, "c.txt", "1", 9);
+        _folders.Write(CompareSide.Left, "d.txt", "1", 5);
+        _folders.Write(CompareSide.Right, "d.txt", "55555", 2);
+        _folders.Write(CompareSide.Right, "e.txt", "22", 4);
+        _folders.WriteBoth("f.txt", "333", 3);
+        return new FolderBrowser(await _folders.Open());
+    }
+
+    [Fact]
+    public async Task SortsByAnyColumn()
+    {
+        var browser = await OpenForSorting();
+        browser.Select(3);
+        Assert.Equal("a b c.txt *d.txt e.txt f.txt", Show(browser));
+
+        // Names are the same on both sides, and folders stay on top.
+        browser.SortBy(SortColumn.Name, CompareSide.Right);
+        Assert.Equal("b a f.txt e.txt *d.txt c.txt", Show(browser));
+        browser.SortBy(SortColumn.Name, CompareSide.Left);
+        Assert.Equal("a b c.txt *d.txt e.txt f.txt", Show(browser));
+
+        // The largest file comes first. Equal ones are sorted by name, and one that is missing on this side has its size on the other side.
+        browser.SortBy(SortColumn.Size, CompareSide.Left);
+        Assert.Equal("a b c.txt f.txt e.txt *d.txt", Show(browser));
+        browser.SortBy(SortColumn.Size, CompareSide.Left);
+        Assert.Equal("a b *d.txt e.txt c.txt f.txt", Show(browser));
+        browser.SortBy(SortColumn.Size, CompareSide.Right);
+        Assert.Equal("a b *d.txt f.txt e.txt c.txt", Show(browser));
+
+        browser.SortBy(SortColumn.Modified, CompareSide.Right);
+        Assert.Equal("a b c.txt e.txt f.txt *d.txt", Show(browser));
+        browser.SortBy(SortColumn.Modified, CompareSide.Left);
+        Assert.Equal("a b *d.txt e.txt f.txt c.txt", Show(browser));
+        Assert.Equal(new FolderSort(SortColumn.Modified, CompareSide.Left, IsDescending: true), browser.Sort);
+        Assert.Equal("d.txt", Assert.Single(browser.GetSelectedItems()).Name);
+    }
+
+    [Fact]
+    public async Task FollowsTheOrderOfTheRows()
+    {
+        var browser = await OpenForSorting();
+        browser.SortBy(SortColumn.Modified, CompareSide.Left);
+        var found = new List<string>();
+        while (browser.FindDifference(1) is { } next)
+        {
+            found.Add(next.Name);
+            browser.GoTo(next);
+        }
+
+        Assert.Equal(["d.txt", "e.txt", "c.txt"], found);
+        Assert.Equal("e.txt", browser.FindDifference(-1)!.Name);
+
+        // A range is what the user sees between two rows.
+        browser.Select(2, CompareSide.Right);
+        browser.Select(4, CompareSide.Right, SelectionMode.Extend);
+        Assert.Equal(["d.txt", "e.txt", "f.txt"], browser.GetSelectedItems().Select(item => item.Name));
+
+        // Another date, and the file has another place.
+        await browser.Session.SetDatesAsync([browser.Rows[4].Item], CompareSide.Left, TestFolders.Noon.AddHours(1));
+        Assert.Equal("a b *f.txt d.txt e.txt c.txt", Show(browser));
+    }
 }

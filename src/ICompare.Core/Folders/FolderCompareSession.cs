@@ -8,7 +8,7 @@ public enum FolderChange
     /// <summary>Items have another status, but they are the same items.</summary>
     Statuses,
 
-    /// <summary>Items were added, removed or renamed.</summary>
+    /// <summary>Items were added, removed or renamed, or have other dates.</summary>
     Items,
 }
 

@@ -153,7 +153,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var browser = new FolderBrowser(session) { ShowsOnlyDifferences = ShowOnlyDifferences };
+            var browser = new FolderBrowser(session) { ShowsOnlyDifferences = ShowOnlyDifferences, Sort = Browser?.Sort ?? default };
             isFirst = Browser?.Session.Root.LeftName != session.Root.LeftName || Browser?.Session.Root.RightName != session.Root.RightName;
             if (isFirst) browser.ExpandDifferences(MaxRowsToOpen);
             else browser.Restore(Browser!);

@@ -24,6 +24,9 @@ public sealed class FolderSurface : RowSurface
     private const double DateWidth = 150;
     private const double MinNameWidth = 140;
 
+    // Between a heading and the middle of the arrow that shows the order.
+    private const double ArrowDistance = 11;
+
     // How long the user can pause while typing the beginning of a name.
     private static readonly TimeSpan TypingPause = TimeSpan.FromSeconds(1);
 
@@ -50,6 +53,7 @@ public sealed class FolderSurface : RowSurface
     private FolderItem? _shownTop;
     private string _typed = "";
     private long _lastTyped;
+    private (SortColumn Column, CompareSide Side)? _hoveredHeading;
 
     public FolderSurface()
         : base("Segoe UI Variable Text, Segoe UI")
@@ -143,6 +147,8 @@ public sealed class FolderSurface : RowSurface
     {
         public double Left => Name.X;
         public double Width => Name.Width + Size.Width + Date.Width;
+
+        public Rect GetArea(SortColumn column) => column switch { SortColumn.Name => Name, SortColumn.Size => Size, _ => Date };
     }
 
     /// <summary>Divides one side into columns. Narrow windows show only the more important ones.</summary>
@@ -182,16 +188,69 @@ public sealed class FolderSurface : RowSurface
 
         // The header comes last, so that it covers a row that is scrolled halfway out of view.
         drawing.DrawRectangle(colors.Gutter, null, new Rect(0, 0, ActualWidth, HeaderHeight));
-        DrawHeader(drawing, left, browser.Side == CompareSide.Left ? colors.Text : colors.LineNumber);
-        DrawHeader(drawing, right, browser.Side == CompareSide.Right ? colors.Text : colors.LineNumber);
+        DrawHeader(drawing, colors, left, CompareSide.Left);
+        DrawHeader(drawing, colors, right, CompareSide.Right);
         _shownTop = first < RowCount ? browser.Rows[first].Item : null;
     }
 
-    private void DrawHeader(DrawingContext drawing, Pane pane, Brush brush)
+    private void DrawHeader(DrawingContext drawing, DiffColors colors, Pane pane, CompareSide side)
     {
-        DrawCell(drawing, Format("Name", brush), pane.Name, 3, false);
-        DrawCell(drawing, Format("Size", brush), pane.Size, 3, true);
-        DrawCell(drawing, Format("Modified", brush), pane.Date, 3, false);
+        foreach (var column in Enum.GetValues<SortColumn>())
+        {
+            var area = pane.GetArea(column);
+            if (area.Width == 0) continue;
+            if (_hoveredHeading == (column, side)) drawing.DrawRectangle(colors.Gap, null, new Rect(area.X, 0, area.Width, HeaderHeight));
+            if (column != SortColumn.Name) drawing.DrawRectangle(colors.Gap, null, new Rect(area.X, 0, 1, HeaderHeight));
+
+            // An arrow up means that the smallest comes first.
+            var text = Format(column.ToString(), Browser!.Side == side ? colors.Text : colors.LineNumber);
+            bool isRightAligned = column == SortColumn.Size;
+            double end = CellPadding + text.Width + ArrowDistance;
+            DrawCell(drawing, text, area, 3, isRightAligned);
+            if (Browser.Sort.IsBy(column, side)) DrawIcon(drawing, Browser.Sort.IsDescending ? "\uE70D" : "\uE70E", 9, colors.Accent, isRightAligned ? area.Right - end : area.X + end, 3);
+        }
+    }
+
+    private (SortColumn Column, CompareSide Side)? GetHeadingAt(Point position)
+    {
+        if (Browser is null || position.Y < 0 || position.Y >= HeaderHeight) return null;
+        var side = GetSide(position);
+        var pane = GetPane(side);
+        foreach (var column in Enum.GetValues<SortColumn>())
+        {
+            var area = pane.GetArea(column);
+            if (position.X >= area.X && position.X < area.Right) return (column, side);
+        }
+
+        return null;
+    }
+
+    /// <summary>The middle of a heading, for example to click it in a test.</summary>
+    internal Point GetHeadingPosition(SortColumn column, CompareSide side)
+    {
+        var area = GetPane(side).GetArea(column);
+        return new Point(area.X + area.Width / 2, HeaderHeight / 2);
+    }
+
+    /// <summary>Shows that a heading can be clicked.</summary>
+    internal void Hover(Point? position)
+    {
+        var heading = position is { } point ? GetHeadingAt(point) : null;
+        if (heading == _hoveredHeading) return;
+        _hoveredHeading = heading;
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        Hover(e.GetPosition(this));
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        Hover(null);
     }
 
     private void DrawSide(DrawingContext drawing, DiffColors colors, Pane pane, FolderItem item, int depth, CompareSide side, double y)
@@ -299,6 +358,14 @@ public sealed class FolderSurface : RowSurface
     /// <summary>Handles a click with the left mouse button.</summary>
     internal void Press(Point position, int clicks, ModifierKeys modifiers)
     {
+        if (GetHeadingAt(position) is { } heading)
+        {
+            // What comes first now is what the user wants to see.
+            Browser!.SortBy(heading.Column, heading.Side);
+            TopRow = 0;
+            return;
+        }
+
         if (GetRowAt(position) is not { } row) return;
         var side = GetSide(position);
         var (item, depth) = Browser!.Rows[row];

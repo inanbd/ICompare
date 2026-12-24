@@ -94,6 +94,7 @@ Binary files are only shown. They cannot be edited here.
 
 - Compare two folder trees side by side; 100,000 files on each side are listed in well under a second on a fast disk
 - Compare by size and date, or by contents, which are read in the background
+- Sort by name, size or date with a click on the heading of a column; another click turns the order around
 - Select on one side at a time, and right-click for everything that can be done with it: copy, move, rename, delete,
   change dates and attributes, open with another view or program, show in Explorer, and Explorer's own menu
 - Compare any two items with each other, or tell ICompare that two files with different names belong together
