@@ -90,6 +90,7 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) : TextTa
         await RunAsync(async (progress, cancellationToken) =>
         {
             var session = await OpenSessionAsync(left, right, GetOptions(), progress, cancellationToken);
+            if (session is null) return;
             if (cancellationToken.IsCancellationRequested)
             {
                 session.Dispose();
@@ -119,9 +120,10 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) : TextTa
         });
     }
 
-    protected virtual Task<TextCompareSession> OpenSessionAsync(
+    /// <summary>Opens the files. Returns null if this kind of tab cannot show them.</summary>
+    protected virtual async Task<TextCompareSession?> OpenSessionAsync(
         string left, string right, CompareOptions options, OperationProgress progress, CancellationToken cancellationToken) =>
-        TextCompareSession.OpenAsync(left, right, options, progress, cancellationToken);
+        await TextCompareSession.OpenAsync(left, right, options, progress, cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
     private void Next() => SelectedRow = Session!.Rows.GetHunkRow(Session.Rows.FindHunkAfter(SelectedRow));

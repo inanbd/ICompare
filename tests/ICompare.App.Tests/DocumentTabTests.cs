@@ -76,13 +76,13 @@ public sealed class DocumentTabTests(WpfFixture wpf) : WindowTests(wpf)
     public Task ShowsWordFilesAsText(string theme) =>
         WithFiles(WriteWord("Agreement 2025.docx", Agreement), WriteWord("Agreement 2026.docx", Changed), async (window, tab, surface) =>
         {
+            Assert.True(surface.IsKeyboardFocused);
             window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
             await WpfFixture.SettleAsync();
             Assert.True(CountColors(WpfFixture.Capture(window, "document-" + theme)) > 20, "The window looks empty.");
 
             Assert.Equal("3 differences", tab.SummaryText);
             Assert.Equal(("Word  read-only", "Word  read-only"), (tab.LeftFormat, tab.RightFormat));
-            Assert.True(surface.IsKeyboardFocused);
             Assert.True(Find<CheckBox>(window, box => box.Name == "NumbersBox").IsVisible);
 
             // Paragraphs take up several rows, and nothing is hidden at the right.

@@ -4,6 +4,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ICompare.App.Controls;
@@ -204,6 +205,7 @@ public sealed class IntegrationTests : WindowTests, IDisposable
         viewModel.Open(Write("a.txt", "one\ntwo\nthree"), Write("b.txt", "one\n2\nthree"));
         await WpfFixture.WaitUntilAsync(() => ((TextCompareViewModel)viewModel.SelectedTab!).HasSession);
         var surface = Find<DiffSurface>(window);
+        Assert.True(surface.IsKeyboardFocused);
         var settings = new SettingsViewModel(Dialogs, new Appearance(file), _menu, new GitTool(Executable));
         var settingsWindow = new SettingsWindow { DataContext = settings, Owner = window };
         settingsWindow.Show();
@@ -239,6 +241,10 @@ public sealed class IntegrationTests : WindowTests, IDisposable
             settings.Theme = Theme.System;
         }
 
+        // The user can go on with the keyboard.
+        await WpfFixture.SettleAsync();
+        Assert.True(surface.IsKeyboardFocused, $"The focus is on {Keyboard.FocusedElement}.");
+
         RadioButton GetButton(string name) => Find<RadioButton>(settingsWindow, button => button.Name == name);
 
         static Color GetTextColor(FrameworkElement element) => ((SolidColorBrush)element.FindResource("TextFillColorPrimaryBrush")).Color;
@@ -246,6 +252,8 @@ public sealed class IntegrationTests : WindowTests, IDisposable
         // The colour of a pixel in the empty space below the text, as it was drawn last.
         static Color GetBackground(FrameworkElement element)
         {
+            // Draws the element if it has to be drawn again, and otherwise not.
+            element.UpdateLayout();
             var bitmap = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(element);
             var pixel = new byte[4];

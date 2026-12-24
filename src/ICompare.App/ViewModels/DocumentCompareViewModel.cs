@@ -38,7 +38,7 @@ public sealed partial class DocumentCompareViewModel : TextCompareViewModel
         if (_problem is not null) await ReplaceAsync(_problem);
     }
 
-    protected override async Task<TextCompareSession> OpenSessionAsync(
+    protected override async Task<TextCompareSession?> OpenSessionAsync(
         string left, string right, CompareOptions options, OperationProgress progress, CancellationToken cancellationToken)
     {
         try
@@ -49,7 +49,7 @@ public sealed partial class DocumentCompareViewModel : TextCompareViewModel
         {
             // Not worth a message box, because the files can still be shown in another way.
             _problem = e.Message;
-            throw new OperationCanceledException(e.Message, e);
+            return null;
         }
     }
 

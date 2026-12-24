@@ -134,7 +134,7 @@ public sealed class DisplayLine
         < '\u0180' => true,
 
         // Greek and Cyrillic.
-        >= '\u0384' and <= '\u03CE' or >= '\u0400' and <= '\u045F' => true,
+        >= '\u0386' and <= '\u03CE' or >= '\u0400' and <= '\u045F' => true,
 
         // Punctuation, symbols, arrows, lines and blocks.
         '–' or '—' or '‘' or '’' or '‚' or '“' or '”' or '„' or '†' or '‡' or '•' or '…' or '‰' or '‹' or '›' or '€' or '™' => true,

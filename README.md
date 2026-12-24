@@ -2,8 +2,8 @@
 
 A free, open-source file comparison tool for Windows, built to stay fast on very large files.
 
-> **Status:** early development. Comparing text, tables, pictures, binary files, folders and archives works, and so does
-> 3-way merge.
+> **Status:** early development. Comparing text, documents, tables, pictures, binary files, folders and archives works,
+> and so does 3-way merge.
 
 ## What works today
 
@@ -18,6 +18,22 @@ A free, open-source file comparison tool for Windows, built to stay fast on very
 - Ignore case, whitespace or line endings
 - UTF-8, UTF-16, UTF-32 and Windows-1252, detected automatically and kept when saving
 - Safe saving: files are swapped in only once fully written, and changes made by other programs are noticed
+
+### Word and PDF files
+
+- Compare the text of Word (`.docx`, `.docm`, `.doc`) and PDF files paragraph by paragraph, also one of each kind, or one
+  of them with a text file
+- Lines and pages that end somewhere else are no differences, not even between a Word file and the PDF made from it
+- Changed words are highlighted, and long paragraphs take up as many rows as they need
+- Tables, lists, footnotes and text boxes are read too, and headers and footers once instead of on every page
+- Numbers of lists are left out for two Word files, because one more item would change all that follow. They are an option
+- Tracked changes count as accepted, and hidden text and comments are left out
+- Search both files, show only the differences, and copy text. A PDF file with 600 pages is read in about three seconds
+
+Documents are only shown, and only their text is compared, not fonts, colours or pictures. If the text is the same but the
+files are not, ICompare says so. Scanned PDF files have no text to compare; if only some pages are scanned, it says how
+many. Files that are protected with a password cannot be read, and neither can the numbers of lists in `.doc` files.
+A PDF file does not know its paragraphs, so unusual layouts can be put together in the wrong way.
 
 ### Tables
 
@@ -73,7 +89,7 @@ Links are compared by their target and never followed.
 - Archives open like folders: compare one with a folder, for example a backup, or with another archive of any kind
 - Archives store a checksum of every file, so ICompare often knows what is the same without unpacking anything. Choose
   *Contents of all files* to read everything, which also finds damaged files
-- Open the files inside as text, tables, pictures or bytes, and archives inside archives as well
+- Open the files inside as text, documents, tables, pictures or bytes, and archives inside archives as well
 - Copy files and folders out of an archive, or bring a folder up to date with it, with the same preview as always
 - All common ways to pack, including LZMA, PPMd, Zstandard, ZIP files over 4 GB and solid 7z archives. Files with other
   names than `.zip` and `.7z` work too, such as `.jar`, `.nupkg` or self-extracting ZIP archives
@@ -152,8 +168,8 @@ result was saved without open conflicts, and with 1 otherwise. `--help` lists al
 
 ## Roadmap
 
-1. Word and PDF files
-2. Folders on servers (SFTP) and in the cloud
+1. Folders on servers (SFTP) and in the cloud
+2. Pages of PDF files as pictures, to see what else has changed
 
 ## Building
 
@@ -181,7 +197,9 @@ tested with `dotnet test tests/ICompare.Core.Tests`.
 
 [MIT](LICENSE)
 
-ICompare uses these libraries, all under the MIT licence too: [.NET](https://github.com/dotnet),
+ICompare uses these libraries under the MIT licence too: [.NET](https://github.com/dotnet),
 [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) by the .NET Foundation and contributors,
 [ExcelDataReader](https://github.com/ExcelDataReader/ExcelDataReader) by the ExcelDataReader developers, and
-[SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock and contributors.
+[SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock and contributors. PDF files are read with
+[PdfPig](https://github.com/UglyToad/PdfPig) by UglyToad and contributors, under the
+[Apache licence 2.0](https://www.apache.org/licenses/LICENSE-2.0). [All licences](THIRD-PARTY-NOTICES.txt) come with the program.
