@@ -498,7 +498,14 @@ internal sealed class TestUser : ISignIn, IPasswordStore
         return Reply(question);
     }
 
-    public string? Read(string server) => Passwords.GetValueOrDefault(server);
+    /// <summary>How many times someone looked for a password that was remembered.</summary>
+    public int Reads { get; private set; }
+
+    public string? Read(string server)
+    {
+        Reads++;
+        return Passwords.GetValueOrDefault(server);
+    }
 
     public void Write(string server, string user, string password) => Passwords[server] = password;
 

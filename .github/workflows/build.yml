@@ -21,6 +21,11 @@ jobs:
   engine:
     runs-on: windows-latest
     timeout-minutes: 20
+    # For now, look for a test that hangs only now and then.
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v5
 

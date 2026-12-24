@@ -80,11 +80,12 @@ public sealed class WindowsShareTests
                 Assert.Equal((2, 0), (result.Copied, result.Problems.Count));
                 Assert.Equal(["b.txt", "c.txt", "sub", "sub/a.txt"], folders.Read(CompareSide.Right).Keys);
 
-                // The next time it works without a question.
+                // The next time it works without a question, because the password is remembered.
                 Run("net", "use", $@"\\{server}\{name}", "/delete", "/y");
+                Run("net", "session", "/delete", "/y");
+                int reads = user.Reads;
                 Assert.True(AnyPath.IsFile($@"\\{server}\{name}\b.txt"));
-                Assert.Equal(2, user.Requests.Count);
-                Run("net", "use", $@"\\{server}\{name}", "/delete", "/y");
+                Assert.Equal((2, true), (user.Requests.Count, user.Reads > reads));
             }
             finally
             {
