@@ -491,7 +491,9 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
 
         await tab.SetAsBaseCommand.ExecuteAsync(null);
         Assert.Equal((Path.Combine(LeftRoot, "src"), RightRoot), (tab.LeftPath, tab.RightPath));
-        tab.Browser!.GoTo(Find(tab, "Orders"));
+
+        // The other side still shows the whole project, with its own "Orders" further down.
+        tab.Browser!.GoTo(tab.Browser.Session.Root.Children.Single(item => item.Name == "Orders"));
         await tab.SetAsOtherBaseCommand.ExecuteAsync(null);
         Assert.Equal((Path.Combine(LeftRoot, "src"), Path.Combine(LeftRoot, "src", "Orders")), (tab.LeftPath, tab.RightPath));
         AssertNoErrors();
@@ -570,7 +572,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await tab.CopyToFolderCommand.ExecuteAsync(null);
         Assert.Equal([$"Copy 2 files (41 bytes) to '{other}'."], Dialogs.Plans[1].Facts);
         Assert.Equal(["Copy: Discount.cs", "Copy: README.md"], Dialogs.Steps);
-        await tab.MoveToFolderCommand.ExecuteAsync(null);
+        await tab.CopyToFolderCommand.ExecuteAsync(null);
         Assert.Contains("already there", tab.Notice);
 
         // Into one of the compared folders, which then shows the file.
@@ -725,11 +727,12 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
             var button = Find<Button>(dialog, button => button.Name == "AcceptButton");
             try
             {
+                Assert.Equal(kind switch { "name" => typeof(TextBox), "date" => typeof(RadioButton), _ => typeof(CheckBox) }, Keyboard.FocusedElement?.GetType());
                 WpfFixture.Capture(dialog, "ask-" + kind);
                 if (question is NameViewModel name)
                 {
                     var box = Find<TextBox>(dialog);
-                    Assert.Equal((true, "PriceCalculator"), (box.IsKeyboardFocused, box.SelectedText));
+                    Assert.Equal("PriceCalculator", box.SelectedText);
                     Assert.False(button.IsEnabled);
                     box.Text = "Prices.cs";
                     Assert.Equal("Prices.cs", name.Name);

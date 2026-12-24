@@ -13,4 +13,6 @@ public partial class SettingsWindow : Window
             if (DataContext is SettingsViewModel settings) await settings.LoadAsync();
         };
     }
+
+    private void OnShowLicences(object sender, RoutedEventArgs e) => new LicencesWindow { Owner = this }.ShowDialog();
 }

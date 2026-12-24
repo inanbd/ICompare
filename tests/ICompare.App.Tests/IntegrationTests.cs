@@ -208,7 +208,7 @@ public sealed class IntegrationTests : WindowTests, IDisposable
         var surface = Find<DiffSurface>(window);
         Assert.True(surface.IsKeyboardFocused);
         surface.TopRow = 100;
-        var settings = new SettingsViewModel(Dialogs, new Appearance(file), _menu, new GitTool(Executable));
+        var settings = new SettingsViewModel(Dialogs, new Appearance(file), _menu, new GitTool(Executable), Update);
         var settingsWindow = new SettingsWindow { DataContext = settings, Owner = window };
         settingsWindow.Show();
         try
@@ -276,7 +276,7 @@ public sealed class IntegrationTests : WindowTests, IDisposable
         // The real Git, with a settings file of its own.
         string? original = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
         Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", Write("git-settings", "[diff]\n\ttool = vimdiff\n"));
-        var settings = new SettingsViewModel(Dialogs, new Appearance(new SettingsFile(Path.Combine(Folder, "settings.json"))), _menu, new GitTool(Executable));
+        var settings = new SettingsViewModel(Dialogs, new Appearance(new SettingsFile(Path.Combine(Folder, "settings.json"))), _menu, new GitTool(Executable), Update);
         var window = new SettingsWindow { DataContext = settings, ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light };
         window.Show();
         try

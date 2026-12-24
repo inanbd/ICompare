@@ -12,10 +12,22 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is MainViewModel old) old.Update.Closing -= OnUpdateClosing;
+            if (e.NewValue is MainViewModel current) current.Update.Closing += OnUpdateClosing;
+        };
         Activated += async (_, _) =>
         {
             if (ViewModel?.SelectedTab is { } tab) await tab.CheckForExternalChangesAsync();
         };
+    }
+
+    // The user has already been asked about unsaved changes.
+    private void OnUpdateClosing(object? sender, EventArgs e)
+    {
+        _closeConfirmed = true;
+        Close();
     }
 
     private MainViewModel? ViewModel => DataContext as MainViewModel;

@@ -10,12 +10,12 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Window.Resources>
         <DataTemplate DataType="{x:Type viewModels:NameViewModel}">
-            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Name" Loaded="OnNameLoaded" />
+            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Name" Loaded="OnInputLoaded" />
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type viewModels:DateViewModel}">
             <StackPanel>
-                <RadioButton Content="Now" GroupName="Date" IsChecked="{Binding Choice, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:DateChoice.Now}}" />
+                <RadioButton Content="Now" GroupName="Date" Loaded="OnInputLoaded" IsChecked="{Binding Choice, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:DateChoice.Now}}" />
                 <RadioButton Content="The date on the other side" GroupName="Date" Visibility="{Binding HasOtherSide, Mode=OneTime, Converter={StaticResource BoolToVisibility}}"
                              IsChecked="{Binding Choice, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:DateChoice.OtherSide}}" />
                 <RadioButton x:Name="OtherButton" Content="Another date" GroupName="Date"
@@ -34,7 +34,7 @@
                 <ItemsControl ItemsSource="{Binding Choices, Mode=OneTime}" Focusable="False">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <CheckBox Content="{Binding Name, Mode=OneTime}" IsThreeState="{Binding IsMixed, Mode=OneTime}" IsChecked="{Binding IsSet}" />
+                            <CheckBox Content="{Binding Name, Mode=OneTime}" Loaded="OnInputLoaded" IsThreeState="{Binding IsMixed, Mode=OneTime}" IsChecked="{Binding IsSet}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

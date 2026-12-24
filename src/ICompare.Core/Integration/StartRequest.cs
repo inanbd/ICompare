@@ -24,6 +24,9 @@ public enum StartAction
     DisableExplorer,
     EnableGit,
     DisableGit,
+
+    /// <summary>Take this copy of the program out of Explorer and Git, because it is about to be removed.</summary>
+    Uninstall,
     ShowHelp,
 }
 
@@ -41,6 +44,7 @@ public sealed record StartRequest(
     public const string CompareToLeftOption = "--compare-to-left";
     public const string ContentsOption = "--contents";
     public const string MergeOption = "--merge";
+    public const string UninstallOption = "--uninstall";
 
     public const string Help = """
         ICompare.exe [--contents] [left] [right]
@@ -61,6 +65,9 @@ public sealed record StartRequest(
         ICompare.exe --compare-to-left path
         ICompare.exe --add path
             Used by the right-click menu.
+
+        ICompare.exe --uninstall
+            Used by the uninstaller. Takes this copy out of the right-click menu and out of the settings of Git.
         """;
 
     public static StartRequest Parse(IReadOnlyList<string> args)
@@ -79,6 +86,7 @@ public sealed record StartRequest(
     {
         string option = args[0];
         if (option == ContentsOption) return ParsePaths([.. args.Skip(1)], true);
+        if (option == UninstallOption && args.Count == 1) return new StartRequest(StartAction.Uninstall);
         if (option == "--help") return new StartRequest(StartAction.ShowHelp);
         if (option == MergeOption)
         {

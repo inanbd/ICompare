@@ -25,6 +25,11 @@
     <InternalsVisibleTo Include="ICompare.App.Tests" />
   </ItemGroup>
 
+  <!-- The program shows them too, because it can be a single file. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\LICENSE;..\..\THIRD-PARTY-NOTICES.txt" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- The licences of the libraries ask to be passed on with the program. -->
   <ItemGroup>
     <Content Include="..\..\LICENSE;..\..\THIRD-PARTY-NOTICES.txt" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

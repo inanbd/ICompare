@@ -32,13 +32,18 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     // The tab that waits for a second item, and since when.
     private (ComparisonViewModel Tab, string Path, long Time)? _added;
 
-    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history)
+    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history, UpdateViewModel update)
     {
+        Update = update;
+        update.ConfirmClosing = ConfirmCloseAllAsync;
         _dialogs = dialogs;
         _recycleBin = recycleBin;
         _history = history;
         AddTab();
     }
+
+    /// <summary>Tells about new versions.</summary>
+    public UpdateViewModel Update { get; }
 
     public ObservableCollection<ComparisonViewModel> Tabs { get; } = [];
 
@@ -156,7 +161,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     };
 
     [RelayCommand]
-    private void ShowSettings() => _dialogs.ShowSettings();
+    private void ShowSettings() => _dialogs.ShowSettings(Update);
 
     /// <summary>Puts a tab right after the current one and shows it.</summary>
     private void Insert(ComparisonViewModel tab)

@@ -24,6 +24,7 @@
     <Compile Include="..\ICompare.Core.Tests\Documents\PdfWriter.cs" Link="PdfWriter.cs" />
     <Compile Include="..\ICompare.Core.Tests\Servers\TestServer.cs" Link="TestServer.cs" />
     <Compile Include="..\ICompare.Core.Tests\Servers\TestTree.cs" Link="TestTree.cs" />
+    <Compile Include="..\ICompare.Core.Tests\Updates\FakeGitHub.cs" Link="FakeGitHub.cs" />
     <None Include="..\ICompare.Core.Tests\Archives\Files\solid.7z" Link="solid.7z" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

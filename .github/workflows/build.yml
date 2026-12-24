@@ -5,12 +5,13 @@ on:
     branches: [main, "claude/**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-build
   cancel-in-progress: true
 
 env:
@@ -73,14 +74,20 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Publish
-        run: dotnet publish src/ICompare.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -o publish
+      # Version 0.0.0 stands for a program that was never published.
+      - name: Build the installer and the portable program
+        run: tools/build-release.ps1 -Version 0.0.0 -Output publish
 
       - name: Test the published app with Explorer and Git
-        run: tools/test-integration.ps1 -App publish/ICompare.exe
+        run: tools/test-integration.ps1 -App publish/program/ICompare.exe
+
+      - name: Install, start and remove it
+        run: tools/test-installer.ps1 -Release publish -Version 0.0.0
 
       - uses: actions/upload-artifact@v4
         with:
           name: ICompare-win-x64
-          path: publish
+          path: |
+            publish/ICompare-setup.exe
+            publish/ICompare-portable.exe
           retention-days: 7

@@ -88,11 +88,12 @@
         </DockPanel>
 
         <!-- What to click, after commands that need a second item -->
-        <Border DockPanel.Dock="Top" Padding="12,6" Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+        <Border DockPanel.Dock="Top" Padding="12,6" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="4,0,0,0"
                 Visibility="{Binding IsPicking, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Content="Cancel" ToolTip="Esc" Command="{Binding CancelPickingCommand}" />
-                <TextBlock x:Name="PickText" Text="{Binding PickPrompt}" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                <TextBlock x:Name="PickText" Text="{Binding PickPrompt}" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
             </DockPanel>
         </Border>
 

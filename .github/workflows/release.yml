@@ -1,0 +1,100 @@
+name: Release
+
+# Publish a release on GitHub, named like v1.2.3, and this adds the installer and the portable program to it.
+# Or press "Run workflow" here and type the number, and this creates the release as well.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, for example 1.2.3
+        required: true
+      notes:
+        description: What is new. Users see this text in the program.
+      prerelease:
+        description: A trial version that nobody is offered as an update
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  # Everything has to work before anybody gets it.
+  test:
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.name.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Find out the version
+        id: name
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.version }}
+        run: |
+          if ($env:TAG -notmatch '^v?(\d+\.\d+\.\d+)$') { throw "'$env:TAG' is not a version number like 1.2.3." }
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+          "tag=$(if ($env:GITHUB_EVENT_NAME -eq 'release') { $env:TAG } else { "v$($Matches[1])" })" >> $env:GITHUB_OUTPUT
+
+      - name: Build the installer and the portable program
+        run: tools/build-release.ps1 -Version ${{ steps.name.outputs.version }} -Output release
+
+      - name: Install, start and remove it
+        run: tools/test-installer.ps1 -Release release -Version ${{ steps.name.outputs.version }}
+
+      - name: Create the release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.name.outputs.tag }}
+          NOTES: ${{ inputs.notes }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: gh release create $env:TAG --title "ICompare $($env:TAG.TrimStart('v'))" --notes "$env:NOTES" --target $env:GITHUB_SHA "--prerelease=$env:PRERELEASE" --draft
+
+      # The release stays a draft until the files are there. One that was published by hand is not offered to users before that.
+      - name: Add the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.name.outputs.tag }}
+        run: |
+          gh release upload $env:TAG release/ICompare-setup.exe release/ICompare-portable.exe --clobber
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:GITHUB_EVENT_NAME -ne 'release') { gh release edit $env:TAG --draft=false }
+
+  # The version before this one finds the new one on GitHub, and replaces itself with it.
+  update:
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Update from the version before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/test-update.ps1 -Tag ${{ needs.release.outputs.tag }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-screenshots
+          path: screenshots
+          if-no-files-found: ignore
+          retention-days: 7

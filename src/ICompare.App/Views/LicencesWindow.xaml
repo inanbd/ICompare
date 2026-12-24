@@ -1,0 +1,10 @@
+<Window x:Class="ICompare.App.Views.LicencesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Licences" Width="720" Height="560" MinWidth="400" MinHeight="300"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel Margin="24,20">
+        <Button DockPanel.Dock="Bottom" Content="Close" MinWidth="110" Margin="0,16,0,0" HorizontalAlignment="Right" IsCancel="True" IsDefault="True" />
+        <TextBox x:Name="LicencesBox" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" AutomationProperties.Name="Licences" />
+    </DockPanel>
+</Window>

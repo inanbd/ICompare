@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security;
@@ -13,9 +14,33 @@ internal static class Program
     private static readonly TimeSpan SearchTime = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>The installer looks for this to find out if a window is open.</summary>
+    private const string RunningName = @"Global\ICompareIsRunning";
+
+    /// <summary>A new version of this program that starts when this one ends.</summary>
+    private static string? _successor;
+
     /// <summary>See <see cref="StartRequest.Help"/> for the arguments.</summary>
     [STAThread]
     private static int Main(string[] args)
+    {
+        int result = Start(args);
+
+        // Not before the channel is closed, because the new version wants to open it.
+        if (_successor is null) return result;
+        try
+        {
+            Process.Start(new ProcessStartInfo(_successor) { WorkingDirectory = Path.GetDirectoryName(_successor) })?.Dispose();
+        }
+        catch (Win32Exception e)
+        {
+            MessageBox.Show($"The new version is in place, but it did not start: {e.Message}", "ICompare", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+        return result;
+    }
+
+    private static int Start(string[] args)
     {
         var request = StartRequest.Parse(args);
         try
@@ -28,6 +53,11 @@ internal static class Program
                 case StartAction.DisableExplorer: menu.Disable(); return 0;
                 case StartAction.EnableGit: git.EnableAsync().GetAwaiter().GetResult(); return 0;
                 case StartAction.DisableGit: git.DisableAsync().GetAwaiter().GetResult(); return 0;
+                case StartAction.Uninstall:
+                    if (menu.IsEnabled) menu.Disable();
+                    if (git.GetStatusAsync().GetAwaiter().GetResult().IsEnabled) git.DisableAsync().GetAwaiter().GetResult();
+                    return 0;
+
                 case StartAction.SelectLeft: menu.SelectLeft(request.Left); return 0;
                 case StartAction.CompareToLeft: request = new StartRequest(StartAction.Open, menu.LeftPath ?? "", request.Left); break;
 
@@ -43,6 +73,7 @@ internal static class Program
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
         {
+            if (request.Action == StartAction.Uninstall) return 1;
             MessageBox.Show(e.Message, "ICompare", MessageBoxButton.OK, MessageBoxImage.Error);
             return 1;
         }
@@ -82,6 +113,22 @@ internal static class Program
 
         // Not before the app runs, because work in the background could not come back to this thread yet.
         app.Startup += (_, _) => app.ShowMainWindow(request, channel);
-        return app.Run();
+        using var running = MarkAsRunning();
+        int result = app.Run();
+        _successor = app.Installation.Successor;
+        return result;
+    }
+
+    private static Mutex? MarkAsRunning()
+    {
+        try
+        {
+            return new Mutex(false, RunningName);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Another user has a window open, which does the same for the installer.
+            return null;
+        }
     }
 }

@@ -47,6 +47,9 @@ public sealed class UpdateCheck(ReleaseSource source, Version current, SettingsF
     public async Task<Release?> AskAsync(CancellationToken cancellationToken = default)
     {
         var release = await source.FindLatestAsync(cancellationToken).ConfigureAwait(false);
+
+        // It takes GitHub some minutes to build the files after a release was published. Until then, it does not count.
+        if (release is { Installer: null } or { Portable: null }) return null;
         Remember(_ => new LastAnswer { TimeUtc = _clock.GetUtcNow().UtcDateTime, Release = release });
         return release?.Version > current ? release : null;
     }

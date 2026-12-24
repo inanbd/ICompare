@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using ICompare.App.ViewModels;
 
 namespace ICompare.App.Views;
@@ -8,13 +7,18 @@ namespace ICompare.App.Views;
 /// <summary>Asks for a name, a date or attributes.</summary>
 public partial class QuestionWindow : Window
 {
-    public QuestionWindow()
-    {
-        InitializeComponent();
-        Loaded += (_, _) => MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
-    }
+    private bool _hasInput;
 
-    private void OnNameLoaded(object sender, RoutedEventArgs e) => ((TextBox)sender).Select(0, ((NameViewModel)DataContext).SelectionLength);
+    public QuestionWindow() => InitializeComponent();
+
+    // The first of them gets the keyboard.
+    private void OnInputLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_hasInput) return;
+        _hasInput = true;
+        ((UIElement)sender).Focus();
+        if (sender is TextBox box && DataContext is NameViewModel name) box.Select(0, name.SelectionLength);
+    }
 
     private void OnAccept(object sender, RoutedEventArgs e) => DialogResult = true;
 }

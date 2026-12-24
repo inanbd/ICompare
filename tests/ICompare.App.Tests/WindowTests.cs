@@ -4,10 +4,13 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ICompare.App.Controls;
+using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
 using ICompare.Core.Settings;
+using ICompare.Core.Tests.Updates;
+using ICompare.Core.Updates;
 
 namespace ICompare.App.Tests;
 
@@ -20,6 +23,7 @@ public abstract class WindowTests : IDisposable
     {
         _wpf = wpf;
         History = new History(Path.Combine(Folder, "settings", "history.json"));
+        Update = CreateUpdate("1.0.0", Installation);
     }
 
     protected string Folder { get; } = Directory.CreateTempSubdirectory("icompare-ui").FullName;
@@ -28,6 +32,16 @@ public abstract class WindowTests : IDisposable
 
     /// <summary>What the start page lists. Not the one of the user who runs the tests.</summary>
     private protected History History { get; }
+
+    /// <summary>Where new versions come from in tests.</summary>
+    private protected FakeGitHub GitHub { get; } = new();
+
+    private protected FakeInstallation Installation { get; } = new();
+
+    private protected UpdateViewModel Update { get; }
+
+    private protected UpdateViewModel CreateUpdate(string version, IInstallation installation) =>
+        new(Dialogs, GitHub.Source, new UpdateCheck(GitHub.Source, new Version(version), new SettingsFile(Path.Combine(Folder, "settings", "settings.json"))), installation);
 
     public virtual void Dispose()
     {
@@ -49,7 +63,7 @@ public abstract class WindowTests : IDisposable
     /// <summary>Opens the main window and closes it after the test.</summary>
     private protected Task ShowAsync(Func<MainWindow, MainViewModel, Task> test) => RunAsync(async () =>
     {
-        var viewModel = new MainViewModel(Dialogs, new RecycleBin(), History);
+        var viewModel = new MainViewModel(Dialogs, new RecycleBin(), History, Update);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
         try

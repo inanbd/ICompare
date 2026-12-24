@@ -7,7 +7,8 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <!-- Lets the WPF project compile (but not run) on Linux and macOS. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.1.0</Version>
+    <!-- Releases get their number from the name of the release. This one stands for "never published". -->
+    <Version>0.0.0</Version>
     <Authors>Kaizar Tariq Inan</Authors>
     <Copyright>Copyright (c) 2026 Kaizar Tariq Inan</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

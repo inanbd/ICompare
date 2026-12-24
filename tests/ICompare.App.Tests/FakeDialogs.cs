@@ -81,5 +81,7 @@ internal sealed class FakeDialogs : IDialogs
 
     public void OpenFile(string path, bool choosesProgram) => Questions.Add($"{(choosesProgram ? "Choose a program for" : "Open")} {path}");
 
-    public void ShowSettings() => Questions.Add("Settings");
+    public void OpenPage(Uri page) => Questions.Add(page.AbsoluteUri);
+
+    public void ShowSettings(UpdateViewModel update) => Questions.Add("Settings");
 }

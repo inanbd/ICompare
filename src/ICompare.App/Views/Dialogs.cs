@@ -122,10 +122,12 @@ internal sealed class Dialogs : IDialogs
         }
     }
 
-    public void ShowSettings()
+    public void OpenPage(Uri page) => OpenFile(page.AbsoluteUri, choosesProgram: false);
+
+    public void ShowSettings(UpdateViewModel update)
     {
         string executable = Environment.ProcessPath!;
-        var settings = new SettingsViewModel(this, new Appearance(SettingsFile.Default), new ExplorerMenu(executable), new GitTool(executable));
+        var settings = new SettingsViewModel(this, new Appearance(SettingsFile.Default), new ExplorerMenu(executable), new GitTool(executable), update);
         new SettingsWindow { DataContext = settings, Owner = Application.Current.MainWindow }.ShowDialog();
     }
 }

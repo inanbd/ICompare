@@ -48,5 +48,8 @@ public interface IDialogs
     /// <param name="choosesProgram">True to let Windows ask which program to use.</param>
     void OpenFile(string path, bool choosesProgram);
 
-    void ShowSettings();
+    /// <summary>Opens a page in the browser.</summary>
+    void OpenPage(Uri page);
+
+    void ShowSettings(UpdateViewModel update);
 }

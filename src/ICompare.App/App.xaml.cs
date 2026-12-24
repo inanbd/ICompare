@@ -6,11 +6,14 @@ using ICompare.App.Views;
 using ICompare.Core.Integration;
 using ICompare.Core.Servers;
 using ICompare.Core.Settings;
+using ICompare.Core.Updates;
 
 namespace ICompare.App;
 
 public partial class App : Application
 {
+    internal Installation Installation { get; } = new(Environment.ProcessPath!);
+
     /// <summary>Opens the main window. Separate from the constructor so that tests can create windows themselves.</summary>
     /// <param name="channel">Brings further comparisons to this window, or null if it stands alone.</param>
     internal void ShowMainWindow(StartRequest request, WindowChannel? channel)
@@ -20,12 +23,23 @@ public partial class App : Application
         new Appearance(SettingsFile.Default).Apply();
         ServerPool.Book = new ServerBook(SettingsFile.Default, new WindowsPasswords());
         ServerPool.SignIn = new SignInDialogs(Dispatcher);
-        var viewModel = new MainViewModel(new Dialogs(), new RecycleBin(), History.Default);
+        var dialogs = new Dialogs();
+        var version = UpdateViewModel.RunningVersion;
+        var source = ReleaseSource.Create(version);
+        var update = new UpdateViewModel(dialogs, source, new UpdateCheck(source, version, SettingsFile.Default), Installation);
+        var viewModel = new MainViewModel(dialogs, new RecycleBin(), History.Default, update);
         MainWindow = new MainWindow { DataContext = viewModel };
         MainWindow.Show();
         viewModel.Start(request);
         Exit += (_, e) => e.ApplicationExitCode = viewModel.IsFinished ? 0 : 1;
-        if (channel is not null) Receive(channel, viewModel);
+        if (channel is null) return;
+        Receive(channel, viewModel);
+
+        // Windows that Git or a script waits for are not the place to ask about updates.
+        var closing = new CancellationTokenSource();
+        MainWindow.Closed += (_, _) => closing.Cancel();
+        update.Watch(closing.Token);
+        Installation.CleanUp();
     }
 
     private async void Receive(WindowChannel channel, MainViewModel viewModel) => await channel.ReceiveAsync(request =>

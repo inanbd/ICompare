@@ -28,7 +28,8 @@
         <KeyBinding Gesture="Shift+F3" Command="{Binding SelectedTab.Search.FindPreviousCommand}" />
     </Window.InputBindings>
 
-    <DockPanel>
+    <!-- Nothing can be edited any more once everything is saved and the new version is about to start. -->
+    <DockPanel IsEnabled="{Binding Update.IsStarting, Converter={StaticResource IsEqual}, ConverterParameter={StaticResource False}, Mode=OneWay}">
         <DockPanel DockPanel.Dock="Top" Margin="8,6,8,0">
             <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE713;" Label="Settings" Command="{Binding ShowSettingsCommand}" />
             <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE710;" Label="New comparison (Ctrl+T)" Command="{Binding AddTabCommand}" />
@@ -83,6 +84,8 @@
                 </ListBox.ItemTemplate>
             </ListBox>
         </DockPanel>
+
+        <views:UpdateBar DockPanel.Dock="Top" DataContext="{Binding Update}" />
 
         <!-- Every tab keeps its own view, so scroll positions and selections survive switching. -->
         <ItemsControl ItemsSource="{Binding Tabs}" Focusable="False">
