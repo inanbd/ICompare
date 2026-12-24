@@ -273,11 +273,25 @@ public sealed class ServerFolderTests : IDisposable
             };
             using (var undo = store.Begin("Test", session.Root.LeftName!, session.Root.RightName!)) Assert.Empty((await session.RunAsync(plan, _folders, undo: undo)).Problems);
             if (plan.Actions.Count == 0) continue;
-            var result = await store.UndoAsync(store.Read()[0], _folders);
-            Assert.Empty(result.Problems);
-            Assert.Equal(right, Read("/right"));
-            Assert.Equal(modes, Modes());
-            Assert.Equal(left, isBetweenServers ? Read("/left") : folders.Read(CompareSide.Left));
+            var (leftDone, rightDone, modesDone) = (ReadLeft(), Read("/right"), Modes());
+            var entry = store.Read()[0];
+            var result = await store.UndoAsync(entry, _folders);
+            ThrowIfDifferent(left, right, modes);
+            result = await store.RedoAsync(entry, _folders);
+            ThrowIfDifferent(leftDone, rightDone, modesDone);
+            result = await store.UndoAsync(entry, _folders);
+            ThrowIfDifferent(left, right, modes);
+
+            object ReadLeft() => isBetweenServers ? Read("/left") : folders.Read(CompareSide.Left);
+
+            void ThrowIfDifferent(object expectedLeft, object expectedRight, string expectedModes)
+            {
+                Assert.Equal("", string.Join('\n', result.Problems));
+                Assert.Equal(expectedRight, Read("/right"));
+                Assert.Equal(expectedModes, Modes());
+                Assert.Equal(expectedLeft, ReadLeft());
+            }
+
             await session.RescanPathsAsync(result.Paths);
             Assert.Equal(TestFolders.Describe(await Open(session.Root.LeftName!, session.Root.RightName!, Contents)), TestFolders.Describe(session));
         }

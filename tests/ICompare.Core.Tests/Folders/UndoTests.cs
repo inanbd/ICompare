@@ -68,6 +68,7 @@ public sealed class UndoTests : IDisposable
                 _ => FolderPlan.Synchronize(session.Root, mode),
             };
             using (var undo = store.Begin("Test", folders.Left, folders.Right)) Assert.Empty((await session.RunAsync(plan, folders, undo: undo)).Problems);
+            var (leftDone, rightDone) = (folders.Read(CompareSide.Left), folders.Read(CompareSide.Right));
             if (plan.Actions.Count == 0)
             {
                 Assert.Empty(store.Read());
@@ -76,19 +77,39 @@ public sealed class UndoTests : IDisposable
 
             var entry = Assert.Single(store.Read());
             Assert.Equal(plan.CopyCount + plan.DeleteCount, entry.Files);
-            var result = await store.UndoAsync(entry, folders);
-            Assert.Equal("", Problems(result));
-            Assert.Equal(left, folders.Read(CompareSide.Left));
-            Assert.Equal(right, folders.Read(CompareSide.Right));
+            string lines = Lines();
+            for (int round = 0; round < 3; round++)
+            {
+                var result = await store.UndoAsync(entry, folders);
+                Assert.Equal("", Problems(result));
+                Assert.Equal(left, folders.Read(CompareSide.Left));
+                Assert.Equal(right, folders.Read(CompareSide.Right));
 
-            // The list shows it as undone, and the old versions do not take any space.
-            Assert.True(Assert.Single(store.Read()).IsUndone);
-            Assert.Null(store.FindLast(folders.Left, folders.Right));
-            Assert.Equal(["action.json", "steps.jsonl"], Directory.GetFiles(store.Folder, "*", SearchOption.AllDirectories).Select(Path.GetFileName).Order());
+                // The list shows it as undone, and the old versions do not take any space.
+                Assert.Equal((true, true), (Assert.Single(store.Read()).IsUndone, store.Read()[0].CanRedo));
+                Assert.Null(store.FindLast(folders.Left, folders.Right));
+                Assert.Equal(entry.Id, store.FindRedo(folders.Right, folders.Left)!.Id);
+                Assert.Equal(["action.json", "redo.jsonl", "steps.jsonl"], Directory.GetFiles(store.Folder, "*", SearchOption.AllDirectories).Select(Path.GetFileName).Order());
+                Assert.Equal(lines, Lines());
 
-            // Looking only at the paths that were touched is as good as comparing everything again.
-            await session.RescanPathsAsync(result.Paths);
-            Assert.Equal(Describe(await folders.Open(Contents)), Describe(session));
+                // Looking only at the paths that were touched is as good as comparing everything again.
+                await session.RescanPathsAsync(result.Paths);
+                Assert.Equal(Describe(await folders.Open(Contents)), Describe(session));
+
+                // And the same in the other direction.
+                result = await store.RedoAsync(entry, folders);
+                Assert.Equal("", Problems(result));
+                Assert.Equal(leftDone, folders.Read(CompareSide.Left));
+                Assert.Equal(rightDone, folders.Read(CompareSide.Right));
+                Assert.Equal((false, false, entry.Files), (store.Read()[0].IsUndone, store.Read()[0].CanRedo, store.Read()[0].Files));
+                Assert.Equal(entry.Id, store.FindLast(folders.Left, folders.Right)!.Id);
+                Assert.Null(store.FindRedo(folders.Left, folders.Right));
+                Assert.Equal(lines, Lines());
+                await session.RescanPathsAsync(result.Paths);
+                Assert.Equal(Describe(await folders.Open(Contents)), Describe(session));
+            }
+
+            string Lines() => string.Join('\n', store.ReadLines(entry).Select(line => $"{line}").Order(StringComparer.Ordinal));
         }
     }
 
@@ -122,7 +143,7 @@ public sealed class UndoTests : IDisposable
         var entry = Assert.Single(store.Read());
         Assert.Equal((false, true), (entry.IsUndone, entry.IsPartlyUndone));
         Assert.Null(store.FindLast(_folders.Left, _folders.Right));
-        Assert.Equal(4, store.ReadLines(entry).Count);
+        Assert.Equal(7, store.ReadLines(entry).Count);
         File.Delete(Path.Combine(_folders.Right, "deleted.txt"));
         result = await store.UndoAsync(entry, _folders);
         Assert.Equal((1, 3), (result.Done, result.Problems.Count));
@@ -152,14 +173,135 @@ public sealed class UndoTests : IDisposable
 
         // Without the old version, at least the moved file comes back.
         string kept = Assert.Single(Directory.GetFiles(store.Folder, "1", SearchOption.AllDirectories));
-        File.Move(kept, kept + ".away");
+        string away = Path.Combine(_folders.Outside, "away");
+        File.Move(kept, away);
         Assert.Contains("old version is missing", Problems(await store.UndoAsync(store.Read()[0], _folders)));
         Assert.Equal((true, false), (File.Exists(origin), File.Exists(target)));
-        File.Move(kept + ".away", kept);
+        File.Move(away, kept);
         Assert.Equal("", Problems(await store.UndoAsync(store.Read()[0], _folders)));
         Assert.Equal(("left", "right"), (File.ReadAllText(origin), File.ReadAllText(target)));
         Assert.Equal((true, false), (File.GetAttributes(origin).HasFlag(FileAttributes.ReadOnly), File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly)));
         Assert.True(store.Read()[0].IsUndone);
+
+        // There and back again.
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.Equal("", Problems(await store.RedoAsync(entry, _folders)));
+            Assert.Equal((false, "left", true), (File.Exists(origin), File.ReadAllText(target), File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly)));
+            Assert.Equal("", Problems(await store.UndoAsync(entry, _folders)));
+            Assert.Equal(("left", "right"), (File.ReadAllText(origin), File.ReadAllText(target)));
+            Assert.Equal((true, false), (File.GetAttributes(origin).HasFlag(FileAttributes.ReadOnly), File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly)));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RedoLeavesFilesAloneThatWereChangedSinceThen(bool alwaysCopies)
+    {
+        foreach (string name in new[] { "changed.txt", "fine.txt", "new.txt", "other source.txt", "no source.txt", "in the way.txt" }) _folders.Write(CompareSide.Left, name, "left", 5);
+        foreach (string name in new[] { "changed.txt", "fine.txt", "deleted.txt", "deleted and changed.txt", "folder/a.txt", "changed folder/a.txt" }) _folders.Write(CompareSide.Right, name, "right");
+        var store = CreateStore(_folders, alwaysCopies);
+        var session = await _folders.Open();
+        using (var undo = store.Begin("Test", _folders.Left, _folders.Right)) await session.RunAsync(FolderPlan.Synchronize(session.Root, SyncMode.MirrorToRight), _folders, undo: undo);
+        var entry = store.Read()[0];
+
+        // The copy is all that is left of one of the files, so it is kept.
+        File.Delete(Path.Combine(_folders.Left, "no source.txt"));
+        Assert.Equal("", Problems(await store.UndoAsync(entry, _folders)));
+        Assert.Single(Directory.GetFiles(store.GetFilesFolder(entry)));
+
+        _folders.Write(CompareSide.Right, "changed.txt", "my work", 9);
+        _folders.Write(CompareSide.Right, "in the way.txt", "my work", 9);
+        _folders.Write(CompareSide.Right, "deleted and changed.txt", "my work", 9);
+        _folders.Write(CompareSide.Right, "changed folder/b.txt", "my work", 9);
+        _folders.Write(CompareSide.Left, "other source.txt", "newer", 9);
+        var result = await store.RedoAsync(entry, _folders);
+        Assert.Equal(
+            ["changed folder", "changed.txt", "deleted and changed.txt", "in the way.txt", "other source.txt"],
+            result.Problems.Select(problem => Path.GetFileName(problem.Path)));
+        Assert.Contains("copied from is not there any more, or it was changed", Problems(result));
+        Assert.Equal((5, false), (result.Done, result.WasCancelled));
+        var right = _folders.Read(CompareSide.Right);
+        Assert.Equal(["changed folder", "changed folder/a.txt", "changed folder/b.txt", "changed.txt", "deleted and changed.txt", "fine.txt", "in the way.txt", "new.txt", "no source.txt"], right.Keys);
+        Assert.Equal(("my work", "left", "left", "left"), (right["changed.txt"].Text, right["fine.txt"].Text, right["new.txt"].Text, right["no source.txt"].Text));
+
+        // Ctrl+Y does not try the rest again, and Ctrl+Z takes back what was done.
+        Assert.Null(store.FindRedo(_folders.Left, _folders.Right));
+        entry = store.FindLast(_folders.Left, _folders.Right)!;
+        Assert.Equal((false, false, true, true), (entry.IsUndone, entry.IsPartlyUndone, entry.CanRedo, entry.IsPartlyRedone));
+        Assert.Equal(10, store.ReadLines(entry).Count);
+        result = await store.UndoAsync(entry, _folders);
+        Assert.Equal(("", 5), (Problems(result), result.Done));
+        Assert.Equal("right", _folders.Read(CompareSide.Right)["folder/a.txt"].Text);
+        Assert.Equal(["changed folder", "changed folder/a.txt", "changed folder/b.txt", "changed.txt", "deleted and changed.txt", "deleted.txt", "fine.txt", "folder", "folder/a.txt", "in the way.txt"], Names(CompareSide.Right));
+    }
+
+    [Fact]
+    public async Task RedoGoesForwardStepByStepUntilSomethingNewIsDone()
+    {
+        string file = _folders.Write(CompareSide.Left, "sub/a.txt", "1");
+        _folders.Write(CompareSide.Right, "sub/a.txt", "1", 30);
+        var session = await _folders.Open();
+        await Do("Date", undo => session.SetDatesAsync([Find(session, "sub/a.txt")], CompareSide.Left, null, undo: undo));
+        await Do("Attributes", undo => session.SetAttributesAsync([Find(session, "sub/a.txt")], CompareSide.Left, FileAttributes.ReadOnly, 0, undo: undo));
+        await Do("New folder", undo => session.CreateFolderAsync((FolderNode)Find(session, "sub"), CompareSide.Left, "new", undo: undo));
+        await Do("Rename file", undo => session.RenameAsync(Find(session, "sub/a.txt"), CompareSide.Left, "b.txt", undo: undo));
+        await Do("Rename folder", undo => session.RenameAsync(Find(session, "sub"), CompareSide.Left, "other", undo: undo));
+        string[] titles = ["Date", "Attributes", "New folder", "Rename file", "Rename folder"];
+        for (int round = 0; round < 2; round++)
+        {
+            Assert.Null(_store.FindRedo(_folders.Left, _folders.Right));
+            foreach (string title in titles.Reverse())
+            {
+                var last = _store.FindLast(_folders.Left, _folders.Right)!;
+                Assert.Equal(title, last.Title);
+                Assert.Equal("", Problems(await _store.UndoAsync(last, _folders)));
+                Assert.Equal(title, _store.FindRedo(_folders.Left, _folders.Right)!.Title);
+            }
+
+            Assert.Null(_store.FindLast(_folders.Left, _folders.Right));
+            Assert.Equal(["sub", "sub/a.txt"], Names(CompareSide.Left));
+            Assert.Equal((Noon, false), (File.GetLastWriteTimeUtc(file), File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly)));
+            foreach (string title in titles)
+            {
+                var next = _store.FindRedo(_folders.Left, _folders.Right)!;
+                Assert.Equal(title, next.Title);
+                Assert.Equal("", Problems(await _store.RedoAsync(next, _folders)));
+                Assert.Equal(title, _store.FindLast(_folders.Left, _folders.Right)!.Title);
+            }
+
+            Assert.Equal(["other", "other/b.txt", "other/new"], Names(CompareSide.Left));
+            string renamed = Path.Combine(_folders.Left, "other", "b.txt");
+            Assert.Equal((Noon.AddMinutes(30), true), (File.GetLastWriteTimeUtc(renamed), File.GetAttributes(renamed).HasFlag(FileAttributes.ReadOnly)));
+        }
+
+        // The list still offers it, but Ctrl+Y would do something that nobody expects now.
+        var entry = _store.FindLast(_folders.Left, _folders.Right)!;
+        await _store.UndoAsync(entry, _folders);
+        session = await _folders.Open();
+        await Do("Something new", undo => session.CreateFolderAsync(session.Root, CompareSide.Left, "new", undo: undo));
+        Assert.Null(_store.FindRedo(_folders.Left, _folders.Right));
+        Assert.Equal("", Problems(await _store.RedoAsync(entry, _folders)));
+        Assert.Equal("Rename folder", _store.FindLast(_folders.Left, _folders.Right)!.Title);
+    }
+
+    [Fact]
+    public async Task UndoWorksEvenIfItCannotBeRedone()
+    {
+        _folders.Write(CompareSide.Left, "a.txt", "left", 5);
+        _folders.Write(CompareSide.Right, "a.txt", "right");
+        var session = await _folders.Open();
+        var entry = await Run(session, FolderPlan.Copy(session.Root.Children, CompareSide.Right));
+        string redo = Path.Combine(_store.Folder, entry.Id, "redo.jsonl");
+        Directory.CreateDirectory(redo);
+        Assert.Equal("", Problems(await _store.UndoAsync(entry, _folders)));
+        Assert.Equal("right", _folders.Read(CompareSide.Right)["a.txt"].Text);
+        entry = _store.Read()[0];
+        Assert.Equal((true, false), (entry.IsUndone, entry.CanRedo));
+        Assert.Null(_store.FindRedo(_folders.Left, _folders.Right));
+        Assert.Contains("cannot be done again", (await Assert.ThrowsAsync<IOException>(() => _store.RedoAsync(entry, _folders))).Message);
+        Assert.Empty(Directory.GetFiles(_store.GetFilesFolder(entry)));
     }
 
     [Fact]
@@ -253,6 +395,22 @@ public sealed class UndoTests : IDisposable
         Assert.Equal(60, Count(CompareSide.Left) + Count(CompareSide.Right));
         entry = _store.Read()[0];
         Assert.Equal((false, true), (entry.IsUndone, entry.IsPartlyUndone));
+        Assert.Equal("", Problems(await _store.UndoAsync(entry, _folders)));
+        Assert.Equal(before, _folders.Read(CompareSide.Left));
+        Assert.Empty(_folders.Read(CompareSide.Right));
+
+        // Redo as well, and from the middle it is possible to go in both directions.
+        using var second = new CancellationTokenSource();
+        reports = 0;
+        result = await _store.RedoAsync(entry, _folders, new SynchronousProgress(_ =>
+        {
+            if (Interlocked.Increment(ref reports) == 20) second.Cancel();
+        }), second.Token);
+        Assert.True(result.WasCancelled);
+        entry = _store.Read()[0];
+        Assert.Equal((false, true, true), (entry.IsUndone, entry.CanRedo, entry.IsPartlyRedone));
+        Assert.Equal("", Problems(await _store.RedoAsync(entry, _folders)));
+        Assert.Equal((60, 0), (Count(CompareSide.Right), _folders.Read(CompareSide.Left).Count));
         Assert.Equal("", Problems(await _store.UndoAsync(entry, _folders)));
         Assert.Equal(before, _folders.Read(CompareSide.Left));
         Assert.Empty(_folders.Read(CompareSide.Right));

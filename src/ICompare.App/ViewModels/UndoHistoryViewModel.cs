@@ -20,9 +20,11 @@ public sealed class UndoAction(UndoEntry entry)
 
     public string ShortFolders => Join(path => FolderTexts.Shorten(path));
 
-    public string State => entry.IsUndone ? "Undone" : entry.IsPartlyUndone ? "Partly undone" : "";
+    public string State => entry.IsUndone ? "Undone" : entry.IsPartlyUndone || entry.IsPartlyRedone ? "Partly undone" : "";
 
     public bool CanUndo => !entry.IsUndone;
+
+    public bool CanRedo => entry.CanRedo;
 
     private string Join(Func<string, string> show) => $"{show(entry.Left)}  ↔  {show(entry.Right)}{(entry.Folder is null ? "" : $"  →  {show(entry.Folder)}")}";
 
@@ -37,7 +39,7 @@ public sealed record UndoDetail(string Action, string Path, string FullPath)
     public override string ToString() => $"{Action}: {Path}";
 }
 
-/// <summary>Lists what was done with files in the last days, and lets the user choose what to undo.</summary>
+/// <summary>Lists what was done with files in the last days, and lets the user choose what to undo or do again.</summary>
 public sealed partial class UndoHistoryViewModel : QuestionViewModel
 {
     private const int MaxDetails = 5000;
@@ -58,8 +60,13 @@ public sealed partial class UndoHistoryViewModel : QuestionViewModel
     public partial IReadOnlyList<UndoAction> Actions { get; private set; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanAccept))]
+    [NotifyPropertyChangedFor(nameof(CanAccept), nameof(CanUndo), nameof(CanRedo))]
     public partial UndoAction? Selected { get; set; }
+
+    /// <summary>True if the user wants the selected action to be done again.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAccept))]
+    public partial bool IsRedo { get; set; }
 
     /// <summary>What the selected action did.</summary>
     [ObservableProperty]
@@ -70,7 +77,11 @@ public sealed partial class UndoHistoryViewModel : QuestionViewModel
 
     public bool IsEmpty => Actions.Count == 0;
 
-    public override bool CanAccept => Selected?.CanUndo == true;
+    public bool CanUndo => Selected?.CanUndo == true;
+
+    public bool CanRedo => Selected?.CanRedo == true;
+
+    public override bool CanAccept => IsRedo ? CanRedo : CanUndo;
 
     partial void OnSelectedChanged(UndoAction? value)
     {

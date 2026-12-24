@@ -1,8 +1,9 @@
 using System.Windows;
+using ICompare.App.ViewModels;
 
 namespace ICompare.App.Views;
 
-/// <summary>Lists what was done with files in the last days, to undo some of it.</summary>
+/// <summary>Lists what was done with files in the last days, to undo some of it or do it again.</summary>
 public partial class UndoWindow : Window
 {
     public UndoWindow()
@@ -11,5 +12,13 @@ public partial class UndoWindow : Window
         Loaded += (_, _) => ActionList.Focus();
     }
 
-    private void OnAccept(object sender, RoutedEventArgs e) => DialogResult = true;
+    private void OnUndo(object sender, RoutedEventArgs e) => Accept(false);
+
+    private void OnRedo(object sender, RoutedEventArgs e) => Accept(true);
+
+    private void Accept(bool isRedo)
+    {
+        ((UndoHistoryViewModel)DataContext).IsRedo = isRedo;
+        DialogResult = true;
+    }
 }

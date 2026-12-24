@@ -45,6 +45,7 @@
             </Menu>
             <StackPanel Orientation="Horizontal">
                 <controls:IconButton x:Name="UndoButton" Glyph="&#xE7A7;" Label="{Binding UndoText}" Command="{Binding UndoCommand}" Margin="0" />
+                <controls:IconButton x:Name="RedoButton" Glyph="&#xE7A6;" Label="{Binding RedoText}" Command="{Binding RedoCommand}" Margin="0" />
                 <controls:IconButton x:Name="UndoHistoryButton" Glyph="&#xE70D;" Label="Undo history" FontSize="9" Padding="5,8" Margin="0" Command="{Binding ShowUndoHistoryCommand}" />
             </StackPanel>
             <Border Style="{StaticResource Divider}" />
@@ -61,7 +62,7 @@
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Mode}"
                           MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="How to compare files" />
                 <TextBlock Text="&#xE71C;" FontFamily="{StaticResource IconFont}" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Name filter" />
-                <TextBox x:Name="FilterBox" Width="130" Margin="0,2,12,2" VerticalAlignment="Center" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
+                <TextBox x:Name="FilterBox" Width="100" Margin="0,2,12,2" VerticalAlignment="Center" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
                          AutomationProperties.Name="Name filter" KeyDown="OnFilterKeyDown" LostKeyboardFocus="OnFilterLostFocus">
                     <TextBox.ToolTip>
                         <TextBlock>*.cs;*.xaml compares only these files.<LineBreak />-bin;-*.tmp leaves these files and folders out.<LineBreak />Press Enter to apply.</TextBlock>

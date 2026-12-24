@@ -458,7 +458,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         foreach (var command in new IRelayCommand[]
         {
             NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, SynchronizeCommand,
-            ShowInExplorerCommand, UndoCommand, ShowUndoHistoryCommand,
+            ShowInExplorerCommand, UndoCommand, RedoCommand, ShowUndoHistoryCommand,
         })
         {
             command.NotifyCanExecuteChanged();

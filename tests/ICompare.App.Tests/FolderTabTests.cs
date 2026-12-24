@@ -162,6 +162,16 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal((false, false), (File.Exists(recycled), File.Exists(Path.Combine(bin, Path.GetFileName(recycled).Replace("$R", "$I")))));
         Assert.Equal(ItemStatus.RightOnly, Find(tab, "unique.txt").Status);
         Assert.True(Find(tab, "Program.cs").Exists(CompareSide.Right));
+
+        // Redo puts them into the Recycle Bin again, from where they can come back once more.
+        await tab.RedoCommand.ExecuteAsync(null);
+        AssertNoErrors();
+        Assert.Equal((false, false), (File.Exists(Path.Combine(RightRoot, "src", "unique.txt")), File.Exists(Path.Combine(RightRoot, "src", "Program.cs"))));
+        Assert.Single(Directory.GetFiles(bin, "$R*.txt"), path => File.ReadAllText(path) == marker);
+        await tab.UndoCommand.ExecuteAsync(null);
+        AssertNoErrors();
+        Assert.Equal(marker, File.ReadAllText(Path.Combine(RightRoot, "src", "unique.txt")));
+        Assert.DoesNotContain(Directory.GetFiles(bin, "$R*.txt"), path => File.ReadAllText(path) == marker);
     });
 
     /// <summary>Every file and folder on both sides.</summary>
@@ -187,6 +197,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await tab.RenameCommand.ExecuteAsync(null);
         await tab.SynchronizeCommand.ExecuteAsync(SyncMode.MirrorToRight);
         AssertNoErrors();
+        string after = ReadSides(), summaryAfter = tab.SummaryText;
         Assert.DoesNotContain("different", tab.SummaryText);
         Assert.StartsWith("Undo: Make the right side like the left side, today at ", tab.UndoText);
         await WpfFixture.SettleAsync();
@@ -209,6 +220,31 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal(before, ReadSides());
         Assert.Equal(summary, tab.SummaryText);
         Assert.False(key.Command.CanExecute(null));
+
+        // Ctrl+Y goes forward again in the same steps.
+        var redo = window.InputBindings.OfType<KeyBinding>().Single(binding => binding.Key == Key.Y);
+        Assert.StartsWith("Redo: Copy to the right, today at ", tab.RedoText);
+        await WpfFixture.SettleAsync();
+        WpfFixture.Capture(window, "folders-redo");
+        foreach (string next in new[] { "Redo: Rename “LICENSE” to “LICENCE.txt”, ", "Redo: Make the right side like the left side, ", "Redo (Ctrl+Y)" })
+        {
+            redo.Command.Execute(null);
+            await WpfFixture.WaitUntilAsync(() => tab is { IsBusy: false, IsComparing: false } && tab.RedoText.StartsWith(next, StringComparison.Ordinal));
+            AssertNoErrors();
+        }
+
+        Assert.Equal(after, ReadSides());
+        Assert.Equal(summaryAfter, tab.SummaryText);
+        Assert.Equal("Redone: Make the right side like the left side", tab.Notice);
+
+        // After something new, there is nothing to do again.
+        await tab.UndoCommand.ExecuteAsync(null);
+        Assert.True(redo.Command.CanExecute(null));
+        Dialogs.Answer = question => ((NameViewModel)question).Name = "README.txt";
+        Click(surface, tab, "README.md", CompareSide.Left);
+        await tab.RenameCommand.ExecuteAsync(null);
+        AssertNoErrors();
+        Assert.False(redo.Command.CanExecute(null));
     });
 
     [Theory]
@@ -248,10 +284,12 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
             {
                 WpfFixture.Capture(dialog, $"undo-history-{theme}");
                 var (list, button) = (Find<ListBox>(dialog, list => list.Name == "ActionList"), Find<Button>(dialog, button => button.Name == "AcceptButton"));
+                var redoButton = Find<Button>(dialog, button => button.Name == "RedoButton");
                 list.SelectedIndex = 2;
-                Assert.False(button.IsEnabled);
+                Assert.Equal((false, true), (button.IsEnabled, redoButton.IsEnabled));
+                Assert.Equal(new UndoDetail("Renamed", "Left: LICENSE  →  Left: LICENCE.txt", $"{Path.Combine(LeftRoot, "LICENSE")}  →  {Path.Combine(LeftRoot, "LICENCE.txt")}"), Assert.Single(history.Details));
                 list.SelectedIndex = 1;
-                Assert.True(button.IsEnabled);
+                Assert.Equal((true, false), (button.IsEnabled, redoButton.IsEnabled));
                 Assert.Equal("Replaced", Assert.Single(history.Details).Action);
                 button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             }
@@ -269,6 +307,17 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         AssertNoErrors();
         Assert.Equal("Undone: Copy to the right", tab.Notice);
         Assert.Equal(ItemStatus.RightNewer, Find(tab, "PriceCalculator.cs").Status);
+
+        // The same window does it again.
+        Dialogs.Answer = question =>
+        {
+            var again = (UndoHistoryViewModel)question;
+            (again.Selected, again.IsRedo) = (again.Actions[1], true);
+        };
+        await tab.ShowUndoHistoryCommand.ExecuteAsync(null);
+        AssertNoErrors();
+        Assert.Equal("Redone: Copy to the right", tab.Notice);
+        Assert.Equal(ItemStatus.Same, Find(tab, "PriceCalculator.cs").Status);
 
         Assert.True(history.ClearCommand.CanExecute(null));
         history.ClearCommand.Execute(null);

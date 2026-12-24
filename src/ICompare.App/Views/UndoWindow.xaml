@@ -13,8 +13,10 @@
         <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
             <Button x:Name="ClearButton" DockPanel.Dock="Left" Content="Remove all…" MinWidth="110" Command="{Binding ClearCommand}" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="AcceptButton" Content="{Binding Action, Mode=OneTime}" MinWidth="110" Margin="0,0,8,0" IsEnabled="{Binding CanAccept, Mode=OneWay}"
-                        Style="{DynamicResource AccentButtonStyle}" Click="OnAccept" />
+                <Button x:Name="AcceptButton" Content="{Binding Action, Mode=OneTime}" MinWidth="110" Margin="0,0,8,0" IsEnabled="{Binding CanUndo, Mode=OneWay}"
+                        Style="{DynamicResource AccentButtonStyle}" Click="OnUndo" />
+                <Button x:Name="RedoButton" Content="Redo" MinWidth="110" Margin="0,0,8,0" IsEnabled="{Binding CanRedo, Mode=OneWay}"
+                        Style="{DynamicResource AccentButtonStyle}" Click="OnRedo" />
                 <Button x:Name="CancelButton" Content="Close" MinWidth="110" IsCancel="True" />
             </StackPanel>
         </DockPanel>

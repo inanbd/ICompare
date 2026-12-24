@@ -35,10 +35,23 @@ public sealed record UndoEntry
 
     /// <summary>True if a part of it could not be undone or was not tried.</summary>
     public bool IsPartlyUndone { get; init; }
+
+    /// <summary>True if it was undone, at least a part of it, and that can be done again.</summary>
+    public bool CanRedo { get; init; }
+
+    /// <summary>True if a part of it could not be done again or was not tried.</summary>
+    public bool IsPartlyRedone { get; init; }
+
+    /// <summary>When it was undone or done again, or null if that never happened.</summary>
+    public DateTime? ChangedUtc { get; init; }
+
+    [JsonIgnore]
+    internal DateTime LastUtc => ChangedUtc ?? TimeUtc;
 }
 
 /// <summary>One thing that an action did, for a list.</summary>
 /// <param name="HadOldVersion">True if a file was there before.</param>
+/// <param name="IsGone">True if there is nothing at this path afterwards.</param>
 /// <param name="Origin">The old path of something that was moved or renamed.</param>
 public sealed record UndoLine(UndoKind Kind, string Path, bool HadOldVersion, bool IsGone, string? Origin);
 
@@ -48,7 +61,8 @@ public sealed record UndoResult(int Done, IReadOnlyList<PlanProblem> Problems, b
 
 /// <summary>
 /// Remembers what the user did in folders, together with old versions of files. Every action has a folder with
-/// "action.json", "steps.jsonl" with one line for everything that was done, and "files" with the old versions.
+/// "action.json", "steps.jsonl" with one line for everything that was done, and "files" with the old versions. Once
+/// something was undone, "redo.jsonl" has the steps that take that back.
 /// </summary>
 public sealed class UndoStore(string folder, TimeProvider? clock = null)
 {
@@ -103,22 +117,41 @@ public sealed class UndoStore(string folder, TimeProvider? clock = null)
     }
 
     /// <summary>The latest action in a pair of folders that has not been undone or tried yet.</summary>
-    public UndoEntry? FindLast(string left, string right) => Read().FirstOrDefault(entry => entry is { IsUndone: false, IsPartlyUndone: false }
-        && ((AnyPath.AreEqual(entry.Left, left) && AnyPath.AreEqual(entry.Right, right)) || (AnyPath.AreEqual(entry.Left, right) && AnyPath.AreEqual(entry.Right, left))));
+    public UndoEntry? FindLast(string left, string right) => Find(left, right).Where(entry => entry is { IsUndone: false, IsPartlyUndone: false }).MaxBy(entry => entry.LastUtc);
 
-    /// <summary>What an action did, or what is left of it if a part has been undone.</summary>
+    /// <summary>The action in a pair of folders that was undone last, or null if something new was done after that.</summary>
+    public UndoEntry? FindRedo(string left, string right)
+    {
+        var entries = Find(left, right).ToList();
+        var last = entries.Where(entry => entry is { CanRedo: true, IsPartlyRedone: false }).MaxBy(entry => entry.LastUtc);
+        return last is null || entries.Any(entry => entry.TimeUtc > last.LastUtc) ? null : last;
+    }
+
+    private IEnumerable<UndoEntry> Find(string left, string right) => Read().Where(entry =>
+        (AnyPath.AreEqual(entry.Left, left) && AnyPath.AreEqual(entry.Right, right)) || (AnyPath.AreEqual(entry.Left, right) && AnyPath.AreEqual(entry.Right, left)));
+
+    /// <summary>What an action did, whether or not it has been undone.</summary>
     public IReadOnlyList<UndoLine> ReadLines(UndoEntry entry)
     {
         try
         {
             using var file = OpenSteps(entry, FileAccess.Read, FileShare.ReadWrite);
-            return [.. UndoRunner.Combine(ReadSteps(file)).Select(step => new UndoLine(step.Kind, step.Path, step.Before is not null, step.After is null, step.Origin))];
+            IEnumerable<UndoStep> steps = UndoRunner.Combine(ReadSteps(file));
+            if (File.Exists(GetRedoPath(entry)))
+            {
+                using var undone = new FileStream(GetRedoPath(entry), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                steps = steps.Concat(ReadSteps(undone).Select(step => step.Invert()));
+            }
+
+            return [.. steps.Select(step => new UndoLine(step.Kind, step.Path, step is { Kind: UndoKind.File, Before: not null }, IsGone(step), step.Origin))];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return [];
         }
     }
+
+    private static bool IsGone(UndoStep step) => step.Kind == UndoKind.File ? step.After is null : step.Kind is UndoKind.DeletedFolder or UndoKind.Recycled or UndoKind.Lost;
 
     /// <summary>How much space all old versions take, in bytes.</summary>
     public long GetSize()
@@ -153,7 +186,7 @@ public sealed class UndoStore(string folder, TimeProvider? clock = null)
     public void RemoveOld()
     {
         var oldest = _clock.GetUtcNow().UtcDateTime - Duration;
-        foreach (var entry in Read().Where(entry => entry.TimeUtc < oldest)) Remove(entry);
+        foreach (var entry in Read().Where(entry => entry.LastUtc < oldest)) Remove(entry);
     }
 
     /// <summary>Forgets all actions, apart from those that are running now.</summary>
@@ -164,31 +197,90 @@ public sealed class UndoStore(string folder, TimeProvider? clock = null)
 
     /// <summary>Puts everything back that an action has changed. Files that were changed again since then are left alone and reported.</summary>
     /// <exception cref="IOException">A drive or server is not there, or the action is being undone in another window. Nothing was changed.</exception>
-    public Task<UndoResult> UndoAsync(UndoEntry entry, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.Run(() =>
+    public Task<UndoResult> UndoAsync(UndoEntry entry, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Run(entry, false, recycleBin, progress, cancellationToken), CancellationToken.None);
+
+    /// <summary>Does again what was undone, with the same care. Afterwards it can be undone like the first time.</summary>
+    /// <exception cref="IOException">A drive or server is not there, or the action is being used in another window. Nothing was changed.</exception>
+    public Task<UndoResult> RedoAsync(UndoEntry entry, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Run(entry, true, recycleBin, progress, cancellationToken), CancellationToken.None);
+
+    private UndoResult Run(UndoEntry entry, bool isRedo, IRecycleBin recycleBin, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         // Only one window can do this at a time.
         using var file = OpenSteps(entry, FileAccess.ReadWrite, FileShare.None);
-        var steps = UndoRunner.Combine(ReadSteps(file));
-        ThrowIfMissing(entry, steps, cancellationToken);
-        var runner = new UndoRunner(steps, this, entry, recycleBin, progress, cancellationToken);
-        var result = runner.Run();
-        if (runner.Remaining.Count == 0)
+        using var undone = OpenRedo(entry, isRedo);
+        if (GetFile(entry.Id).Read() is { TimeUtc.Ticks: > 0 } latest) entry = latest with { Id = entry.Id };
+
+        // Every step goes from one of the files to the other.
+        var (from, to) = isRedo ? (undone!, file) : (file, undone);
+        var steps = UndoRunner.Combine(ReadSteps(from));
+        ThrowIfMissing(entry, steps, isRedo ? "done" : "undone", cancellationToken);
+        UndoResult result;
+        IReadOnlyList<UndoStep> remaining;
+        string? problem;
+        using (var record = to is null ? null : new UndoRecorder(this, entry, to))
         {
-            Write(entry with { IsUndone = true, IsPartlyUndone = false });
-            foreach (string kept in Directory.EnumerateFiles(GetFilesFolder(entry))) DiskFolder.TryDelete(kept);
-            return result;
+            // Undoing is more important than doing it again later. Nobody should be stuck because there is no space.
+            var runner = new UndoRunner(steps, this, entry, recycleBin, record, isRedo, progress, cancellationToken);
+            result = runner.Run();
+            remaining = runner.Remaining;
+            problem = record is null ? "" : record.Problem;
         }
 
-        Write(entry with { IsPartlyUndone = true });
-        file.SetLength(0);
-        using var writer = new StreamWriter(file);
-        foreach (var step in runner.Remaining) writer.WriteLine(JsonSerializer.Serialize(step, LineOptions));
+        bool isRecorded = problem is null;
+        if (isRedo && !isRecorded) result = result with { Problems = [.. result.Problems, new PlanProblem("", problem!)] };
+        if (!isRedo && !isRecorded) undone?.SetLength(0);
+
+        // If there is no way back, the list can still show what the action did.
+        if (isRecorded || isRedo || remaining.Count > 0) Write(from, remaining);
+        var now = _clock.GetUtcNow().UtcDateTime;
+        entry = isRedo
+            ? entry with { IsUndone = ReadSteps(file).Count == 0, IsPartlyUndone = false, CanRedo = remaining.Count > 0, IsPartlyRedone = remaining.Count > 0, ChangedUtc = now }
+            : entry with { IsUndone = remaining.Count == 0, IsPartlyUndone = remaining.Count > 0, CanRedo = undone?.Length > 0, IsPartlyRedone = false, ChangedUtc = now };
+        Write(entry);
+        RemoveUnused(entry, remaining.Concat(to is null ? [] : ReadSteps(to)));
         return result;
-    }, CancellationToken.None);
+    }
+
+    private static void Write(FileStream file, IReadOnlyList<UndoStep> steps)
+    {
+        file.SetLength(0);
+        using var writer = new StreamWriter(file, leaveOpen: true);
+        foreach (var step in steps) writer.WriteLine(JsonSerializer.Serialize(step, LineOptions));
+    }
+
+    /// <summary>Deletes old versions that no step needs any more.</summary>
+    private void RemoveUnused(UndoEntry entry, IEnumerable<UndoStep> steps)
+    {
+        string folder = GetFilesFolder(entry);
+        if (!Directory.Exists(folder)) return;
+        var used = steps.Select(step => step.Kept).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (string kept in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { AttributesToSkip = 0 }))
+        {
+            if (!used.Contains(Path.GetFileName(kept))) DiskFolder.TryDelete(kept);
+        }
+    }
+
+    /// <summary>Opens the file with what has been undone.</summary>
+    /// <returns>Null if nothing can be written there, for example because the drive is full.</returns>
+    private FileStream? OpenRedo(UndoEntry entry, bool isNeeded)
+    {
+        try
+        {
+            return new FileStream(GetRedoPath(entry), isNeeded ? FileMode.Open : FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return isNeeded ? throw new IOException("This cannot be done again, because it is not known any more what it was.", e) : null;
+        }
+    }
 
     internal static bool IsSameDrive(string path, string other) => string.Equals(Path.GetPathRoot(path), Path.GetPathRoot(other), StringComparison.OrdinalIgnoreCase);
 
     internal string GetStepsPath(UndoEntry entry) => Path.Join(Folder, entry.Id, "steps.jsonl");
+
+    private string GetRedoPath(UndoEntry entry) => Path.Join(Folder, entry.Id, "redo.jsonl");
 
     internal string GetFilesFolder(UndoEntry entry) => Path.Join(Folder, entry.Id, "files");
 
@@ -232,6 +324,7 @@ public sealed class UndoStore(string folder, TimeProvider? clock = null)
     private static List<UndoStep> ReadSteps(FileStream file)
     {
         var steps = new List<UndoStep>();
+        file.Position = 0;
         using var reader = new StreamReader(file, leaveOpen: true);
         while (reader.ReadLine() is { } line)
         {
@@ -249,13 +342,13 @@ public sealed class UndoStore(string folder, TimeProvider? clock = null)
     }
 
     /// <summary>If a drive is not connected, it would look as if somebody had deleted everything.</summary>
-    private static void ThrowIfMissing(UndoEntry entry, IReadOnlyCollection<UndoStep> steps, CancellationToken cancellationToken)
+    private static void ThrowIfMissing(UndoEntry entry, IReadOnlyCollection<UndoStep> steps, string what, CancellationToken cancellationToken)
     {
         foreach (string? root in new[] { entry.Left, entry.Right, entry.Folder })
         {
-            if (string.IsNullOrEmpty(root) || !steps.Any(step => IsInside(step.Path, root) || IsInside(step.Origin, root))) continue;
+            if (string.IsNullOrEmpty(root) || !steps.Any(step => IsInside(step.Path, root) || IsInside(step.Origin, root) || IsInside(step.Source?.Path, root))) continue;
             AnyPath.ConnectTo(root, cancellationToken);
-            if (!AnyPath.IsFolder(root, cancellationToken)) throw new DirectoryNotFoundException($"The folder '{root}' is not there at the moment, so nothing was undone.");
+            if (!AnyPath.IsFolder(root, cancellationToken)) throw new DirectoryNotFoundException($"The folder '{root}' is not there at the moment, so nothing was {what}.");
         }
 
         static bool IsInside(string? path, string root) => path is not null && path.StartsWith(root, StringComparison.OrdinalIgnoreCase);

@@ -17,7 +17,8 @@ The files are not signed, so Windows warns when you start them for the first tim
 *Run anyway*.
 
 Once a day, ICompare asks GitHub whether there is a new version, and tells you what is new. Nothing is downloaded or
-changed before you click *Update*; then it replaces itself and starts again. You can turn this off in the settings.
+changed before you click *Update*; then it replaces itself and starts again. Recent
+comparisons, settings and the undo history stay as they are. You can turn this off in the settings.
 
 ## What works today
 
@@ -111,8 +112,8 @@ days, so that this can be undone. Links are compared by their target and never f
 
 Ctrl+Z takes back the last action in the two folders: copying, moving, deleting, synchronising, renaming, new folders,
 dates and attributes. The small arrow next to the undo button lists everything that was done in the last seven days, in
-all folders, and any of it can be undone, also after ICompare was closed. Files that were changed since then are left
-alone and reported. Links that were deleted cannot be restored, and neither can files once the Recycle Bin is empty.
+all folders, and any of it can be undone, also after ICompare was closed. Ctrl+Y does again what was undone, and so does
+Redo in the list. Files that were changed since then are left alone and reported. Links that were deleted cannot be restored, and neither can files once the Recycle Bin is empty.
 
 ### ZIP and 7z archives
 

@@ -251,7 +251,7 @@ internal sealed class PlanRunner(
             }
 
             var now = target.ReadDetails(path, CancellationToken.None) ?? default;
-            undo?.Written(path, old, now, movedFrom, GetSourceDetails(action));
+            undo?.Written(path, old, now, GetCopyOf(action), movedFrom, GetSourceDetails(action));
             if (_isMove) _copies[GetOriginal(item, side)] = path;
             _changes.Enqueue(new Change(item, side, item.GetName(side) ?? item.Name, now, true));
             Interlocked.Increment(ref _copied);
@@ -269,6 +269,14 @@ internal sealed class PlanRunner(
 
     /// <summary>The item that a copy to a side is made of. It is another one if the user picked it in another comparison.</summary>
     private FolderItem GetOriginal(FolderItem item, CompareSide target) => GetSource(target) is PickedItems picked ? picked.Find(item) : item;
+
+    /// <summary>Where the contents of a copy can be found later, if that is not an archive and stays there.</summary>
+    private UndoSource? GetCopyOf(FileAction action)
+    {
+        var source = GetSource(action.Target);
+        if (_isMove || (source is PickedItems picked ? picked.Source : source) is not ChangeableFolder folder) return null;
+        return new UndoSource(GetOriginal(action.Item, action.Target).GetPath(folder.Side), UndoState.From(GetSourceDetails(action)));
+    }
 
     /// <summary>The second half of moving. Whatever was not copied stays where it is, and so do the folders around it.</summary>
     private void DeleteOriginals(FolderPlan plan)

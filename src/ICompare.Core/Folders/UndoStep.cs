@@ -20,6 +20,9 @@ public enum UndoKind
 
     /// <summary>Something is gone for good, like a link.</summary>
     Lost,
+
+    /// <summary>Something came back from the Recycle Bin, because its deletion was undone.</summary>
+    Restored,
 }
 
 /// <summary>Steps of the same action that do not depend on each other. The later ones have to be undone first.</summary>
@@ -43,6 +46,9 @@ internal sealed record UndoState(long Size, long ModifiedTicks, FileAttributes A
         : state is not null && !now.IsLink && !now.IsFolder() && now.Size == state.Size && now.ModifiedTicks == state.ModifiedTicks;
 }
 
+/// <summary>A file somewhere else with the same contents.</summary>
+internal sealed record UndoSource(string Path, UndoState State);
+
 /// <summary>One thing that was done, with all that is needed to take it back.</summary>
 internal sealed record UndoStep(UndoKind Kind, UndoPhase Phase, string Path)
 {
@@ -55,12 +61,40 @@ internal sealed record UndoStep(UndoKind Kind, UndoPhase Phase, string Path)
     /// <summary>The name of the file that has the old contents.</summary>
     public string? Kept { get; init; }
 
+    /// <summary>Where the old contents are if they were not kept.</summary>
+    public UndoSource? Source { get; init; }
+
+    /// <summary>What the file is a copy of, if that is known.</summary>
+    public UndoSource? CopyOf { get; init; }
+
     /// <summary>The old path of something that was moved or renamed.</summary>
     public string? Origin { get; init; }
 
     /// <summary>How the file was in its old place.</summary>
     public UndoState? OriginState { get; init; }
 
+    /// <summary>The file that is in the old place now and goes away again when this is taken back, or null.</summary>
+    public UndoState? Covered { get; init; }
+
     /// <summary>When it went to the Recycle Bin.</summary>
     public DateTime? TimeUtc { get; init; }
+
+    /// <summary>For a folder from the Recycle Bin, tells whether something in it is different.</summary>
+    public string? Fingerprint { get; init; }
+
+    /// <summary>What was done, seen from what took it back.</summary>
+    public UndoStep Invert() => this with
+    {
+        Kind = Kind switch
+        {
+            UndoKind.NewFolder => UndoKind.DeletedFolder,
+            UndoKind.DeletedFolder => UndoKind.NewFolder,
+            UndoKind.Restored => UndoKind.Recycled,
+            var other => other,
+        },
+        Path = Origin ?? Path,
+        Origin = Origin is null ? null : Path,
+        Before = Origin is null ? After : Covered,
+        After = Origin is null ? Before : OriginState,
+    };
 }
