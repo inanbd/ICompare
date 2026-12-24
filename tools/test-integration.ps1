@@ -115,7 +115,7 @@ try {
     # A folder and an archive.
     Compress-Archive "$folder\version 9\*" "$folder\version 9.zip"
     Invoke-Verb "$folder\version 9" 'Select left side*'
-    for ($i = 0; $i -lt 60 -and -not ((Get-Verbs "$folder\version 9.zip").Name -like 'Compare with*'); $i++) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 60 -and -not ((Get-Verbs "$folder\version 9.zip").Name -like 'Compare with*version 9*'); $i++) { Start-Sleep -Milliseconds 250 }
     Assert (-not ((Get-Verbs "$folder\version 9.txt").Name -like 'Compare with*')) 'a text file cannot be compared with a folder'
     Invoke-Verb "$folder\version 9.zip" 'Compare with*version 9*'
     Close-Window (Wait-Window "version 9${between}version 9.zip", '1 the same', 'ZIP archive, read-only')

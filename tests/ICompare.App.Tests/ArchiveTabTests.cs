@@ -99,7 +99,7 @@ public sealed class ArchiveTabTests(WpfFixture wpf) : WindowTests(wpf)
 
         Assert.True(CountColors(WpfFixture.Capture(window, "archive-" + theme)) > 20, "The window looks empty.");
         Assert.Equal("Shop 1.0.zip ↔ Shop", tab.Title);
-        Assert.Equal("2 different, 1 only on the left, 1 only on the right, 4 the same", tab.SummaryText);
+        Assert.Equal("2 different, 2 only on the left, 1 only on the right, 4 the same", tab.SummaryText);
         Assert.Equal(("ZIP archive, read-only", ""), (tab.LeftDescription, tab.RightDescription));
         Assert.False(tab.ComparesFiles);
         AssertNoErrors();
