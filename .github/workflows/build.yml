@@ -42,6 +42,10 @@ jobs:
           # This computer is thrown away afterwards, so a test may add a user and share a folder.
           ICOMPARE_TEST_SHARES: "1"
 
+      - name: Look for a test that hangs
+        if: success() || failure()
+        run: foreach ($i in 1..3) { dotnet test tests/ICompare.Core.Tests -c Release --no-build --blame-hang-timeout 90s --blame-hang-dump-type none }
+
       - name: Time a folder comparison
         run: dotnet run --project tools/ICompare.Bench -c Release --no-build folders 30000
 

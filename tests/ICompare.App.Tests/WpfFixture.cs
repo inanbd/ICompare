@@ -78,7 +78,8 @@ public sealed class WpfFixture : IDisposable
     {
         var content = (FrameworkElement)window.Content;
         const double scale = 1.5;
-        var size = new Size(content.ActualWidth, content.ActualHeight);
+        var margin = content.Margin;
+        var size = new Size(margin.Left + content.ActualWidth + margin.Right, margin.Top + content.ActualHeight + margin.Bottom);
         var visual = new DrawingVisual();
         using (var drawing = visual.RenderOpen())
         {

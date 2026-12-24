@@ -80,12 +80,18 @@ public sealed class WindowsShareTests
                 Assert.Equal((2, 0), (result.Copied, result.Problems.Count));
                 Assert.Equal(["b.txt", "c.txt", "sub", "sub/a.txt"], folders.Read(CompareSide.Right).Keys);
 
-                // The next time it works without a question, because the password is remembered.
+                // The next time it works without a question. Windows itself signs in again.
                 Run("net", "use", $@"\\{server}\{name}", "/delete", "/y");
-                Run("net", "session", "/delete", "/y");
-                int reads = user.Reads;
                 Assert.True(AnyPath.IsFile($@"\\{server}\{name}\b.txt"));
+                Assert.Equal(2, user.Requests.Count);
+
+                // Under another name, this computer is a new server for Windows, so the remembered password is needed.
+                const string other = @"\\127.0.0.1";
+                ServerPool.Book.Remember(other, new ServerLogin($@"{server}\{name}", password, IsRemembered: true));
+                int reads = user.Reads;
+                Assert.True(AnyPath.IsFile($@"{other}\{name}\b.txt"));
                 Assert.Equal((2, true), (user.Requests.Count, user.Reads > reads));
+                Run("net", "use", $@"{other}\{name}", "/delete", "/y");
             }
             finally
             {
