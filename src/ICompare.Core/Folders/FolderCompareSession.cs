@@ -57,7 +57,7 @@ public sealed class FolderCompareSession
     /// <summary>False if files on a side can only be read, because it is an archive or does not exist.</summary>
     public bool CanChange(CompareSide side) => GetSource(side) is ChangeableFolder;
 
-    /// <summary>Which kind of archive or server a side is, or "" for a normal folder.</summary>
+    /// <summary>Which kind of archive a side is, or "" for a folder.</summary>
     public string GetDescription(CompareSide side) => GetSource(side).Description;
 
     /// <summary>Reads the files that are still pending, and updates their status bit by bit.</summary>

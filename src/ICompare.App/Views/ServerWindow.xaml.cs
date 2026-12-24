@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using ICompare.App.ViewModels;
 
 namespace ICompare.App.Views;
@@ -15,11 +16,30 @@ public partial class ServerWindow : Window
         InitializeComponent();
         DataContext = _browser = browser;
         browser.Chosen += (_, _) => DialogResult = true;
+        browser.PropertyChanged += (_, e) =>
+        {
+            // The selection follows a moment later.
+            if (e.PropertyName == nameof(browser.IsBusy) && browser is { IsBusy: false, Rows.Count: > 0 }) Dispatcher.BeginInvoke(FocusList, DispatcherPriority.Loaded);
+        };
         Loaded += async (_, _) =>
         {
             AddressBox.Focus();
             await browser.StartAsync();
         };
+    }
+
+    /// <summary>Lets the user go on with the arrow keys in a folder that was just opened.</summary>
+    private void FocusList()
+    {
+        ListBoxItem? item = null;
+        if (FileList.SelectedItem is { } selected)
+        {
+            FileList.ScrollIntoView(selected);
+            FileList.UpdateLayout();
+            item = FileList.ItemContainerGenerator.ContainerFromItem(selected) as ListBoxItem;
+        }
+
+        ((UIElement?)item ?? FileList).Focus();
     }
 
     private void OnAddressKeyDown(object sender, KeyEventArgs e)

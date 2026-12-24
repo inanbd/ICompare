@@ -32,7 +32,7 @@ jobs:
         run: dotnet build ICompare.slnx -c Release
 
       - name: Test the engine
-        run: dotnet test tests/ICompare.Core.Tests -c Release --no-build
+        run: dotnet test tests/ICompare.Core.Tests -c Release --no-build --blame-hang-timeout 90s --blame-hang-dump-type none
         env:
           # This computer is thrown away afterwards, so a test may add a user and share a folder.
           ICOMPARE_TEST_SHARES: "1"
@@ -53,7 +53,7 @@ jobs:
           global-json-file: global.json
 
       - name: Test the app
-        run: dotnet test tests/ICompare.App.Tests -c Release
+        run: dotnet test tests/ICompare.App.Tests -c Release --blame-hang-timeout 90s --blame-hang-dump-type none
 
       - uses: actions/upload-artifact@v4
         if: always()

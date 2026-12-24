@@ -244,7 +244,8 @@ public sealed class FolderPlanTests : IDisposable
 
         static void Run(params string[] arguments)
         {
-            using var process = System.Diagnostics.Process.Start("subst", arguments);
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("subst", arguments) { RedirectStandardInput = true })!;
+            process.StandardInput.Close();
             process.WaitForExit();
             Assert.Equal(0, process.ExitCode);
         }

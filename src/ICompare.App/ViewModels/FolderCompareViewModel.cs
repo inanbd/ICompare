@@ -99,11 +99,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     /// <summary>True if the selected items can be copied to a side or deleted there. Archives can only be read.</summary>
     private bool CanChange(CompareSide side) => !IsBusy && !IsComparing && Browser is { SelectedCount: > 0 } browser && browser.Session.CanChange(side);
 
-    private string Describe(CompareSide side)
-    {
-        if (Browser?.Session is not { } session || session.GetDescription(side) is not { Length: > 0 } kind) return "";
-        return session.CanChange(side) ? kind : $"{kind}, read-only";
-    }
+    private string Describe(CompareSide side) => Browser?.Session.GetDescription(side) is { Length: > 0 } kind ? $"{kind}, read-only" : "";
 
     public override void Dispose()
     {

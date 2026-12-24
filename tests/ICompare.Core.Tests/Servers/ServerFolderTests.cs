@@ -81,7 +81,7 @@ public sealed class ServerFolderTests : IDisposable
         Assert.Equal(_server.Address + "/home/me", session.Root.GetPath(CompareSide.Right));
         Assert.Equal(_server.Address + "/home/me/sub/a.txt", TestFolders.Find(session, "sub/a.txt").GetPath(CompareSide.Right));
         Assert.Equal(Path.Combine(_folders.Left, "sub", "a.txt"), TestFolders.Find(session, "sub/a.txt").GetPath(CompareSide.Left));
-        Assert.Equal(("", $"on 127.0.0.1:{_server.Port}"), (session.GetDescription(CompareSide.Left), session.GetDescription(CompareSide.Right)));
+        Assert.Equal(("", ""), (session.GetDescription(CompareSide.Left), session.GetDescription(CompareSide.Right)));
         Assert.True(session.CanChange(CompareSide.Right));
         Assert.Equal(_server.Address + "/", (await Open(_folders.Left, _server.Address + "/")).Root.GetPath(CompareSide.Right));
         await Assert.ThrowsAsync<DirectoryNotFoundException>(() => Open(_folders.Left, _server.Address + "/none"));

@@ -180,8 +180,6 @@ internal sealed class ServerFolder : ChangeableFolder
         Location = (connection.Address with { User = "" }, realPath);
     }
 
-    public override string Description => $"on {_connection.Address.DisplayName}";
-
     public override int ParallelCopies => ServerConnection.ParallelCalls;
 
     /// <summary>The server and the real path of the folder, without links.</summary>

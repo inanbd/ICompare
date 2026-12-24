@@ -50,7 +50,7 @@
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Mode}"
                           MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="How to compare files" />
                 <TextBlock Text="Filter" Margin="0,0,6,0" VerticalAlignment="Center" />
-                <TextBox x:Name="FilterBox" Width="160" Margin="0,2,12,2" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
+                <TextBox x:Name="FilterBox" Width="160" Margin="0,2,12,2" VerticalAlignment="Center" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
                          AutomationProperties.Name="Name filter" KeyDown="OnFilterKeyDown" LostKeyboardFocus="OnFilterLostFocus">
                     <TextBox.ToolTip>
                         <TextBlock>*.cs;*.xaml compares only these files.<LineBreak />-bin;-*.tmp leaves these files and folders out.<LineBreak />Press Enter to apply.</TextBlock>

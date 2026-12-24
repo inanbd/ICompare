@@ -200,6 +200,7 @@ public sealed partial class ServerBrowserViewModel(string path) : ObservableObje
         try
         {
             Show(await Task.Run(() => ServerListing.Read(address, running.Token), running.Token));
+            AddLatestServer();
         }
         catch (OperationCanceledException)
         {
@@ -214,6 +215,14 @@ public sealed partial class ServerBrowserViewModel(string path) : ObservableObje
             _running = null;
             IsBusy = false;
         }
+    }
+
+    /// <summary>Lists a new server right away. The others stay where they are, because the user may be about to click one.</summary>
+    private void AddLatestServer()
+    {
+        if (ServerPool.Book.Servers is not [var latest, ..] || Servers.Any(server => server.Server.Address.Equals(latest.Address, StringComparison.OrdinalIgnoreCase))) return;
+        Servers.Insert(0, new KnownServer(latest));
+        OnPropertyChanged(nameof(HasServers));
     }
 
     private void Show(ServerListing? listing)

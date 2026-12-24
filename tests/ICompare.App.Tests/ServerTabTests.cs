@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Input;
 using ICompare.App.Controls;
 using ICompare.App.Integration;
 using ICompare.App.ViewModels;
@@ -100,7 +101,7 @@ public sealed class ServerTabTests : WindowTests
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "server-folders-" + theme);
         Assert.Equal("2 different, 1 only on the left, 2 only on the right, 3 the same", tab.SummaryText);
-        Assert.Equal(("", $"on 127.0.0.1:{_server.Port}"), (tab.LeftDescription, tab.RightDescription));
+        Assert.Equal(("", ""), (tab.LeftDescription, tab.RightDescription));
 
         // Explorer can only show what is on this computer.
         Assert.True(tab.ShowInExplorerCommand.CanExecute(null));
@@ -190,9 +191,13 @@ public sealed class ServerTabTests : WindowTests
             var model = (ServerBrowserViewModel)browser.DataContext;
             await WpfFixture.WaitUntilAsync(() => model.Rows.Count > 0 && !model.IsBusy);
             Assert.Equal((Published + "/css", "Choose this folder"), (model.Address, model.ChooseLabel));
+            Assert.Equal([_server.Address["sftp://".Length..], @"\\fileserver"], model.Servers.Select(server => server.Name));
+            Assert.True(Named<ListBox>(browser, "FileList").IsKeyboardFocusWithin);
             await model.GoUpCommand.ExecuteAsync(null);
             Assert.Equal(["css", "images", "js", "news", "index.html", "robots.txt"], model.Rows.Select(row => row.Name));
             Assert.Equal(("css", "Choose folder"), (model.SelectedRow!.Name, model.ChooseLabel));
+            await WpfFixture.SettleAsync();
+            Assert.Equal(model.SelectedRow, (Keyboard.FocusedElement as ListBoxItem)?.DataContext);
             model.SelectedRow = model.Rows[4];
             await WpfFixture.SettleAsync();
             WpfFixture.Capture(browser, "server-window");
