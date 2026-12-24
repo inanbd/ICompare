@@ -224,6 +224,77 @@ public sealed class ServerFolderTests : IDisposable
     }
 
     [Fact]
+    public async Task Files_are_moved_to_a_server_and_back()
+    {
+        _folders.Write(CompareSide.Left, "a/1.txt", "left", 5);
+        _folders.Write(CompareSide.Left, "a/deep/2.txt", "2");
+        Write("a/1.txt", "right");
+        Write("a/3.txt", "3");
+        var session = await Open();
+        var result = await session.RunAsync(FolderPlan.Move(session.Root.Children, CompareSide.Right), _folders);
+        Assert.Empty(result.Problems);
+        Assert.Equal((2, 0), (result.Moved, result.Copied));
+        Assert.Empty(_folders.Read(CompareSide.Left));
+        Assert.Equal(["a/", "a/1.txt", "a/3.txt", "a/deep/", "a/deep/2.txt"], _server.Files.Read("/data").Keys);
+        Assert.Equal("left", _server.Files.Read("/data")["a/1.txt"].Text);
+        Assert.Equal(TestFolders.Describe(await Open()), TestFolders.Describe(session));
+
+        // Back again, but to any folder.
+        var transfer = await session.PrepareTransferAsync([TestFolders.Find(session, "a")], CompareSide.Right, _folders.Outside, isMove: true);
+        result = await session.RunAsync(transfer, _folders);
+        Assert.Equal((3, 0), (result.Moved, result.Problems.Count));
+        Assert.Empty(_server.Files.Read("/data"));
+        Assert.Equal("3", File.ReadAllText(Path.Combine(_folders.Outside, "a", "3.txt")));
+        Assert.Empty(session.Root.Children);
+    }
+
+    [Fact]
+    public async Task What_could_not_be_moved_stays_on_the_server()
+    {
+        foreach (string name in new[] { "a/1.txt", "a/2.txt", "b/3.txt" }) Write(name, name);
+        var session = await Open();
+        _server.Intercept = (request, path) => request == Request.Open && path.EndsWith("2.txt", StringComparison.Ordinal) ? 3u : 0;
+        var result = await session.RunAsync(FolderPlan.Move(session.Root.Children, CompareSide.Left), _folders);
+        _server.Intercept = null;
+        Assert.Equal((2, 1), (result.Moved, result.Problems.Count));
+        Assert.Equal(["a/", "a/2.txt"], _server.Files.Read("/data").Keys);
+        Assert.Equal(["a", "a/1.txt", "b", "b/3.txt"], _folders.Read(CompareSide.Left).Keys);
+    }
+
+    [Fact]
+    public async Task Moving_a_file_onto_itself_does_not_lose_it()
+    {
+        Write("a/1.txt", "precious");
+        Write("2.txt", "precious too");
+        string sameServer = (_server.Address + "/data").Replace("127.0.0.1", "localhost");
+        var session = await Open(_server.Address + "/data", sameServer);
+        Assert.Equal((false, 2), (session.IsOverlapping, session.Root.GetCount(ItemStatus.Same)));
+        var result = await session.RunAsync(FolderPlan.Move(session.Root.Children, CompareSide.Right), _folders);
+        Assert.Equal((0, 2), (result.Moved, result.Problems.Count(problem => problem.Message.Contains("place are the same"))));
+        Assert.Contains("The folder was kept", Assert.Single(result.Problems, problem => problem.Path.EndsWith("/a", StringComparison.Ordinal)).Message);
+        Assert.Equal(["2.txt", "a/", "a/1.txt"], _server.Files.Read("/data").Keys);
+        Assert.Equal("precious", _server.Files.Read("/data")["a/1.txt"].Text);
+    }
+
+    [Fact]
+    public async Task Items_on_a_server_are_renamed_and_get_other_dates()
+    {
+        _folders.Write(CompareSide.Left, "sub/new.txt", "1", 5);
+        Write("sub/old.txt", "1");
+        Write("sub/other.txt", "1");
+        var session = await Open();
+        var item = await session.RenameAsync(TestFolders.Find(session, "sub/old.txt"), CompareSide.Right, "new.txt");
+        Assert.Equal(("new.txt", "new.txt", ItemStatus.Same), (item!.LeftName, item.RightName, item.Status));
+        await Assert.ThrowsAsync<IOException>(() => session.RenameAsync(item, CompareSide.Right, "other.txt"));
+        Assert.Empty(await session.SetDatesAsync([item, item.Parent!], CompareSide.Right, null));
+        Assert.Equal(TestFolders.Noon.AddMinutes(5), _server.Files.Read("/data")["sub/new.txt"].Modified);
+        await session.CreateFolderAsync(session.Root, CompareSide.Right, "made");
+        Assert.Equal(["made/", "sub/", "sub/new.txt", "sub/other.txt"], _server.Files.Read("/data").Keys);
+        Assert.Equal(TestFolders.Describe(await Open()), TestFolders.Describe(session));
+        Assert.False(session.HasAttributes(CompareSide.Right));
+    }
+
+    [Fact]
     public async Task Without_a_connection_a_plan_ends_soon()
     {
         for (int i = 0; i < 300; i++) _folders.Write(CompareSide.Left, $"{i}", "1");

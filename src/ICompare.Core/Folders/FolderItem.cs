@@ -20,6 +20,9 @@ public enum ItemStatus : byte
 
     /// <summary>Could not be read, so nothing is known about it.</summary>
     Unreadable,
+
+    /// <summary>The user does not care about it, whatever it contains.</summary>
+    Ignored,
 }
 
 /// <summary>What is known about one side of an item without opening it.</summary>
@@ -63,7 +66,7 @@ public class FolderItem
     }
 
     /// <summary>The folder that contains the item. Null for the compared folders themselves.</summary>
-    public FolderNode? Parent { get; }
+    public FolderNode? Parent { get; internal set; }
 
     /// <summary>The name on the left, or null if there is no such item. Names can differ in case.</summary>
     public string? LeftName { get; internal set; }
@@ -80,6 +83,9 @@ public class FolderItem
     /// <summary>Why the item could not be read or compared.</summary>
     public string? Problem { get; internal set; }
 
+    /// <summary>True if the user does not care about this item, or about a folder around it.</summary>
+    public bool IsIgnored { get; internal set; }
+
     public string Name => LeftName ?? RightName!;
 
     public bool IsLink => (LeftName is not null && Left.IsLink) || (RightName is not null && Right.IsLink);
@@ -94,10 +100,13 @@ public class FolderItem
     public string GetPath(CompareSide side)
     {
         string name = GetName(side) ?? Name;
-        if (Parent is null) return name;
-        string folder = Parent.GetPath(side);
-        return ServerPath.Is(folder) ? ServerPath.Join(folder, name) : Path.Join(folder, name);
+        return Parent is null ? name : JoinPath(Parent.GetPath(side), name);
     }
+
+    internal static string JoinPath(string folder, string name) => ServerPath.Is(folder) ? ServerPath.Join(folder, name) : Path.Join(folder, name);
+
+    /// <summary>The names from the compared folders down to this item, to find it again in another comparison.</summary>
+    internal string GetRelativePath() => Parent is null ? "" : Parent.Parent is null ? Name : $"{Parent.GetRelativePath()}/{Name}";
 
     internal void Set(CompareSide side, string? name, FileDetails details)
     {
@@ -123,6 +132,7 @@ public sealed class FolderNode : FolderItem
     {
         get
         {
+            if (IsIgnored) return ItemStatus.Ignored;
             if (LeftName is null) return ItemStatus.RightOnly;
             if (RightName is null) return ItemStatus.LeftOnly;
             if (HasDifferences) return ItemStatus.Different;
@@ -168,7 +178,7 @@ public sealed class FolderNode : FolderItem
         file.Status = status;
     }
 
-    [InlineArray(8)]
+    [InlineArray(9)]
     private struct StatusCounts
     {
         private int _first;

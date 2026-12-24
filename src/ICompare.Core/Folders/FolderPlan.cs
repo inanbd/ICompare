@@ -47,6 +47,12 @@ public sealed class FolderPlan
 
     public IReadOnlyList<FileAction> Actions => _actions;
 
+    /// <summary>What disappears from where it is once it has been copied. Empty if nothing is moved.</summary>
+    public IReadOnlyList<FolderItem> Moved { get; private init; } = [];
+
+    /// <summary>The side that things are moved to.</summary>
+    internal CompareSide MovedTo { get; private init; }
+
     /// <summary>Items that differ but are not part of the plan, and why.</summary>
     public IReadOnlyList<SkippedItem> Skipped => _skipped;
 
@@ -73,6 +79,19 @@ public sealed class FolderPlan
         return plan;
     }
 
+    /// <summary>
+    /// Moves items to the other side. Files that seem to be the same there are copied too, because the originals are
+    /// deleted, and equal sizes and dates are not a proof.
+    /// </summary>
+    /// <param name="items">Items that are not inside each other.</param>
+    public static FolderPlan Move(IEnumerable<FolderItem> items, CompareSide target)
+    {
+        var source = Opposite(target);
+        var plan = new FolderPlan { Moved = [.. items.Where(item => item.Exists(source))], MovedTo = target };
+        foreach (var item in plan.Moved) plan.Visit(item, file => file.Exists(source) ? Choice.CopyTo(target) : Choice.None);
+        return plan;
+    }
+
     /// <summary>Deletes items on one side.</summary>
     /// <param name="items">Items that are not inside each other.</param>
     public static FolderPlan Delete(IEnumerable<FolderItem> items, CompareSide side)
@@ -89,13 +108,21 @@ public sealed class FolderPlan
     /// <summary>Makes the two sides alike, in the given way.</summary>
     public static FolderPlan Synchronize(FolderNode root, SyncMode mode)
     {
-        var plan = new FolderPlan();
-        foreach (var child in root.Children) plan.Visit(child, Decide);
+        var plan = Synchronize(root.Children, mode);
         if (root.Problem is { } problem) plan._skipped.Add(new SkippedItem(root, problem));
+        return plan;
+    }
+
+    /// <param name="items">Items that are not inside each other. The others stay as they are.</param>
+    public static FolderPlan Synchronize(IEnumerable<FolderItem> items, SyncMode mode)
+    {
+        var plan = new FolderPlan();
+        foreach (var item in items) plan.Visit(item, Decide);
         return plan;
 
         Choice Decide(FolderItem item) => (mode, item.Status) switch
         {
+            (_, ItemStatus.Ignored) => Choice.None,
             (_, ItemStatus.Pending) => Choice.Skip("The contents have not been compared yet."),
             (SyncMode.UpdateRight or SyncMode.UpdateBoth, ItemStatus.LeftOnly or ItemStatus.LeftNewer) => Choice.CopyTo(CompareSide.Right),
             (SyncMode.UpdateLeft or SyncMode.UpdateBoth, ItemStatus.RightOnly or ItemStatus.RightNewer) => Choice.CopyTo(CompareSide.Left),
@@ -124,7 +151,13 @@ public sealed class FolderPlan
             if (folder.LeftName is null || folder.RightName is null)
             {
                 var choice = decide(folder);
-                if (choice.Kind == FileActionKind.Delete) AddDelete(folder, choice.Target);
+                if (choice.Kind == FileActionKind.Delete)
+                {
+                    // Something in it has to stay, and then so does the folder.
+                    if (folder.GetCount(ItemStatus.Ignored) == 0) AddDelete(folder, choice.Target);
+                    else foreach (var child in folder.Children) Visit(child, decide);
+                }
+
                 if (choice.Kind is null or FileActionKind.Delete || IsNameRefused(folder, choice.Target)) return;
                 AddFolder(folder, choice.Target);
             }
@@ -133,7 +166,7 @@ public sealed class FolderPlan
             return;
         }
 
-        if (item.Status == ItemStatus.Same) return;
+        if (item.Status == ItemStatus.Same && Moved.Count == 0) return;
         if (item.Status == ItemStatus.Unreadable)
         {
             _skipped.Add(new SkippedItem(item, item.Problem ?? "The item could not be read."));
@@ -159,7 +192,7 @@ public sealed class FolderPlan
         _actions.Add(new FileAction(FileActionKind.Copy, file, target));
         CopyCount++;
         CopySize += file.GetDetails(Opposite(target)).Size;
-        if (!file.Exists(target)) return;
+        if (!file.Exists(target) || file.Status == ItemStatus.Same) return;
         ReplaceCount++;
         if (file.GetDetails(target).ModifiedTicks - file.GetDetails(Opposite(target)).ModifiedTicks > FolderCompareOptions.DateTolerance) ReplaceNewerCount++;
     }

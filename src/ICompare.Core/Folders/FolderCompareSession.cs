@@ -16,7 +16,7 @@ public enum FolderChange
 /// Two compared folders. Methods must be called from one thread at a time; the slow ones work in the
 /// background and change the items only on the thread that called them.
 /// </summary>
-public sealed class FolderCompareSession
+public sealed partial class FolderCompareSession
 {
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromMilliseconds(200);
 
@@ -35,7 +35,8 @@ public sealed class FolderCompareSession
     /// <summary>The two compared folders.</summary>
     public FolderNode Root { get; }
 
-    public FolderCompareOptions Options { get; }
+    /// <summary>These change when the user ignores or aligns items.</summary>
+    public FolderCompareOptions Options { get; private set; }
 
     /// <summary>Lists both folders. Files whose contents matter are left <see cref="ItemStatus.Pending"/>.</summary>
     /// <param name="left">A folder, an archive, a folder in an archive or on a server, or <see cref="Text.NoFile"/>.</param>
@@ -63,7 +64,7 @@ public sealed class FolderCompareSession
     /// <summary>Reads the files that are still pending, and updates their status bit by bit.</summary>
     /// <param name="progress">Receives the finished part, by bytes.</param>
     public Task CompareContentsAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
-        CompareContentsAsync(EnumerateItems(Root).Where(item => item is not FolderNode && item.Status == ItemStatus.Pending).ToList(), progress, cancellationToken);
+        ReadPendingAsync(EnumerateItems(Root), progress, cancellationToken);
 
     /// <summary>Looks at some files again, for example after they were edited.</summary>
     public async Task RefreshAsync(IReadOnlyCollection<FolderItem> files, CancellationToken cancellationToken = default)
@@ -84,7 +85,7 @@ public sealed class FolderCompareSession
 
         if (changed.Count == 0) return;
         Changed?.Invoke(this, FolderChange.Statuses);
-        await CompareContentsAsync(changed.Where(file => file.Status == ItemStatus.Pending).ToList(), null, cancellationToken);
+        await ReadPendingAsync(changed, null, cancellationToken);
 
         FileDetails? Read(FolderItem file, FolderSource source)
         {
@@ -116,16 +117,17 @@ public sealed class FolderCompareSession
             string left = Resolve(Root.LeftName!), right = Resolve(Root.RightName!);
             return left.StartsWith(right, StringComparison.OrdinalIgnoreCase) || right.StartsWith(left, StringComparison.OrdinalIgnoreCase);
 
-            static string Resolve(string path)
-            {
-                // Windows cannot look for the target of a whole drive or share, so ask first if there is one.
-                var folder = new DirectoryInfo(path);
-                string target = folder.LinkTarget is null ? path : folder.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
-                return Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar;
-            }
-
             static bool IsInside(string path, string folder) => (path.TrimEnd('/') + "/").StartsWith(folder.TrimEnd('/') + "/", StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>The real path of a folder on disk, with a separator at the end.</summary>
+    private static string Resolve(string path)
+    {
+        // Windows cannot look for the target of a whole drive or share, so ask first if there is one.
+        var folder = new DirectoryInfo(path);
+        string target = folder.LinkTarget is null ? path : folder.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
+        return Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar;
     }
 
     /// <summary>
@@ -137,7 +139,9 @@ public sealed class FolderCompareSession
         FolderPlan plan, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         if (IsOverlapping) throw new InvalidOperationException("One of the folders is inside the other one.");
-        if (plan.Actions.Any(action => !CanChange(action.Target))) throw new InvalidOperationException("Archives cannot be changed.");
+        var from = plan.Moved.Count == 0 ? null : GetSource(plan.MovedTo == CompareSide.Left ? CompareSide.Right : CompareSide.Left);
+        bool isReadOnly = from is not null && (from is PickedItems picked ? picked.Source : from) is not ChangeableFolder;
+        if (isReadOnly || plan.Actions.Any(action => !CanChange(action.Target))) throw new InvalidOperationException("Archives cannot be changed.");
         var runner = new PlanRunner(_left, _right, recycleBin, progress, cancellationToken);
         var result = await Task.Run(() => runner.Run(plan), CancellationToken.None);
 
@@ -150,27 +154,37 @@ public sealed class FolderCompareSession
             }
 
             change.Item.Set(change.Side, change.Name, change.Details);
-            if (change.IsCopy) (change.Item.Status, change.Item.Problem) = (ItemStatus.Same, null);
+            if (change.IsCopy) (change.Item.Status, change.Item.Problem) = (change.Item.IsIgnored ? ItemStatus.Ignored : ItemStatus.Same, null);
         }
 
-        var folders = EnumerateItems(Root).OfType<FolderNode>().Prepend(Root).ToList();
-        foreach (var folder in folders)
-        {
-            if (folder.Children.Any(IsGone)) folder.Children = folder.Children.Where(child => !IsGone(child)).ToArray();
-        }
-
-        FolderScanner.Summarize(EnumerateItems(Root).OfType<FolderNode>().Prepend(Root), new NameFilter(Options.Filter).HasIncludes);
-        Changed?.Invoke(this, FolderChange.Items);
+        TakeOutGone();
         return result;
-
-        static bool IsGone(FolderItem item) => item.LeftName is null && item.RightName is null;
 
         static void Remove(FolderItem item, CompareSide side)
         {
             item.Set(side, null, default);
-            if (item is not FolderNode folder) item.Status = side == CompareSide.Left ? ItemStatus.RightOnly : ItemStatus.LeftOnly;
-            else foreach (var child in folder.Children) Remove(child, side);
+            if (item is FolderNode folder) foreach (var child in folder.Children) Remove(child, side);
+            else if (!item.IsIgnored) item.Status = side == CompareSide.Left ? ItemStatus.RightOnly : ItemStatus.LeftOnly;
         }
+    }
+
+    /// <summary>Takes out items that are on neither side any more.</summary>
+    private void TakeOutGone()
+    {
+        foreach (var folder in EnumerateItems(Root).OfType<FolderNode>().Prepend(Root).ToList())
+        {
+            if (folder.Children.Any(IsGone)) folder.Children = folder.Children.Where(child => !IsGone(child)).ToArray();
+        }
+
+        OnItemsChanged();
+
+        static bool IsGone(FolderItem item) => item.LeftName is null && item.RightName is null;
+    }
+
+    private void OnItemsChanged()
+    {
+        FolderScanner.Summarize(EnumerateItems(Root).OfType<FolderNode>().Prepend(Root), new NameFilter(Options.Filter).HasIncludes);
+        Changed?.Invoke(this, FolderChange.Items);
     }
 
     /// <summary>Everything below a folder, each folder before its contents.</summary>
@@ -187,11 +201,12 @@ public sealed class FolderCompareSession
 
     private FolderSource GetSource(CompareSide side) => side == CompareSide.Left ? _left : _right;
 
-    private async Task CompareContentsAsync(List<FolderItem> files, IProgress<double>? progress, CancellationToken cancellationToken)
+    private async Task ReadPendingAsync(IEnumerable<FolderItem> items, IProgress<double>? progress, CancellationToken cancellationToken, FolderCompareOptions? options = null)
     {
+        var files = items.Where(item => item is not FolderNode && item.Status == ItemStatus.Pending).ToList();
         if (files.Count == 0) return;
         var results = new ConcurrentQueue<(FolderItem File, ItemStatus Status, string? Problem)>();
-        var check = new ContentCheck(_left, _right, Options, (file, status, problem) => results.Enqueue((file, status, problem)), cancellationToken);
+        var check = new ContentCheck(_left, _right, options ?? Options, (file, status, problem) => results.Enqueue((file, status, problem)), cancellationToken);
         var work = Task.Run(() => check.Run(files), cancellationToken);
         while (!work.IsCompleted)
         {

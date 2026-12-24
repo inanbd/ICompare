@@ -179,6 +179,13 @@ internal sealed class ServerConnection(ServerAddress address, ServerLogin? login
     private static DateTimeOffset ToServerTime(DateTime utc) =>
         DateTimeOffset.FromUnixTimeSeconds(Math.Clamp(new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeSeconds(), 0, uint.MaxValue));
 
+    public void SetModified(string path, DateTime modifiedUtc, CancellationToken cancellationToken)
+    {
+        var time = ToServerTime(modifiedUtc);
+        Do(path, files => files.SetAttributesAsync(path, times: (time, time), cancellationToken: cancellationToken), cancellationToken);
+        AnyPath.ForgetCopies(address);
+    }
+
     /// <summary>A name for a new file in the same folder, which does not look like a normal file.</summary>
     public static string GetTemporaryPath(string path) => $"{path[..(path.LastIndexOf('/') + 1)]}{Leftover}{Guid.NewGuid():N}.tmp";
 

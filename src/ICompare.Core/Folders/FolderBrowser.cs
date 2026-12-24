@@ -260,7 +260,7 @@ public sealed class FolderBrowser
 
     private static bool IsOneSided(FolderItem item) => item.LeftName is null || item.RightName is null;
 
-    private static bool IsDifference(ItemStatus status) => status is not (ItemStatus.Same or ItemStatus.Pending);
+    private static bool IsDifference(ItemStatus status) => status is not (ItemStatus.Same or ItemStatus.Pending or ItemStatus.Ignored);
 
     private static int IndexOf(IReadOnlyList<FolderItem> items, FolderItem item)
     {

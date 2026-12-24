@@ -237,7 +237,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Press(surface, Key.Tab);
         Assert.Equal((1, CompareSide.Right), (tab.Browser.SelectedCount, tab.ActiveSide));
         surface.HandleKey(Key.A, ModifierKeys.Control);
-        Assert.Equal((6, CompareSide.Right), (tab.Browser.SelectedCount, tab.ActiveSide));
+        Assert.Equal((9, CompareSide.Right), (tab.Browser.SelectedCount, tab.ActiveSide));
         Assert.False(surface.HandleKey(Key.Tab, ModifierKeys.None));
         Assert.True(surface.HandleKey(Key.Tab, ModifierKeys.Shift));
         Assert.Equal(CompareSide.Left, tab.ActiveSide);

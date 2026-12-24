@@ -42,7 +42,7 @@ internal sealed class ContentCheck(
     /// <summary>Compares files that can be opened in any order, many at the same time.</summary>
     private void Compare(IEnumerable<FolderItem> files) => WorkQueue.ForEach(
         files,
-        left is ServerFolder || right is ServerFolder ? ServerConnection.ParallelCalls : Math.Clamp(Environment.ProcessorCount, 2, 8),
+        left.IsRemote || right.IsRemote ? ServerConnection.ParallelCalls : Math.Clamp(Environment.ProcessorCount, 2, 8),
         file => Report(file, count =>
         {
             if (HasChecksum(left, file)) return IsMatch(file, left, right, count);

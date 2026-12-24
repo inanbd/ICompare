@@ -17,7 +17,9 @@ public interface IRecycleBin
 public readonly record struct PlanProblem(string Path, string Message);
 
 /// <summary>What was done of a plan.</summary>
-public sealed record PlanResult(int Copied, int Deleted, IReadOnlyList<PlanProblem> Problems, bool WasCancelled);
+/// <param name="Copied">How many files are now in both places.</param>
+/// <param name="Moved">How many files are now only in the new place.</param>
+public sealed record PlanResult(int Copied, int Deleted, IReadOnlyList<PlanProblem> Problems, bool WasCancelled, int Moved = 0);
 
 /// <summary>
 /// Carries out a plan. Every file is checked right before it is touched: if it is not what the user saw in the
@@ -48,6 +50,9 @@ internal sealed class PlanRunner(
         public string Path => path;
 
         public HalfDeleted? Parent => parent;
+
+        /// <summary>True if something in it was not moved and has to stay.</summary>
+        public volatile bool IsKept;
     }
 
     private readonly ConcurrentQueue<Change> _changes = new();
@@ -56,10 +61,15 @@ internal sealed class PlanRunner(
 
     // Folders that could not be created. Nothing may be written there, whatever is in their place.
     private readonly ConcurrentDictionary<FolderNode, bool> _blocked = [];
+
+    // Where the copies of files are that will be deleted in their old place, by the original item.
+    private readonly ConcurrentDictionary<FolderItem, string> _copies = [];
+    private bool _isMove;
     private long _total;
     private long _done;
     private int _copied;
     private int _deleted;
+    private int _moved;
     private int _notTried;
     private volatile bool _isDiskFull;
 
@@ -67,6 +77,7 @@ internal sealed class PlanRunner(
 
     public PlanResult Run(FolderPlan plan)
     {
+        _isMove = plan.Moved.Count > 0;
         _total = plan.CopySize + (plan.CopyCount + plan.DeleteCount) * FileCost;
         bool wasCancelled = false;
         try
@@ -75,7 +86,7 @@ internal sealed class PlanRunner(
             foreach (var side in plan.Actions.Where(action => action.Kind == FileActionKind.Delete).GroupBy(action => action.Target))
             {
                 if (GetTarget(side.Key).HasRecycleBin) foreach (var action in side) Delete(action.Item, action.Target);
-                else DeleteForGood(side.Select(action => action.Item), side.Key);
+                else DeleteForGood(side.Select(action => action.Item), GetTarget(side.Key));
             }
 
             FlushRecycled();
@@ -92,6 +103,7 @@ internal sealed class PlanRunner(
             var copies = inOrder[false].ToLookup(action => GetSourceDetails(action).Size <= SmallFile);
             foreach (var side in copies[true].GroupBy(action => action.Target)) InParallel(side, side.Key, action => Copy(action));
             foreach (var action in copies[false]) Copy(action);
+            if (_isMove) DeleteOriginals(plan);
             if (_notTried > 0) _problems.Enqueue(new PlanProblem("", $"The drive is full, so {_notTried:N0} more files were not copied."));
         }
         catch (OperationCanceledException)
@@ -99,7 +111,7 @@ internal sealed class PlanRunner(
             wasCancelled = true;
         }
 
-        return new PlanResult(_copied, _deleted, [.. _problems.OrderBy(problem => problem.Path, StringComparer.OrdinalIgnoreCase)], wasCancelled);
+        return new PlanResult(_copied - _moved, _deleted, [.. _problems.OrderBy(problem => problem.Path, StringComparer.OrdinalIgnoreCase)], wasCancelled, _moved);
     }
 
     private static CompareSide Opposite(CompareSide side) => side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
@@ -112,15 +124,17 @@ internal sealed class PlanRunner(
     private static int GetDepth(FolderItem item) => item.Parent is null ? 0 : GetDepth(item.Parent) + 1;
 
     private void InParallel(IEnumerable<FileAction> actions, CompareSide target, Action<FileAction> run) => WorkQueue.ForEach(
-        actions, GetSource(target) is ServerFolder ? ServerConnection.ParallelCalls : GetTarget(target).ParallelCopies, run, cancellationToken);
+        actions, GetSource(target).IsRemote ? ServerConnection.ParallelCalls : GetTarget(target).ParallelCopies, run, cancellationToken);
 
     private static FileDetails GetSourceDetails(FileAction action) => action.Item.GetDetails(Opposite(action.Target));
 
     private static bool IsUnchanged(FileDetails? current, FileDetails expected) =>
         current is { } now && now.Size == expected.Size && now.ModifiedTicks == expected.ModifiedTicks && now.IsLink == expected.IsLink;
 
+    private void ThrowIfCompared(string path) => ThrowIfCompared(path, left, right);
+
     /// <summary>An archive can be in the folder that it is compared with, and must not be lost while it is needed.</summary>
-    private void ThrowIfCompared(string path)
+    public static void ThrowIfCompared(string path, FolderSource left, FolderSource right)
     {
         foreach (string? archive in new[] { left.ArchiveOnDisk, right.ArchiveOnDisk })
         {
@@ -153,7 +167,7 @@ internal sealed class PlanRunner(
 
     private void CopyInOrder(List<FileAction> actions)
     {
-        var source = (ArchiveFolder)GetSource(actions[0].Target);
+        var source = GetSource(actions[0].Target);
         var missing = actions.ToDictionary(action => action.Item);
         try
         {
@@ -195,22 +209,34 @@ internal sealed class PlanRunner(
             // Also the case if names in an archive or on a server differ only in upper and lower case, which is the same file for Windows.
             if (!replaces && existing is not null) throw new IOException("Another file with the same name is in the way.");
 
-            // Copy next to the target and swap it in at the end, so that a failure never leaves half a file.
+            // Copy next to the target and swap it in at the end, so that a failure never leaves half a file. On the same
+            // drive, a file that is moved only needs another name.
             string temporary = target.GetTemporaryPath(path);
+            string? movedFrom = _isMove && target is DiskFolder && source.GetPathOnDisk(item) is { } original && IsSameDrive(original, path) ? original : null;
             try
             {
-                target.Write(source, item, contents, temporary, replaces ? path : null, Advance, cancellationToken);
-                if (!IsUnchanged(source.ReadDetails(item, cancellationToken), GetSourceDetails(action))) throw new IOException("The file was changed while it was being copied.");
+                if (movedFrom is not null)
+                {
+                    File.Move(movedFrom, temporary);
+                }
+                else
+                {
+                    target.Write(source, item, contents, temporary, replaces ? path : null, Advance, cancellationToken);
+                    if (!IsUnchanged(source.ReadDetails(item, cancellationToken), GetSourceDetails(action))) throw new IOException("The file was changed while it was being copied.");
+                }
+
                 if (target.ReadDetails(temporary, cancellationToken)?.Size != GetSourceDetails(action).Size) throw new IOException("The file was not copied completely.");
                 if (replaces) target.Replace(temporary, path);
                 else target.Move(temporary, path);
             }
             catch
             {
-                target.DeleteTemporary(temporary);
+                if (movedFrom is null) target.DeleteTemporary(temporary);
+                else if (File.Exists(temporary) && !File.Exists(movedFrom)) File.Move(temporary, movedFrom);
                 throw;
             }
 
+            if (_isMove) _copies[GetOriginal(item, side)] = path;
             _changes.Enqueue(new Change(item, side, item.GetName(side) ?? item.Name, target.ReadDetails(path, CancellationToken.None) ?? default, true));
             Interlocked.Increment(ref _copied);
         });
@@ -220,6 +246,58 @@ internal sealed class PlanRunner(
         {
             reported += bytes;
             progress?.Report(Math.Min(1, (double)Interlocked.Add(ref _done, bytes) / _total));
+        }
+    }
+
+    private static bool IsSameDrive(string path, string other) => string.Equals(Path.GetPathRoot(path), Path.GetPathRoot(other), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The item that a copy to a side is made of. It is another one if the user picked it in another comparison.</summary>
+    private FolderItem GetOriginal(FolderItem item, CompareSide target) => GetSource(target) is PickedItems picked ? picked.Find(item) : item;
+
+    /// <summary>The second half of moving. Whatever was not copied stays where it is, and so do the folders around it.</summary>
+    private void DeleteOriginals(FolderPlan plan)
+    {
+        var side = plan.MovedTo;
+        var source = GetSource(side) is PickedItems picked ? picked.Source : GetSource(side);
+        var kept = plan.Skipped.Select(skipped => skipped.Item).Concat(_blocked.Keys).Select(item => GetOriginal(item, side)).ToHashSet();
+        DeleteForGood(plan.Moved.Select(item => GetOriginal(item, side)), (ChangeableFolder)source, new MovedItems(_copies, kept, GetTarget(side)));
+    }
+
+    /// <summary>What has been copied and can be deleted now.</summary>
+    /// <param name="Copies">The path of the copy of every file.</param>
+    /// <param name="Kept">Other items that must stay.</param>
+    /// <param name="Target">Where the copies are.</param>
+    private sealed record MovedItems(IReadOnlyDictionary<FolderItem, string> Copies, HashSet<FolderItem> Kept, ChangeableFolder Target)
+    {
+        public bool CanDelete(FolderItem item) => !Kept.Contains(item) && (item is FolderNode || Copies.ContainsKey(item));
+    }
+
+    /// <summary>
+    /// Deletes a file after it was copied. Two paths can lead to the same file, for example through a network share of
+    /// this computer. Then the copy would be deleted with it, so the file first gets another name to see if that happens.
+    /// </summary>
+    private void DeleteOriginal(ChangeableFolder folder, string path, FileDetails details, MovedItems moved, FolderItem item)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string aside = folder.GetTemporaryPath(path);
+        folder.Move(path, aside);
+        try
+        {
+            if (moved.Target.ReadDetails(moved.Copies[item], CancellationToken.None) is null) throw new IOException("The old and the new place are the same, so the file was left alone.");
+            folder.DeleteFile(aside, details, CancellationToken.None);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                folder.Move(aside, path);
+            }
+            catch (Exception) when (folder.ReadDetails(aside, CancellationToken.None) is not null)
+            {
+                throw new IOException($"{e.Message} The file now has the name '{aside}'.");
+            }
+
+            throw;
         }
     }
 
@@ -293,10 +371,14 @@ internal sealed class PlanRunner(
         Removed(folder, side, 0); // Its files have been counted one by one.
     }
 
-    /// <summary>Deletes items where there is no Recycle Bin. Only what the user saw, and folders only if they are empty then.</summary>
-    private void DeleteForGood(IEnumerable<FolderItem> items, CompareSide side)
+    /// <summary>
+    /// Deletes items where there is no Recycle Bin, or because there is a copy of them now. Only what the user saw, and
+    /// folders only if they are empty then.
+    /// </summary>
+    /// <param name="moved">What has been copied, or null if the items are deleted for good.</param>
+    private void DeleteForGood(IEnumerable<FolderItem> items, ChangeableFolder target, MovedItems? moved = null)
     {
-        var target = GetTarget(side);
+        var side = target.Side;
         var queue = new WorkQueue(target.ParallelCopies, cancellationToken);
         foreach (var item in items)
         {
@@ -311,6 +393,13 @@ internal sealed class PlanRunner(
 
         void Delete(FolderItem item, FileDetails? now, HalfDeleted? parent)
         {
+            if (moved?.CanDelete(item) == false)
+            {
+                if (parent is not null) parent.IsKept = true;
+                Finish(parent);
+                return;
+            }
+
             string path = item.GetPath(side);
             HalfDeleted? folder = null;
             Try(path, () => folder = Start(item, path, now, parent));
@@ -322,7 +411,8 @@ internal sealed class PlanRunner(
         {
             if (now is not { } details)
             {
-                Removed(item, side, 0); // Someone else was faster.
+                Removed(item, side, 0); // Someone else was faster, or it was moved as a whole.
+                if (moved is not null && item is not FolderNode) Interlocked.Increment(ref _moved);
             }
             else if (item is FolderNode node)
             {
@@ -344,8 +434,17 @@ internal sealed class PlanRunner(
             else
             {
                 if (!IsUnchanged(details, item.GetDetails(side))) throw new IOException(Changed);
-                target.DeleteFile(path, details, cancellationToken);
-                Removed(item, side, 1);
+                if (moved is null)
+                {
+                    target.DeleteFile(path, details, cancellationToken);
+                }
+                else
+                {
+                    DeleteOriginal(target, path, details, moved, item);
+                    Interlocked.Increment(ref _moved);
+                }
+
+                Removed(item, side, moved is null ? 1 : 0);
             }
 
             return null;
@@ -357,7 +456,8 @@ internal sealed class PlanRunner(
             for (; folder is not null && Interlocked.Decrement(ref folder.Remaining) == 0; folder = folder.Parent)
             {
                 var empty = folder;
-                Try(empty.Path, () => DeleteFolder(empty));
+                if (!empty.IsKept) Try(empty.Path, () => DeleteFolder(empty));
+                else if (empty.Parent is { } parent) parent.IsKept = true;
             }
         }
 

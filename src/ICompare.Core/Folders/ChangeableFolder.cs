@@ -40,6 +40,12 @@ internal abstract class ChangeableFolder(CompareSide side, string path, FileDeta
     /// <summary>Puts a finished file in the place of an existing one, even if that is read-only.</summary>
     public abstract void Replace(string temporary, string path);
 
+    /// <summary>Gives a file, a folder or a link another name in the same folder. Fails if there is something with that name.</summary>
+    public abstract void Rename(string path, string newPath, FileDetails details);
+
+    /// <summary>Changes the date of a file or folder.</summary>
+    public abstract void SetModified(string path, DateTime modifiedUtc, FileDetails details, CancellationToken cancellationToken);
+
     /// <summary>Removes an unfinished file, if there is any and if that is possible.</summary>
     public abstract void DeleteTemporary(string path);
 
@@ -57,6 +63,8 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
     private static readonly EnumerationOptions EveryEntry = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
 
     public override bool HasRecycleBin => true;
+
+    public override string? GetPathOnDisk(FolderItem file) => file.GetPath(Side);
 
     // Many small files are faster at the same time, but too many would only slow each other down.
     public override int ParallelCopies => 8;
@@ -92,9 +100,9 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
     public override void Write(
         FolderSource source, FolderItem file, Stream? contents, string path, string? replaced, Action<long> copied, CancellationToken cancellationToken)
     {
-        if (source is DiskFolder)
+        if (source.GetPathOnDisk(file) is { } original)
         {
-            FileCopier.Copy(file.GetPath(source.Side), path, copied, cancellationToken);
+            FileCopier.Copy(original, path, copied, cancellationToken);
             return;
         }
 
@@ -121,6 +129,33 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
         }
     }
 
+    public override void Rename(string path, string newPath, FileDetails details)
+    {
+        if (details.Attributes.HasFlag(FileAttributes.Directory)) Directory.Move(path, newPath);
+        else File.Move(path, newPath, overwrite: false);
+    }
+
+    public override void SetModified(string path, DateTime modifiedUtc, FileDetails details, CancellationToken cancellationToken)
+    {
+        if (details.IsFolder()) Directory.SetLastWriteTimeUtc(path, modifiedUtc);
+        else WhileWritable(path, details.Attributes, () => File.SetLastWriteTimeUtc(path, modifiedUtc));
+    }
+
+    /// <summary>Does something with a file that Windows would refuse if it is read-only.</summary>
+    private static void WhileWritable(string path, FileAttributes attributes, Action change)
+    {
+        bool isReadOnly = attributes.HasFlag(FileAttributes.ReadOnly);
+        if (isReadOnly) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        try
+        {
+            change();
+        }
+        finally
+        {
+            if (isReadOnly && File.Exists(path)) File.SetAttributes(path, attributes);
+        }
+    }
+
     public override void DeleteTemporary(string path)
     {
         try
@@ -137,7 +172,8 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
     public override void DeleteFile(string path, FileDetails details, CancellationToken cancellationToken)
     {
         if (details.Attributes.HasFlag(FileAttributes.Directory)) Directory.Delete(path, recursive: false);
-        else File.Delete(path);
+        else if (details.IsLink) File.Delete(path);
+        else WhileWritable(path, details.Attributes, () => File.Delete(path));
     }
 
     public override void DeleteFolder(string path, CancellationToken cancellationToken) => Directory.Delete(path, recursive: false);
@@ -181,6 +217,8 @@ internal sealed class ServerFolder : ChangeableFolder
     }
 
     public override int ParallelCopies => ServerConnection.ParallelCalls;
+
+    public override bool IsRemote => true;
 
     /// <summary>The server and the real path of the folder, without links.</summary>
     public (ServerAddress Server, string Path) Location { get; }
@@ -235,6 +273,11 @@ internal sealed class ServerFolder : ChangeableFolder
     public override void Move(string temporary, string path) => _connection.Move(OnServer(temporary), OnServer(path), CancellationToken.None);
 
     public override void Replace(string temporary, string path) => _connection.Replace(OnServer(temporary), OnServer(path), CancellationToken.None);
+
+    public override void Rename(string path, string newPath, FileDetails details) => Move(path, newPath);
+
+    public override void SetModified(string path, DateTime modifiedUtc, FileDetails details, CancellationToken cancellationToken) =>
+        _connection.SetModified(OnServer(path), modifiedUtc, cancellationToken);
 
     public override void DeleteTemporary(string path) => _connection.TryDeleteFile(OnServer(path));
 

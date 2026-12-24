@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ICompare.Core.Archives;
 using ICompare.Core.Servers;
 using ICompare.Core.Text;
@@ -25,6 +26,12 @@ internal abstract class FolderSource(CompareSide side, string path, FileDetails 
 
     /// <summary>The archive that all of this comes from, or null.</summary>
     public virtual string? ArchiveOnDisk => null;
+
+    /// <summary>True if every step takes a while, and many at the same time are faster.</summary>
+    public virtual bool IsRemote => false;
+
+    /// <summary>Where Windows finds a file of this side, or null if only this program can read it.</summary>
+    public virtual string? GetPathOnDisk(FolderItem file) => null;
 
     /// <summary>Opens a folder, an archive, or a folder in an archive. Without a path (<see cref="NoFile"/>) it is empty.</summary>
     /// <exception cref="NotSupportedException">The path leads to a file that is not an archive.</exception>
@@ -79,6 +86,65 @@ internal sealed class NoFolder(CompareSide side) : FolderSource(side, NoFile.Pat
     public override string? GetLinkTarget(FolderItem link, CancellationToken cancellationToken) => null;
 
     public override Stream Open(FolderItem file, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
+/// <summary>Items that the user picked in a comparison, as if they were all in one folder. This way they can be compared with another one.</summary>
+internal sealed class PickedItems : FolderSource
+{
+    private readonly Dictionary<string, FolderItem> _items = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<FolderItem, ILookup<(bool IsFolder, string? Name), FolderItem>> _children = new();
+
+    /// <exception cref="IOException">Two of the items have the same name.</exception>
+    public PickedItems(FolderSource source, IEnumerable<FolderItem> items)
+        : base(CompareSide.Left, source.Path, source.Details)
+    {
+        Source = source;
+        foreach (var item in items)
+        {
+            string name = item.GetName(source.Side)!;
+            if (!_items.TryAdd(name, item)) throw new IOException($"Two of the selected items have the name '{name}', so they cannot go to the same folder.");
+        }
+    }
+
+    /// <summary>The side of the comparison that the items come from.</summary>
+    public FolderSource Source { get; }
+
+    public override bool ReadsInOrder => Source.ReadsInOrder;
+
+    public override string? ArchiveOnDisk => Source.ArchiveOnDisk;
+
+    public override bool IsRemote => Source.IsRemote;
+
+    /// <summary>The item in the comparison that an item here stands for.</summary>
+    public FolderItem Find(FolderItem item)
+    {
+        string name = item.GetName(Side)!;
+        if (item.Parent!.Parent is null) return _items[name];
+        var folder = (FolderNode)Find(item.Parent);
+        return _children.GetOrAdd(folder, _ => folder.Children.ToLookup(child => (child is FolderNode, child.GetName(Source.Side))))[(item is FolderNode, name)].First();
+    }
+
+    // Exactly what the user saw, and not what may have been added since.
+    public override IEnumerable<FolderEntry> List(FolderNode folder, NameFilter filter, CancellationToken cancellationToken) =>
+        (folder.Parent is null ? _items.Values : ((FolderNode)Find(folder)).Children.Where(child => child.Exists(Source.Side)))
+            .Select(item => new FolderEntry(item.GetName(Source.Side)!, item.GetDetails(Source.Side), item is FolderNode, GetProblem(item)));
+
+    public override FileDetails? ReadDetails(FolderItem file, CancellationToken cancellationToken) => Source.ReadDetails(Find(file), cancellationToken);
+
+    public override string? GetLinkTarget(FolderItem link, CancellationToken cancellationToken) => Source.GetLinkTarget(Find(link), cancellationToken);
+
+    public override Stream Open(FolderItem file, CancellationToken cancellationToken) => Source.Open(Find(file), cancellationToken);
+
+    public override string? GetPathOnDisk(FolderItem file) => Source.GetPathOnDisk(Find(file));
+
+    public override void OpenEach(IEnumerable<FolderItem> files, Action<FolderItem, Stream> read, CancellationToken cancellationToken)
+    {
+        var items = files.ToDictionary(Find);
+        Source.OpenEach(items.Keys, (item, stream) => read(items[item], stream), cancellationToken);
+    }
+
+    // A file on both sides can have a problem only on the other one. If it is this one, copying will tell.
+    private static string? GetProblem(FolderItem item) => item is FolderNode || item.LeftName is null || item.RightName is null ? item.Problem : null;
 }
 
 internal sealed class ArchiveFolder(CompareSide side, string path, Archive archive, ArchiveNode root) : FolderSource(side, path, root.Details)

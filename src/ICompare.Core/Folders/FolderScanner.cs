@@ -19,6 +19,25 @@ internal static class FolderScanner
         return root;
     }
 
+    /// <summary>Lists a folder again, after something in it has changed.</summary>
+    /// <param name="renewed">Items of which everything is read again. Otherwise only new items are.</param>
+    /// <returns>The folder as it is now, and which of the items in it are the same pairs as before. Of those that are folders, the contents are missing.</returns>
+    public static (FolderNode Folder, HashSet<FolderItem> Kept) Rescan(
+        FolderNode folder, FolderSource left, FolderSource right, FolderCompareOptions options, IReadOnlySet<FolderItem> renewed, CancellationToken cancellationToken)
+    {
+        var fresh = new FolderNode(folder.Parent, folder.LeftName, folder.RightName) { Left = folder.Left, Right = folder.Right, IsIgnored = folder.IsIgnored };
+        Visit(fresh, left, right, options, new NameFilter(options.Filter), cancellationToken);
+        var known = folder.Children.ToLookup(child => (child is FolderNode, child.LeftName, child.RightName));
+        var kept = new HashSet<FolderItem>();
+        foreach (var child in fresh.Children)
+        {
+            if (known[(child is FolderNode, child.LeftName, child.RightName)].FirstOrDefault() is { } old && !renewed.Contains(old)) kept.Add(child);
+            else if (child is FolderNode subfolder) Fill(subfolder, left, right, options, null, cancellationToken);
+        }
+
+        return (fresh, kept);
+    }
+
     /// <summary>Reads everything below a folder.</summary>
     private static void Fill(
         FolderNode root, FolderSource left, FolderSource right, FolderCompareOptions options, IProgress<int>? progress, CancellationToken cancellationToken)
@@ -26,7 +45,7 @@ internal static class FolderScanner
         var filter = new NameFilter(options.Filter);
         var visited = new ConcurrentQueue<FolderNode>();
         int found = 0;
-        var queue = new WorkQueue(left is ServerFolder || right is ServerFolder ? ServerConnection.ParallelCalls : Workers, cancellationToken);
+        var queue = new WorkQueue(left.IsRemote || right.IsRemote ? ServerConnection.ParallelCalls : Workers, cancellationToken);
         queue.Add(() => Read(root));
         queue.Run();
         Summarize(visited, filter.HasIncludes);
@@ -54,12 +73,12 @@ internal static class FolderScanner
         {
             folder.ClearCounts();
             if (dropEmpty && folder.Children.Any(IsEmpty)) folder.Children = folder.Children.Where(child => !IsEmpty(child)).ToArray();
-            if (folder.Problem is not null) folder.Add(ItemStatus.Unreadable, 1);
+            if (folder.Problem is not null) folder.Add(folder.IsIgnored ? ItemStatus.Ignored : ItemStatus.Unreadable, 1);
             foreach (var child in folder.Children)
             {
                 if (child is FolderNode subfolder)
                 {
-                    for (var status = ItemStatus.Pending; status <= ItemStatus.Unreadable; status++)
+                    for (var status = ItemStatus.Pending; status <= ItemStatus.Ignored; status++)
                     {
                         folder.Add(status, subfolder.GetCount(status));
                     }
@@ -83,7 +102,28 @@ internal static class FolderScanner
         var rightEntries = ReadEntries(folder, right, filter, cancellationToken);
 
         // Without one of the sides, the other side's items would all look as if they existed only there.
-        if (folder.Problem is null) folder.Children = Pair(leftEntries, rightEntries, (l, r) => Create(folder, l, r, left, right, options, cancellationToken));
+        if (folder.Problem is not null) return;
+        if (options.SkipsRightOnly)
+        {
+            var wanted = leftEntries.Select(entry => entry.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            rightEntries.RemoveAll(entry => !wanted.Contains(entry.Name));
+        }
+
+        var aligned = new List<FolderItem>();
+        foreach (var (leftName, rightName) in options.GetAligned(folder))
+        {
+            int l = leftEntries.FindIndex(entry => entry.Name == leftName), r = rightEntries.FindIndex(entry => entry.Name == rightName);
+            if (l < 0 || r < 0 || leftEntries[l].IsFolder != rightEntries[r].IsFolder) continue;
+            aligned.Add(CreateItem(leftEntries[l], rightEntries[r]));
+            leftEntries.RemoveAt(l);
+            rightEntries.RemoveAt(r);
+        }
+
+        folder.Children = Pair(leftEntries, rightEntries, CreateItem);
+        if (aligned.Count == 0) return;
+        folder.Children = [.. folder.Children.Concat(aligned).OrderBy(item => item is not FolderNode).ThenBy(item => item.Name, Comparer<string>.Create(CompareNames))];
+
+        FolderItem CreateItem(FolderEntry? l, FolderEntry? r) => Create(folder, l, r, left, right, options, cancellationToken);
     }
 
     private static List<FolderEntry> ReadEntries(FolderNode folder, FolderSource source, NameFilter filter, CancellationToken cancellationToken)
@@ -175,6 +215,7 @@ internal static class FolderScanner
         if (left is { } l) item.Left = l.Details;
         if (right is { } r) item.Right = r.Details;
         item.Problem = left?.Problem ?? right?.Problem;
+        item.IsIgnored = parent.IsIgnored || options.Ignores(item);
         if (!isFolder) item.Status = JudgeFile(item, leftSource, rightSource, options, cancellationToken);
         return item;
     }
@@ -182,6 +223,7 @@ internal static class FolderScanner
     /// <summary>The status of a file as far as it can be told without reading it.</summary>
     public static ItemStatus JudgeFile(FolderItem item, FolderSource left, FolderSource right, FolderCompareOptions options, CancellationToken cancellationToken)
     {
+        if (item.IsIgnored) return ItemStatus.Ignored;
         if (item.Problem is not null) return ItemStatus.Unreadable;
         if (item.LeftName is null) return ItemStatus.RightOnly;
         if (item.RightName is null) return ItemStatus.LeftOnly;
