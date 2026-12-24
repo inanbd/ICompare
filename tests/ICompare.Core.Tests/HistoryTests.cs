@@ -66,6 +66,35 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Fact]
+    public void A_file_that_cannot_be_read_for_a_moment_is_not_overwritten()
+    {
+        var history = new History(FilePath);
+        var (first, second, third) = (new HistoryEntry("text", "/1", "/b"), new HistoryEntry("text", "/2", "/b"), new HistoryEntry("text", "/3", "/b"));
+        history.Add(first);
+        using (new FileStream(FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            history.Add(second);
+            Assert.Empty(history.Read());
+            Assert.ThrowsAny<IOException>(history.Clear);
+        }
+
+        Assert.Equal([first], history.Read());
+
+        // Most of the time, waiting a little is enough.
+        var locked = new FileStream(FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var other = new Thread(() =>
+        {
+            Thread.Sleep(40);
+            locked.Dispose();
+        });
+        other.Start();
+        history.Add(third);
+        other.Join();
+        Assert.Equal([third, first], history.Read());
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+    }
+
+    [Fact]
     public void Comparing_goes_on_if_nothing_can_be_saved()
     {
         File.WriteAllText(Path.Combine(_folder, "file"), "");

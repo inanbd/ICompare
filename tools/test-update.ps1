@@ -18,6 +18,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 $null = New-Item $Screenshots -ItemType Directory -Force
 $answer = "$env:APPDATA\ICompare\updates.json"
+$history = "$env:APPDATA\ICompare\history.json"
+$settings = "$env:APPDATA\ICompare\settings.json"
 $gitHub = $null
 
 function Assert($Condition, [string] $Message) {
@@ -74,14 +76,18 @@ function Start-FakeGitHub([string] $Folder, [version] $Version) {
     }
 }
 
-function Find-Button($Process, [string] $Name) {
+function Find-Control($Process, [string] $Name, $Type) {
     $Process.Refresh()
     if ($Process.HasExited -or $Process.MainWindowHandle -eq 0) { return }
     $window = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
     $hasName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
-    $isButton = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    $window.FindFirst('Descendants', [Windows.Automation.AndCondition]::new($hasName, $isButton))
+    $hasType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
+    $window.FindFirst('Descendants', [Windows.Automation.AndCondition]::new($hasName, $hasType))
 }
+
+function Find-Button($Process, [string] $Name) { Find-Control $Process $Name ([Windows.Automation.ControlType]::Button) }
+
+function Find-Recent($Process, [string] $Name) { Find-Control $Process $Name ([Windows.Automation.ControlType]::ListItem) }
 
 function Save-Screen([string] $Name) {
     $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -103,8 +109,22 @@ function Wait-Until([scriptblock] $Condition, [int] $Seconds, [string] $Problem)
     throw $Problem
 }
 
+# What somebody has compared and chosen before the update.
+function Set-UserFiles {
+    $null = New-Item (Split-Path $history) -ItemType Directory -Force
+    $now = [DateTime]::UtcNow.ToString('o')
+    Set-Content $history (ConvertTo-Json -Depth 4 @{
+        comparisons = @(
+            @{ kind = 'Folders'; left = 'C:\Old\Shop'; right = 'C:\New\Shop'; base = ''; output = ''; isKindChosen = $false; lastUsedUtc = $now },
+            @{ kind = 'Text'; left = 'C:\Old\Prices.txt'; right = 'C:\New\Prices.txt'; base = ''; output = ''; isKindChosen = $false; lastUsedUtc = $now })
+    })
+    Set-Content $settings (ConvertTo-Json @{ theme = 'light'; checksForUpdates = $true })
+}
+
 function Test-Update([string] $Name, [string] $Program) {
     Assert ((Get-FileVersion $Program) -eq $oldVersion) "$Name starts with version $oldVersion"
+    Set-UserFiles
+    $before = (Get-FileHash $history, $settings).Hash -join ' '
 
     # GitHub answers only 60 questions an hour from one address, which other computers there may have used up.
     for ($attempt = 1; ; $attempt++) {
@@ -128,8 +148,10 @@ function Test-Update([string] $Name, [string] $Program) {
     Start-Sleep -Seconds 3
     Save-Screen "$Name-3-updated"
     Assert (-not (Find-Button $second 'Update')) 'it does not offer itself again'
+    Assert ((Find-Recent $second 'Shop') -and (Find-Recent $second 'Prices.txt')) 'the recent comparisons are still on the start page'
     $null = $second.CloseMainWindow()
     if (-not $second.WaitForExit(15000)) { throw 'The window did not close.' }
+    Assert (((Get-FileHash $history, $settings).Hash -join ' ') -eq $before) 'recent comparisons and settings are the same as before'
 }
 
 if ($Tag) {
@@ -165,6 +187,7 @@ try {
         Start-Process "$($case.Folder)\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
         for ($i = 0; $i -lt 40 -and (Test-Path $case.Folder); $i++) { Start-Sleep -Milliseconds 250 }
         Assert (-not (Test-Path $case.Folder)) 'it can be removed'
+        Assert (Test-Path $history) 'the recent comparisons stay for the next time'
     }
 }
 finally {
