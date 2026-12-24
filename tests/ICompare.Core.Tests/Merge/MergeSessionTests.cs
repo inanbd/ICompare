@@ -412,6 +412,67 @@ public sealed class MergeSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplacesOnlyWhatIsDecided()
+    {
+        var session = await Open("cat\n2\nleft cat\n4\n5 cat\n", "cat\n2\n3 cat\n4\n5\n", "cat\n2\nright cat\n4\n5\n");
+        Assert.Equal((1, 2), (session.OpenCount, session.Hunks.Length));
+        Assert.Equal(new ReplaceResult(2, 1), await session.ReplaceAllAsync(CompareSide.Result, new SearchQuery("cat"), "dog"));
+        Assert.Equal("dog\n2\n3 cat\n4\n5 dog\n", GetResult(session));
+        Assert.Equal((1, 3), (session.OpenCount, session.Hunks.Length));
+        AssertConsistent(session);
+
+        // Going back to what the base has is no change any more.
+        session.Take(1, MergeChoice.Right);
+        Assert.Equal(new ReplaceResult(2, 0), await session.ReplaceAllAsync(CompareSide.Result, new SearchQuery("dog"), "cat"));
+        Assert.Equal(2, session.Hunks.Length);
+        AssertConsistent(session);
+        session.Undo();
+        session.Undo();
+        session.Undo();
+        Assert.False(session.CanUndo);
+        Assert.False(session.IsModified);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ReplaceAllAsync(CompareSide.Left, new SearchQuery("cat"), "dog"));
+    }
+
+    [Fact]
+    public async Task ReplacesAnywhereWithoutLosingALine()
+    {
+        var random = new Random(9);
+        int replaced = 0, skipped = 0;
+        for (int round = 0; round < 150; round++)
+        {
+            var middle = Enumerable.Range(0, random.Next(30)).Select(i => $"line {i}").ToList();
+            int percent = random.Next(5, 60);
+            var session = await Open(ToText(Change(middle, "left", random, percent)), ToText(middle), ToText(Change(middle, "right", random, percent)));
+            for (int step = 0; step < 4; step++)
+            {
+                if (session.Hunks.Length > 0) session.Take(random.Next(session.Hunks.Length), (MergeChoice)random.Next(1, 6));
+                string[] before = GetResult(session).Split('\n');
+                bool[] isOpen = new bool[before.Length];
+                foreach (int hunk in Enumerable.Range(0, session.Hunks.Length).Where(i => session.Hunks[i].IsOpen))
+                {
+                    var range = session.GetResultRange(hunk);
+                    for (int line = range.Start; line < range.End; line++) isOpen[line] = true;
+                }
+
+                // Some digits become two lines, others come back, and some lines stay the same.
+                var (find, replacement) = random.Next(3) switch { 0 => ("[1-3]", "x\\n$0"), 1 => ("x", ""), _ => ("e ([4-7])", "e  $1") };
+                int open = session.OpenCount;
+                var result = await session.ReplaceAllAsync(CompareSide.Result, new SearchQuery(find, IsRegex: true), replacement);
+                string expected = string.Join('\n', before.Select((line, i) => isOpen[i] ? line : System.Text.RegularExpressions.Regex.Replace(line, find, replacement.Replace("\\n", "\n"))));
+                Assert.Equal(expected, GetResult(session));
+                Assert.Equal(open, session.OpenCount);
+                AssertConsistent(session);
+                (replaced, skipped) = (replaced + result.Count, skipped + result.Skipped);
+            }
+        }
+
+        Assert.True(replaced > 1000 && skipped > 100, $"{replaced} {skipped}");
+
+        static string ToText(List<string> lines) => string.Concat(lines.Select(line => line + "\n"));
+    }
+
+    [Fact]
     public async Task MergesLikeGit()
     {
         var random = new Random(4);

@@ -200,6 +200,13 @@ public sealed class TextEditor
         EndMove(Session.Rows.GetRow(Side, line));
     }
 
+    /// <summary>Goes to the start of a line, or to the last line if there are not that many.</summary>
+    public void GoToLine(CompareSide side, int line)
+    {
+        _preferredColumn = null;
+        Select(side, Math.Clamp(line, 0, Session.GetDocument(side).LineCount - 1), 0, 0);
+    }
+
     /// <summary>Selects a part of a line, and shows the line if it is hidden.</summary>
     public void Select(CompareSide side, int line, int start, int length)
     {
@@ -312,15 +319,17 @@ public sealed class TextEditor
         }
     }
 
+    /// <summary>Why nothing on a side can be edited, or null if it can. Empty if there is nothing to explain.</summary>
+    public string? GetObstacle(CompareSide side) =>
+        IsLocked ? ""
+        : Session.GetObstacle(side) is { } obstacle ? obstacle
+        : Session.GetDocument(side).Primary.Bytes.Length > MaxFileSize ? "Files over 100 MB cannot be typed in. You can still copy differences."
+        : null;
+
     /// <summary>Why the range cannot be edited, or null if it can. Empty if there is nothing to explain.</summary>
     private string? GetObstacle(TextSelection range, string text)
     {
-        if (IsLocked) return "";
-        if (Session.GetObstacle(range.Side) is { } obstacle) return obstacle;
-        if (Document.Primary.Bytes.Length > MaxFileSize)
-        {
-            return "Files over 100 MB cannot be typed in. You can still copy differences.";
-        }
+        if (GetObstacle(range.Side) is { } obstacle) return obstacle;
 
         // Replacing whole lines does not touch the line that the range ends in front of.
         var (first, last) = (range.Start.Line, range.End.Line);

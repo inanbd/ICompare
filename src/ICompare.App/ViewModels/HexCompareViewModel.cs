@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
@@ -20,6 +21,9 @@ public sealed partial class HexCompareViewModel : RowTabViewModel
     public partial BinaryCompareSession? Session { get; private set; }
 
     public HexSearchViewModel Search { get; }
+
+    /// <summary>Goes to an offset. All tabs that can go somewhere have this command.</summary>
+    public ICommand GoToCommand => Search.GoToCommand;
 
     public override TabKind Kind => TabKind.Hex;
 

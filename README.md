@@ -33,7 +33,8 @@ comparisons, settings and the undo history stay as they are. You can turn this o
 - Files of 1 GB and more: only an index is kept in memory
 - Type in both files (up to 100 MB each); the differences update with every key
 - Copy differences to either side, one at a time or all at once, with undo and redo
-- Search both files at once, with whole words and regular expressions
+- Search both files at once, with whole words and regular expressions, and go to any line
+- Find and replace, one match at a time or all at once with a single undo; regular expressions can use parts of the match (`$1`)
 - Show only the differences, with a few equal lines around each
 - Ignore case, whitespace or line endings
 - UTF-8, UTF-16, UTF-32 and Windows-1252, detected automatically and kept when saving
@@ -154,7 +155,7 @@ replaced or deleted, unless you turn that off in the preview. SFTP servers do no
 - Changes that fit together are merged at once; only real conflicts are left for you, the same ones that Git finds
 - Take the left, base or right version of any change, or both one after the other, or type in the result
 - Red is still to decide, green was merged automatically, yellow is what you decided
-- Undo and redo, search, and all file sizes and encodings as in text comparisons
+- Undo and redo, find and replace, and all file sizes and encodings as in text comparisons
 - A result with open conflicts can be saved too, with the same conflict markers that Git uses
 
 ### Explorer and Git
@@ -195,8 +196,8 @@ If you move `ICompare.exe`, turn both on again.
 | Ctrl+S | Save changed files |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut, copy, paste (the whole line if nothing is selected) |
-| Ctrl+F | Find |
-| Ctrl+G | In binary files: go to an offset |
+| Ctrl+F / Ctrl+H | Find / replace |
+| Ctrl+G | Go to a line, or to an offset in binary files |
 | Tab | In tables and binary files: go to the other side |
 | + / - / 0 / 1 | In pictures: larger, smaller, show all, actual size |
 | Shift+Left / Shift+Right | In pictures: move the slider |

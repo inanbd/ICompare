@@ -15,7 +15,7 @@
             <controls:IconButton Glyph="&#xE74B;" Label="Next difference (F8)" Command="{Binding NextCommand}" />
             <Border Style="{StaticResource Divider}" />
             <controls:IconButton Glyph="&#xE721;" Label="Find (Ctrl+F)" Command="{Binding Search.OpenCommand}" />
-            <controls:IconButton Glyph="&#xE8AD;" Label="Go to offset (Ctrl+G)" Command="{Binding Search.GoToCommand}" />
+            <controls:IconButton Glyph="&#xE8AD;" Label="Go to offset (Ctrl+G)" Command="{Binding GoToCommand}" />
             <controls:IconButton Glyph="&#xE8AB;" Label="Swap sides" Command="{Binding SwapCommand}" />
             <controls:IconButton Glyph="&#xE72C;" Label="Compare again (F5)" Command="{Binding CompareCommand}" />
             <StackPanel Orientation="Horizontal" Margin="8,0,0,0">

@@ -35,6 +35,19 @@ public sealed partial class NameViewModel(string title, string description, stri
     public override bool CanAccept => Name.Trim().Length > 0 && Name.Trim() != _oldName;
 }
 
+/// <summary>Asks for the number of a line.</summary>
+public sealed partial class LineViewModel(string description, int line) : QuestionViewModel("Go to line", description, "Go")
+{
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAccept))]
+    public partial string Text { get; set; } = line.ToString(CultureInfo.CurrentCulture);
+
+    /// <summary>The number that was typed, or null if it is none.</summary>
+    public int? Line => int.TryParse(Text, NumberStyles.Integer | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out int number) && number > 0 ? number : null;
+
+    public override bool CanAccept => Line is not null;
+}
+
 public enum DateChoice
 {
     Now,

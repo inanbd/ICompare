@@ -230,6 +230,23 @@ public sealed class MergeSession : ITextSession, IDisposable
         SetState(new State(edited, hunks));
     }
 
+    /// <remarks>Conflicts that are still open stay as they are, because an edit would count as a decision.</remarks>
+    public async Task<ReplaceResult> ReplaceAllAsync(
+        CompareSide side, SearchQuery query, string replacement, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (GetObstacle(side) is { } obstacle) throw new InvalidOperationException(obstacle);
+        var before = _state;
+        List<LineRange> open = [.. Enumerable.Range(0, Hunks.Length).Where(index => Hunks[index].IsOpen).Select(GetResultRange)];
+        var replaced = await Task.Run(() => TextReplacer.ReplaceAll(before.Result, query, replacement, open, progress, cancellationToken), cancellationToken);
+        if (replaced.Lines.Count == 0) return replaced.Result;
+        if (!ReferenceEquals(before, _state)) throw new InvalidOperationException("The text was changed meanwhile.");
+
+        var hunks = UpdateHunks(replaced);
+        PushUndo();
+        SetState(new State(replaced.Document, hunks));
+        return replaced.Result;
+    }
+
     public void EndEditGroup() => _lastEdit = null;
 
     public void Undo() => Step(_undo, _redo);
@@ -418,6 +435,40 @@ public sealed class MergeSession : ITextSession, IDisposable
         SetState(new State(Result.ReplaceLines(edits, adoptEndings: true), [.. hunks.OfType<MergeHunk>()]));
     }
 
+    /// <summary>Finds the hunks for many lines that were replaced at once.</summary>
+    private ImmutableArray<MergeHunk> UpdateHunks(ReplacedText replaced)
+    {
+        var lines = replaced.Lines;
+        var hunks = new List<MergeHunk>();
+        int next = 0;
+        for (int i = 0; i < lines.Count;)
+        {
+            int line = lines[i].Line, stop = line, growth = 0;
+            while (next < Hunks.Length && GetResultRange(next).End <= line) hunks.Add(Hunks[next++]);
+
+            // Everything in one hunk is one edit. Elsewhere, lines below each other are, up to the next hunk.
+            bool isInside = next < Hunks.Length && _resultStarts[next] <= line;
+            int limit = isInside ? GetResultRange(next).End : next < Hunks.Length ? _resultStarts[next] : int.MaxValue;
+            for (; i < lines.Count && lines[i].Line < limit && (isInside || lines[i].Line == stop); i++)
+            {
+                stop = lines[i].Line + 1;
+                growth += lines[i].NewCount - 1;
+            }
+
+            hunks.Add(Join(next, isInside ? next + 1 : next, line, stop, growth));
+            if (isInside) next++;
+        }
+
+        hunks.AddRange(Hunks.AsSpan()[next..]);
+        int[] starts = GetResultStarts(hunks);
+        return [.. hunks.Where((hunk, index) => !IsUndone(replaced.Document, hunk, starts[index]))];
+    }
+
+    /// <summary>True if the user changed something, and the result has the same lines as the base again.</summary>
+    private bool IsUndone(TextDocument result, MergeHunk hunk, int start) =>
+        hunk.Kind == MergeKind.Unchanged && hunk.ResultCount == hunk.Base.Count && hunk.ResultCount <= MaxCheckedLines
+        && Enumerable.Range(0, hunk.ResultCount).All(i => HaveSameText(result, start + i, Base, hunk.Base.Start + i));
+
     /// <summary>
     /// Finds the hunk for an edit, or makes a new one, after some lines of the result were replaced by others.
     /// If the edit reaches over several hunks, they become one.
@@ -449,9 +500,7 @@ public sealed class MergeSession : ITextSession, IDisposable
         }
 
         var hunk = Join(first, end, line, line + oldCount, newCount - oldCount);
-        bool isUndone = hunk.Kind == MergeKind.Unchanged && hunk.ResultCount == hunk.Base.Count && hunk.ResultCount <= MaxCheckedLines
-            && Enumerable.Range(0, hunk.ResultCount).All(i =>
-                HaveSameText(edited, Math.Min(line, first < end ? GetStart(first) : line) + i, Base, hunk.Base.Start + i));
+        bool isUndone = IsUndone(edited, hunk, first < end ? Math.Min(line, GetStart(first)) : line);
         return [.. Hunks.AsSpan()[..first], .. isUndone ? (ReadOnlySpan<MergeHunk>)[] : [hunk], .. Hunks.AsSpan()[end..]];
 
         int GetStart(int index) => _resultStarts[index];
@@ -551,19 +600,23 @@ public sealed class MergeSession : ITextSession, IDisposable
     /// <summary>Finds out where the hunks are now, and puts the lines next to each other.</summary>
     private RowMap Update()
     {
-        _resultStarts = new int[Hunks.Length];
-        ConflictCount = OpenCount = 0;
+        _resultStarts = GetResultStarts(Hunks);
+        ConflictCount = Hunks.Count(hunk => hunk.Kind == MergeKind.Conflict);
+        OpenCount = Hunks.Count(hunk => hunk.IsOpen);
+        return CreateRows(Selection);
+    }
+
+    private static int[] GetResultStarts(IReadOnlyList<MergeHunk> hunks)
+    {
+        int[] starts = new int[hunks.Count];
         int shift = 0;
-        for (int i = 0; i < Hunks.Length; i++)
+        for (int i = 0; i < starts.Length; i++)
         {
-            var hunk = Hunks[i];
-            _resultStarts[i] = hunk.Base.Start + shift;
-            shift += hunk.ResultCount - hunk.Base.Count;
-            if (hunk.Kind == MergeKind.Conflict) ConflictCount++;
-            if (hunk.IsOpen) OpenCount++;
+            starts[i] = hunks[i].Base.Start + shift;
+            shift += hunks[i].ResultCount - hunks[i].Base.Count;
         }
 
-        return CreateRows(Selection);
+        return starts;
     }
 
     /// <param name="visible">Keeps the line with the cursor on screen even if it is not near a change.</param>

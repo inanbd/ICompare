@@ -29,7 +29,8 @@
             <controls:IconButton Glyph="&#xE7A6;" Label="Redo (Ctrl+Y)" Command="{Binding RedoCommand}" />
             <controls:IconButton Glyph="&#xE74E;" Label="Save the result (Ctrl+S)" Command="{Binding SaveCommand}" />
             <Border Style="{StaticResource Divider}" />
-            <controls:IconButton Glyph="&#xE721;" Label="Find (Ctrl+F)" Command="{Binding Search.OpenCommand}" />
+            <controls:IconButton Glyph="&#xE721;" Label="Find (Ctrl+F) and replace (Ctrl+H)" Command="{Binding Search.OpenCommand}" />
+            <controls:IconButton Glyph="&#xE8AD;" Label="Go to line (Ctrl+G)" Command="{Binding GoToCommand}" />
             <controls:IconButton Glyph="&#xE72C;" Label="Merge again (F5)" Command="{Binding CompareCommand}" />
             <views:RowFilter Caption="Changes" Margin="8,0,0,0" />
         </WrapPanel>

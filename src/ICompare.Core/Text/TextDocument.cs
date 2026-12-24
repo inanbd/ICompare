@@ -118,14 +118,18 @@ public sealed class TextDocument
             ? new TextPosition(start.Line, start.Column + text.Length)
             : new TextPosition(start.Line + lines.Length - 1, lines[^1].Length);
 
-        string joined = before + string.Join(EndingText(DefaultEnding), lines) + after + EndingText(GetEnding(end.Line));
+        var typed = CreateLines(before + string.Join(EndingText(DefaultEnding), lines) + after + EndingText(GetEnding(end.Line)));
+        return ReplaceLines(start.Line, end.Line - start.Line + 1, typed, 0, lines.Length, adoptEndings: false);
+    }
 
+    /// <summary>Makes a document of new text, to take lines for this one from.</summary>
+    internal TextDocument CreateLines(string text)
+    {
         // Using the file's own encoding keeps later comparisons fast. Characters it lacks are kept as UTF-8
         // until the document is saved, when the user can choose another encoding.
         var format = new TextFormat(Primary.Format.Encoding, false);
-        if (!format.CanEncode(joined)) format = TextFormat.Utf8;
-        var typed = new TextDocument(TextSource.FromBytes(format.Encoding.GetBytes(joined), format), DefaultEnding);
-        return ReplaceLines(start.Line, end.Line - start.Line + 1, typed, 0, lines.Length, adoptEndings: false);
+        if (!format.CanEncode(text)) format = TextFormat.Utf8;
+        return new TextDocument(TextSource.FromBytes(format.Encoding.GetBytes(text), format), DefaultEnding);
     }
 
     /// <summary>A part of the document, for comparing it on its own.</summary>
@@ -139,7 +143,7 @@ public sealed class TextDocument
     /// <remarks>string.ReplaceLineEndings would also remove form feeds and Unicode separators.</remarks>
     internal static string[] SplitLines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
 
-    private static string EndingText(LineEnding ending) => ending switch
+    internal static string EndingText(LineEnding ending) => ending switch
     {
         LineEnding.Lf => "\n",
         LineEnding.CrLf => "\r\n",

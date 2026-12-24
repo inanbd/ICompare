@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ICompare.Core.Diff;
 using ICompare.Core.Editing;
 using ICompare.Core.Text;
@@ -45,6 +46,12 @@ public interface ITextSession
     /// <summary>Replaces a range of text and puts the cursor behind it. An empty range inserts.</summary>
     /// <param name="kind">Edits of the same kind that directly follow each other are undone together.</param>
     void ReplaceText(TextSelection range, string text, EditKind kind = EditKind.Other);
+
+    /// <summary>Replaces everything that a search finds on a side, as one step for undo.</summary>
+    /// <exception cref="ArgumentException">The regular expression is not valid.</exception>
+    /// <exception cref="RegexMatchTimeoutException">The regular expression is too slow.</exception>
+    Task<ReplaceResult> ReplaceAllAsync(
+        CompareSide side, SearchQuery query, string replacement, IProgress<double>? progress = null, CancellationToken cancellationToken = default);
 
     /// <summary>Makes the next edit a separate undo step. Call it when the user moves the cursor.</summary>
     void EndEditGroup();

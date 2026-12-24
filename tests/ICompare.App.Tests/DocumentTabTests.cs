@@ -163,6 +163,11 @@ public sealed class DocumentTabTests(WpfFixture wpf) : WindowTests(wpf)
             await WpfFixture.WaitUntilAsync(() => tab.Search.Matches is not null);
             await WpfFixture.SettleAsync();
             WpfFixture.Capture(window, "document-find");
+
+            // Nothing can be replaced here.
+            tab.Search.OpenReplaceCommand.Execute(null);
+            Assert.False(tab.Search.IsReplacing);
+            Assert.NotEmpty(tab.Notice);
         });
 
     [Fact]

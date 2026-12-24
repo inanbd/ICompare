@@ -75,6 +75,27 @@ public sealed class TextCompareSessionTests : IDisposable
         string RandomText() => string.Concat(Enumerable.Range(0, random.Next(15)).Select(_ => (char)('a' + random.Next(6)) + "\n"));
     }
 
+    [Fact]
+    public async Task ReplacesEverythingInOneStep()
+    {
+        using var session = await Open("cat\none cat\nsame\ncat cat\n", "dog\none cat\nsame\n");
+        session.Selection = new TextSelection(CompareSide.Left, new TextPosition(3, 7));
+        Assert.Equal(new ReplaceResult(4, 0), await session.ReplaceAllAsync(CompareSide.Left, new SearchQuery("cat"), "dog"));
+        Assert.Equal([new DiffHunk(1, 1, 1, 1), new DiffHunk(3, 1, 3, 0)], session.Diff.Hunks.AsEnumerable());
+        Assert.Equal((true, false, false), (session.IsModified(CompareSide.Left), session.IsModified(CompareSide.Right), session.IsApproximate));
+        AssertHunksDescribeDocuments(session);
+
+        // Nothing is found any more, and that is no step.
+        Assert.Equal(new ReplaceResult(0, 0), await session.ReplaceAllAsync(CompareSide.Left, new SearchQuery("cat"), "dog"));
+        await session.UndoAsync();
+        Assert.False(session.CanUndo);
+        Assert.False(session.IsModified(CompareSide.Left));
+        Assert.Equal(new TextPosition(3, 7), session.Selection.Caret);
+        await session.RedoAsync();
+        await session.SaveAsync(CompareSide.Left);
+        Assert.Equal("dog\none dog\nsame\ndog dog\n", File.ReadAllText(session.GetPath(CompareSide.Left)));
+    }
+
     internal static void AssertHunksDescribeDocuments(TextCompareSession session)
     {
         var numbers = new Dictionary<string, ulong>();

@@ -37,6 +37,13 @@ public abstract partial class LiveSearchViewModel<TMatches>(Action<string> showN
     [ObservableProperty]
     public partial bool IsRegex { get; set; }
 
+    /// <summary>True if the box with the new text is shown.</summary>
+    [ObservableProperty]
+    public partial bool IsReplacing { get; set; }
+
+    /// <summary>True if there is something to replace text in.</summary>
+    public virtual bool CanReplace => false;
+
     /// <summary>What was found, or null as long as that is not known.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Status))]
@@ -56,6 +63,12 @@ public abstract partial class LiveSearchViewModel<TMatches>(Action<string> showN
             return _problem ?? (Matches is null ? "Searching…" : Describe(Matches));
         }
     }
+
+    /// <summary>What the user is looking for now.</summary>
+    protected SearchQuery Query => new(Text, MatchCase, WholeWord, IsRegex);
+
+    /// <summary>Ends when the list of matches is up to date.</summary>
+    protected Task Searching => _search;
 
     /// <summary>True if there is something to search.</summary>
     protected abstract bool HasFiles { get; }
@@ -97,6 +110,9 @@ public abstract partial class LiveSearchViewModel<TMatches>(Action<string> showN
     /// <summary>Must be called when the cursor moved.</summary>
     protected void UpdateStatus() => OnPropertyChanged(nameof(Status));
 
+    /// <summary>Shows a short message to the user.</summary>
+    protected void ShowNotice(string text) => showNotice(text);
+
     /// <summary>Finds the next place in a list, and goes on at the other end after the last one.</summary>
     protected int Wrap(int index, int count, int direction)
     {
@@ -106,7 +122,7 @@ public abstract partial class LiveSearchViewModel<TMatches>(Action<string> showN
     }
 
     [RelayCommand]
-    private void Open()
+    protected void Open()
     {
         if (!IsRegex && SelectedText is { } text) Text = text;
         if (!IsOpen)
@@ -153,7 +169,7 @@ public abstract partial class LiveSearchViewModel<TMatches>(Action<string> showN
         try
         {
             await Task.Delay(Delay, searching.Token);
-            var matches = await FindAllAsync(new SearchQuery(Text, MatchCase, WholeWord, IsRegex), searching.Token);
+            var matches = await FindAllAsync(Query, searching.Token);
             if (searching.IsCancellationRequested) return;
             Matches = matches;
             if (goToMatch && AreCurrent(matches)) GoToMatch(matches, 0);

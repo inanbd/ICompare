@@ -312,6 +312,25 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
     });
 
     [Fact]
+    public Task ReplacesTextInTheResult() => WithMerge(LeftCode, BaseCode, RightCode, async (window, tab, _) =>
+    {
+        // Whatever pane has the cursor, only the result can change. The conflicts stay open.
+        int open = tab.Session!.OpenCount;
+        tab.Editor!.SetCaret(CompareSide.Left, 0, 0, extend: false);
+        tab.Search.OpenReplaceCommand.Execute(null);
+        tab.Search.Text = "item";
+        tab.Search.Replacement = "line";
+        Assert.Equal("Replace all in the result", tab.Search.ReplaceAllText);
+        await tab.Search.ReplaceAllCommand.ExecuteAsync(null);
+        Assert.Equal("2 replaced in the result, 2 left alone in open conflicts or very long lines", tab.Notice);
+        Assert.Equal(open, tab.Session.OpenCount);
+        await WpfFixture.WaitUntilAsync(() => tab.Search.Status.StartsWith("2 in the result"));
+        WpfFixture.Capture(window, "merge-replace");
+        tab.UndoCommand.Execute(null);
+        Assert.False(tab.Session.IsModified);
+    });
+
+    [Fact]
     public Task ShowsOnlyChanges()
     {
         string text = string.Concat(Enumerable.Range(0, 1000).Select(i => $"line {i}\r\n"));

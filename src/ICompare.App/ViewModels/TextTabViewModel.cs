@@ -1,5 +1,6 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Editing;
@@ -11,11 +12,12 @@ namespace ICompare.App.ViewModels;
 public abstract partial class TextTabViewModel : RowTabViewModel
 {
     protected TextTabViewModel(IDialogs dialogs, ITabs tabs)
-        : base(dialogs, tabs) => Search = new SearchViewModel(ShowNotice);
+        : base(dialogs, tabs) => Search = new SearchViewModel(ShowNotice, operation => RunAsync(operation));
 
     /// <summary>The cursor and everything that edits text. Null until files are open.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSession))]
+    [NotifyCanExecuteChangedFor(nameof(GoToCommand))]
     public partial TextEditor? Editor { get; private set; }
 
     public SearchViewModel Search { get; }
@@ -88,6 +90,20 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     {
         if (Dialogs.GetClipboardText() is { Length: > 0 } text) Editor?.Paste(text);
     }
+
+    /// <summary>Asks for the number of a line, and goes there on the side with the cursor.</summary>
+    [RelayCommand(CanExecute = nameof(CanGoTo))]
+    private void GoTo()
+    {
+        var editor = Editor!;
+        var side = editor.Side;
+        string file = side switch { CompareSide.Left => "left file", CompareSide.Right => "right file", CompareSide.Base => "base", _ => "result" };
+        int count = editor.Session.GetDocument(side).LineCount;
+        var question = new LineViewModel($"The {file} has {(count == 1 ? "1 line" : $"{count:N0} lines")}.", editor.Selection.Caret.Line + 1);
+        if (Dialogs.Ask(question) && question.Line is { } line) editor.GoToLine(side, line - 1);
+    }
+
+    private bool CanGoTo() => Editor is not null;
 
     /// <summary>Shows all lines again, starting from a row that stands for hidden ones.</summary>
     public void ShowHiddenLines(long row)

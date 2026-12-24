@@ -259,6 +259,23 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         SetState(new State(left, right, diff, Options, IsApproximate: true));
     }
 
+    public async Task<ReplaceResult> ReplaceAllAsync(
+        CompareSide side, SearchQuery query, string replacement, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        ThrowIfReadOnly(side);
+        var before = _state;
+        var document = GetDocument(side);
+        var replaced = await Task.Run(() => TextReplacer.ReplaceAll(document, query, replacement, [], progress.Part(0, 0.5), cancellationToken), cancellationToken);
+        if (replaced.Lines.Count == 0) return replaced.Result;
+
+        var (left, right) = side == CompareSide.Left ? (replaced.Document, Right) : (Left, replaced.Document);
+        var state = await CompareAsync(left, right, Options, progress.Part(0.5, 1), cancellationToken);
+        if (!ReferenceEquals(before, _state)) throw new InvalidOperationException("The text was changed meanwhile.");
+        PushUndo(Selection);
+        SetState(state);
+        return replaced.Result;
+    }
+
     public void EndEditGroup() => _lastEdit = null;
 
     public async Task UndoAsync(CancellationToken cancellationToken = default)

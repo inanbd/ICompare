@@ -293,6 +293,78 @@ public sealed class MainWindowTests(WpfFixture wpf) : WindowTests(wpf)
     });
 
     [Fact]
+    public Task ReplacesText() => WithWindow(LeftCode, RightCode, async (window, tab) =>
+    {
+        tab.Editor!.SetCaret(CompareSide.Left, 0, 0, extend: false);
+        tab.Search.OpenReplaceCommand.Execute(null);
+        await WpfFixture.SettleAsync();
+        Assert.Same(Find<TextBox>(window, box => box.Name == "FindBox"), FocusManager.GetFocusedElement(window));
+        var replaceBox = Find<TextBox>(window, box => box.Name == "ReplaceBox");
+        tab.Search.MatchCase = tab.Search.WholeWord = true;
+        tab.Search.Text = "sum";
+        replaceBox.Text = "total";
+        await WpfFixture.WaitUntilAsync(() => tab.Search.Status == "1 of 3 on the left, 3 on the right");
+
+        // Enter replaces one and goes to the next.
+        Press(replaceBox, Key.Enter);
+        await WpfFixture.WaitUntilAsync(() => tab.Search.Status == "1 of 2 on the left, 3 on the right");
+        Assert.Equal("        decimal total = 0;", tab.Session!.Left.GetLineText(11));
+        Assert.Equal(("sum", 14), (tab.Editor.GetSelectedText(), tab.Editor.Selection.Caret.Line));
+        await WpfFixture.SettleAsync();
+        WpfFixture.Capture(window, "replace");
+
+        Assert.Equal("Replace all on the left", tab.Search.ReplaceAllText);
+        await tab.Search.ReplaceAllCommand.ExecuteAsync(null);
+        Assert.Equal("2 replaced on the left", tab.Notice);
+        Assert.Equal("        return total * (1 + taxRate);", tab.Session.Left.GetLineText(17));
+        await WpfFixture.WaitUntilAsync(() => tab.Search.Status == "0 on the left, 3 on the right");
+
+        // One undo for all, and one for the first.
+        await tab.UndoCommand.ExecuteAsync(null);
+        Assert.Equal("        return sum * (1 + taxRate);", tab.Session.Left.GetLineText(17));
+        Assert.Equal("        decimal total = 0;", tab.Session.Left.GetLineText(11));
+        await tab.UndoCommand.ExecuteAsync(null);
+        Assert.False(tab.IsLeftModified);
+
+        // The button follows the cursor.
+        tab.Editor.SetCaret(CompareSide.Right, 0, 0, extend: false);
+        Assert.Equal("Replace all on the right", tab.Search.ReplaceAllText);
+        tab.Search.IsRegex = true;
+        tab.Search.Text = "(";
+        await tab.Search.ReplaceAllCommand.ExecuteAsync(null);
+        Assert.Equal("This is not a valid regular expression", tab.Notice);
+        Assert.False(tab.IsRightModified);
+        Assert.Empty(Dialogs.Errors);
+    });
+
+    [Fact]
+    public Task GoesToALine() => WithWindow(LeftCode, RightCode, async (window, tab) =>
+    {
+        tab.ShowOnlyDifferences = true;
+        tab.Editor!.SetCaret(CompareSide.Right, 1, 0, extend: false);
+        Dialogs.Answer = question => Assert.IsType<LineViewModel>(question).Text = "14";
+        tab.GoToCommand.Execute(null);
+        Assert.Equal("The right file has 24 lines.", Dialogs.Questions[^1]);
+        Assert.Equal(new TextSelection(CompareSide.Right, new TextPosition(13, 0)), tab.Editor.Selection);
+
+        // Too far is the last line, and something else than a number is no answer.
+        Dialogs.Answer = question => ((LineViewModel)question).Text = "1000";
+        tab.GoToCommand.Execute(null);
+        Assert.Equal(23, tab.Editor.Selection.Caret.Line);
+        Dialogs.Answer = question => ((LineViewModel)question).Text = "x";
+        tab.GoToCommand.Execute(null);
+        Assert.Equal(23, tab.Editor.Selection.Caret.Line);
+
+        // The box starts with the current line, selected so that typing replaces it.
+        var ask = new QuestionWindow { DataContext = new LineViewModel("The right file has 24 lines.", 7), Owner = window };
+        ask.Show();
+        await WpfFixture.SettleAsync();
+        Assert.Equal("7", Find<TextBox>(ask).SelectedText);
+        WpfFixture.Capture(ask, "go-to-line");
+        ask.Close();
+    });
+
+    [Fact]
     public Task ShowsOnlyDifferences()
     {
         string left = string.Concat(Enumerable.Range(0, 5000).Select(i => $"line {i}\r\n"));

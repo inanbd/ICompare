@@ -23,7 +23,8 @@
         <KeyBinding Gesture="Ctrl+Y" Command="{Binding SelectedTab.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+S" Command="{Binding SelectedTab.SaveCommand}" />
         <KeyBinding Gesture="Ctrl+F" Command="{Binding SelectedTab.Search.OpenCommand}" />
-        <KeyBinding Gesture="Ctrl+G" Command="{Binding SelectedTab.Search.GoToCommand}" />
+        <KeyBinding Gesture="Ctrl+H" Command="{Binding SelectedTab.Search.OpenReplaceCommand}" />
+        <KeyBinding Gesture="Ctrl+G" Command="{Binding SelectedTab.GoToCommand}" />
         <KeyBinding Gesture="F3" Command="{Binding SelectedTab.Search.FindNextCommand}" />
         <KeyBinding Gesture="Shift+F3" Command="{Binding SelectedTab.Search.FindPreviousCommand}" />
     </Window.InputBindings>

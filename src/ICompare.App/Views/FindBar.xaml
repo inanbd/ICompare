@@ -16,9 +16,52 @@
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="MinWidth" Value="36" />
         </Style>
+
+        <DataTemplate x:Key="ReplaceRow" DataType="viewModels:SearchViewModel">
+            <StackPanel Orientation="Horizontal" Margin="36,6,0,0">
+                <TextBox x:Name="ReplaceBox" Width="300" Margin="0,0,8,0" Text="{Binding Replacement, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Replace with" ToolTip="Text to put in the place of the matches" VerticalContentAlignment="Center">
+                    <TextBox.InputBindings>
+                        <KeyBinding Gesture="Return" Command="{Binding ReplaceCommand}" />
+                    </TextBox.InputBindings>
+                </TextBox>
+                <Button Content="Replace" ToolTip="Replaces this match and goes to the next one (Enter)" Margin="0,0,8,0" Command="{Binding ReplaceCommand}" />
+                <Button Content="{Binding ReplaceAllText}" ToolTip="One undo brings all of them back" Command="{Binding ReplaceAllCommand}" />
+            </StackPanel>
+        </DataTemplate>
     </views:SearchBar.Resources>
     <DockPanel>
+        <!-- Only made when it is needed, because tables have nothing to replace -->
+        <ContentControl DockPanel.Dock="Bottom" Focusable="False">
+            <ContentControl.Style>
+                <Style TargetType="ContentControl">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsReplacing}" Value="True">
+                            <Setter Property="Content" Value="{Binding}" />
+                            <Setter Property="ContentTemplate" Value="{StaticResource ReplaceRow}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ContentControl.Style>
+        </ContentControl>
         <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE711;" Label="Close (Esc)" FontSize="12" Command="{Binding CloseCommand}" Click="OnClosed" />
+        <ToggleButton x:Name="ReplaceButton" ToolTip="Replace (Ctrl+H)" AutomationProperties.Name="Replace"
+                      IsChecked="{Binding IsReplacing}" Visibility="{Binding CanReplace, Converter={StaticResource BoolToVisibility}}">
+            <ToggleButton.Style>
+                <Style TargetType="ToggleButton" BasedOn="{StaticResource SearchOption}">
+                    <Setter Property="Content" Value="&#xE76C;" />
+                    <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                    <Setter Property="FontSize" Value="12" />
+                    <Setter Property="Width" Value="32" />
+                    <Setter Property="MinWidth" Value="32" />
+                    <Style.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Content" Value="&#xE70D;" />
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </ToggleButton.Style>
+        </ToggleButton>
         <TextBox x:Name="FindBox" Width="300" Margin="0,0,8,0" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
                  AutomationProperties.Name="Find" ToolTip="Text to find in all files" VerticalContentAlignment="Center" />
         <ToggleButton Content="Aa" ToolTip="Match case" AutomationProperties.Name="Match case"
