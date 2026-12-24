@@ -1,0 +1,125 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Every icon is drawn on 16 × 16, and starts with an invisible square so that it keeps this size.
+         The colours have to be readable on light and dark menus. -->
+    <SolidColorBrush x:Key="FolderFill" Color="#FBE3A2" />
+    <SolidColorBrush x:Key="PaperFill" Color="#FFFFFF" />
+    <Pen x:Key="FolderLine" Brush="#A8842F" LineJoin="Round" />
+    <Pen x:Key="PaperLine" Brush="#7F8896" LineJoin="Round" />
+    <SolidColorBrush x:Key="CopyFill" Color="#FFC93C" />
+    <Pen x:Key="CopyLine" Brush="#93700C" LineJoin="Round" />
+    <SolidColorBrush x:Key="MoveFill" Color="#EE3B3B" />
+    <Pen x:Key="MoveLine" Brush="#B01E1E" LineJoin="Round" />
+
+    <!-- These two point to the right. The menu turns them around if the other side is on the left. -->
+    <DrawingImage x:Key="CopyIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource CopyFill}" Pen="{StaticResource CopyLine}" Geometry="M1.5,5.5 H8.5 V2.5 L14.5,8 L8.5,13.5 V10.5 H1.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="MoveIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="#59EE3B3B" Geometry="M0,5 H1.5 V11 H0 Z" />
+                <GeometryDrawing Brush="#A6EE3B3B" Geometry="M2.5,5 H4 V11 H2.5 Z" />
+                <GeometryDrawing Brush="{StaticResource MoveFill}" Pen="{StaticResource MoveLine}" Geometry="M5.5,5.5 H9.5 V2.5 L15.5,8 L9.5,13.5 V10.5 H5.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="CopyToFolderIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource FolderFill}" Pen="{StaticResource FolderLine}" Geometry="M4.5,11.5 V1.5 H8.5 L10,3.5 H15.5 V11.5 Z" />
+                <GeometryDrawing Brush="{StaticResource CopyFill}" Pen="{StaticResource CopyLine}" Geometry="M3.5,15.5 V11 H0.5 L5.5,5.5 L10.5,11 H7.5 V15.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="MoveToFolderIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource FolderFill}" Pen="{StaticResource FolderLine}" Geometry="M4.5,11.5 V1.5 H8.5 L10,3.5 H15.5 V11.5 Z" />
+                <GeometryDrawing Brush="{StaticResource MoveFill}" Pen="{StaticResource MoveLine}" Geometry="M3.5,12.5 V10.5 H0.5 L5.5,4.5 L10.5,10.5 H7.5 V12.5 Z" />
+                <GeometryDrawing Brush="#A6EE3B3B" Geometry="M3,13.5 H8 V14.5 H3 Z" />
+                <GeometryDrawing Brush="#59EE3B3B" Geometry="M3,15 H8 V16 H3 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="DeleteIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Geometry="M2.5,2.5 L13.5,13.5 M13.5,2.5 L2.5,13.5">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#E03131" Thickness="2.6" StartLineCap="Round" EndLineCap="Round" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="RenameIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource PaperFill}" Pen="{StaticResource PaperLine}" Geometry="M0.5,4.5 H15.5 V11.5 H0.5 Z" />
+                <GeometryDrawing Brush="#1F6FC9" Geometry="M2,7 H8.5 V9 H2 Z" />
+                <GeometryDrawing Geometry="M9.5,1.5 H10.5 L11.5,2.5 L12.5,1.5 H13.5 M11.5,2.5 V13.5 M9.5,14.5 H10.5 L11.5,13.5 L12.5,14.5 H13.5">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#7F8896" Thickness="1.4" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="DateIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource PaperFill}" Pen="{StaticResource PaperLine}" Geometry="M0.5,1.5 H12.5 V12.5 H0.5 Z" />
+                <GeometryDrawing Brush="#7F8896" Geometry="M0,1 H13 V4 H0 Z" />
+                <GeometryDrawing Brush="#F08A24" Geometry="M2.5,5.5 H5.5 V8.5 H2.5 Z" />
+                <GeometryDrawing Brush="#C3C9D2" Geometry="M7,6 H9 V8 H7 Z M3,9.5 H5 V11.5 H3 Z" />
+                <GeometryDrawing Brush="{StaticResource PaperFill}" Geometry="M6.5,11 A4.5,4.5 0 1 1 15.5,11 A4.5,4.5 0 1 1 6.5,11 Z M11,8.5 V11.5 H13">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#1F6FC9" Thickness="1.2" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="NewFolderIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource FolderFill}" Pen="{StaticResource FolderLine}" Geometry="M0.5,13.5 V2.5 H5.5 L7,4.5 H15.5 V13.5 Z" />
+                <GeometryDrawing Brush="#22B455" Geometry="M9.5,7.5 H12.5 V10 H15 V13 H12.5 V15.5 H9.5 V13 H7 V10 H9.5 Z">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#12783A" LineJoin="Round" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="ExplorerIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource FolderFill}" Pen="{StaticResource FolderLine}" Geometry="M0.5,13.5 V2.5 H5.5 L7,4.5 H15.5 V13.5 Z" />
+                <GeometryDrawing Brush="#2F86DB" Geometry="M3,14 V11 Q3,9 5,9 H11 Q13,9 13,11 V14 H10.5 V11.5 H5.5 V14 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+</ResourceDictionary>

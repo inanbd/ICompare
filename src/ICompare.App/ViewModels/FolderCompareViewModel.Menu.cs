@@ -60,7 +60,7 @@ public sealed partial class FolderCompareViewModel
 
     private void UpdateMenu()
     {
-        foreach (string name in new[] { nameof(OpenText), nameof(CopyText), nameof(MoveText), nameof(CopyShortcut), nameof(AlignText), nameof(IsIgnored), nameof(SelectedPaths) })
+        foreach (string name in new[] { nameof(ActiveSide), nameof(OpenText), nameof(CopyText), nameof(MoveText), nameof(CopyShortcut), nameof(AlignText), nameof(IsIgnored), nameof(SelectedPaths) })
         {
             OnPropertyChanged(name);
         }

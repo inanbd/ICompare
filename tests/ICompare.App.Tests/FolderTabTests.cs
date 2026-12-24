@@ -403,6 +403,11 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var menu = surface.ContextMenu;
         Assert.True(CountColors(WpfFixture.Capture(menu, window, "folder-menu-" + theme)) > 10, "The menu looks empty.");
         Assert.Equal(
+            "Compare contents, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Change date…, New folder…, Open in Explorer",
+            string.Join(", ", GetLines(menu).Where(item => item.Icon is not null).Select(item => item.Header)));
+        Assert.All(GetLines(menu).Select(item => item.Icon).OfType<Image>(), icon => Assert.Equal((16, 16), (icon.ActualWidth, icon.ActualHeight)));
+        Assert.True(((Image)GetLines(menu).Single(item => (string)item.Header == "Copy to right…").Icon).RenderTransform.Value.IsIdentity);
+        Assert.Equal(
             "Close folder, Open subfolders, Close subfolders, Set as base folder, Set as base on other side, Open in new tab, Open with, Compare to…, Align with…, "
             + "Compare contents, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Attributes…, Change date…, Exclude, New folder…, "
             + "Copy file name, Ignored, Refresh selection, Synchronise, Open in Explorer, Explorer", Describe(menu));
@@ -413,6 +418,8 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await OpenMenuAsync(surface);
         Assert.StartsWith("Open, (Open subfolders), (Close subfolders), (Set as base folder), (Set as base on other side), Open in new tab, Open with, ", Describe(menu));
         Assert.Contains("Copy to left…, Move to left…,", Describe(menu));
+        Assert.Equal(-1, ((Image)GetLines(menu).Single(item => (string)item.Header == "Copy to left…").Icon).RenderTransform.Value.M11);
+        WpfFixture.Capture(menu, window, "folder-menu-right-" + theme);
         Assert.Equal("Text, Table, Document, Picture, Hex, The usual program, Another program…", Describe(GetLines(menu).Single(item => (string)item.Header == "Open with")));
         menu.IsOpen = false;
         AssertNoErrors();
@@ -671,6 +678,10 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         await tab.ToggleIgnoredCommand.ExecuteAsync(null);
         Assert.Equal("2 different, 1 only on the right, 4 the same, 4 ignored", tab.SummaryText);
         Assert.True(tab.IsIgnored);
+        await OpenMenuAsync(surface);
+        Assert.True(GetLines(surface.ContextMenu).Single(item => (string)item.Header == "Ignored").IsChecked);
+        WpfFixture.Capture(surface.ContextMenu, window, "folder-menu-ignored-" + theme);
+        surface.ContextMenu.IsOpen = false;
         tab.Browser!.Select(0);
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "folders-ignored-" + theme);
