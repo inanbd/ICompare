@@ -111,7 +111,8 @@ If you move `ICompare.exe`, turn both on again.
 
 ### Everywhere
 
-- Tabs, drag and drop, light and dark theme
+- Tabs, and drag and drop
+- Light and dark theme: as in Windows, or whichever you choose in the settings
 
 | Key | Action |
 | --- | --- |

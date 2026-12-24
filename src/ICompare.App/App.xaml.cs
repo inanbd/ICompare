@@ -4,6 +4,7 @@ using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core.Integration;
+using ICompare.Core.Settings;
 
 namespace ICompare.App;
 
@@ -15,6 +16,7 @@ public partial class App : Application
     {
         DispatcherUnhandledException += OnUnhandledException;
 
+        new Appearance(SettingsFile.Default).Apply();
         var viewModel = new MainViewModel(new Dialogs(), new RecycleBin());
         MainWindow = new MainWindow { DataContext = viewModel };
         MainWindow.Show();

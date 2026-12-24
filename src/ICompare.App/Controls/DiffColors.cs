@@ -1,14 +1,17 @@
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Media;
 using ICompare.Core.Diff;
 using ICompare.Core.Merge;
-using Microsoft.Win32;
 
 namespace ICompare.App.Controls;
 
 /// <summary>The colours of the diff view for a light or a dark theme.</summary>
 public sealed class DiffColors
 {
+    /// <summary>The name that Windows 11 themes have for the colour of text.</summary>
+    private const string TextBrush = "TextFillColorPrimaryBrush";
+
     private static readonly DiffColors Light = new()
     {
         Background = Brush(0xFF, 0xFF, 0xFF),
@@ -79,22 +82,15 @@ public sealed class DiffColors
     /// <summary>Picks the set that suits the element's current theme, judged by its text colour.</summary>
     public static DiffColors For(FrameworkElement element)
     {
-        var text = (element.TryFindResource("TextFillColorPrimaryBrush") as SolidColorBrush)?.Color ?? SystemColors.WindowTextColor;
+        var text = (element.TryFindResource(TextBrush) as SolidColorBrush)?.Color ?? SystemColors.WindowTextColor;
         return text.R + text.G + text.B > 3 * 128 ? Dark : Light;
     }
 
-    /// <summary>Draws an element again when the user switches between light and dark.</summary>
+    /// <summary>Draws an element again when the theme changes.</summary>
     public static void RedrawOnChange(FrameworkElement element)
     {
-        // The event is static, so it would keep the element alive after its tab is closed.
-        element.Loaded += (_, _) =>
-        {
-            SystemEvents.UserPreferenceChanged -= Redraw;
-            SystemEvents.UserPreferenceChanged += Redraw;
-        };
-        element.Unloaded += (_, _) => SystemEvents.UserPreferenceChanged -= Redraw;
-
-        void Redraw(object sender, UserPreferenceChangedEventArgs e) => element.Dispatcher.BeginInvoke(element.InvalidateVisual);
+        // WPF draws an element again when its text colour changes, and every theme has another one.
+        element.SetResourceReference(TextElement.ForegroundProperty, TextBrush);
     }
 
     public Brush GetMark(RowKind kind) => kind switch

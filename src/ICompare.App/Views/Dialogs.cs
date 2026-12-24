@@ -5,6 +5,7 @@ using System.Windows;
 using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 using ICompare.Core.Integration;
+using ICompare.Core.Settings;
 using Microsoft.Win32;
 
 namespace ICompare.App.Views;
@@ -101,7 +102,7 @@ internal sealed class Dialogs : IDialogs
     public void ShowSettings()
     {
         string executable = Environment.ProcessPath!;
-        var settings = new SettingsViewModel(this, new ExplorerMenu(executable), new GitTool(executable));
+        var settings = new SettingsViewModel(this, new Appearance(SettingsFile.Default), new ExplorerMenu(executable), new GitTool(executable));
         new SettingsWindow { DataContext = settings, Owner = Application.Current.MainWindow }.ShowDialog();
     }
 }

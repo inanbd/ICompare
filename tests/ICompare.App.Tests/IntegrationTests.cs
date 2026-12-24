@@ -3,12 +3,16 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ICompare.App.Controls;
 using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
 using ICompare.Core.Folders;
 using ICompare.Core.Integration;
+using ICompare.Core.Settings;
 using Microsoft.Win32;
 
 namespace ICompare.App.Tests;
@@ -192,6 +196,55 @@ public sealed class IntegrationTests : WindowTests, IDisposable
         Assert.Empty(Dialogs.Errors);
     });
 
+    [Fact]
+    public Task TheThemeCanBeChosenAndIsRemembered() => ShowAsync(async (window, viewModel) =>
+    {
+        var file = new SettingsFile(Path.Combine(Folder, "settings.json"));
+        viewModel.Open(Write("a.txt", "one\ntwo\nthree"), Write("b.txt", "one\n2\nthree"));
+        await WpfFixture.WaitUntilAsync(() => ((TextCompareViewModel)viewModel.SelectedTab!).HasSession);
+        var surface = Find<DiffSurface>(window);
+        var settings = new SettingsViewModel(Dialogs, new Appearance(file), _menu, new GitTool(Executable));
+        var settingsWindow = new SettingsWindow { DataContext = settings, Owner = window };
+        settingsWindow.Show();
+        try
+        {
+            await WpfFixture.SettleAsync();
+            Assert.True(GetButton("SystemButton").IsChecked);
+
+            // Both windows change while they are open, and so does what is drawn without WPF's own controls.
+            foreach (string name in new[] { "Dark", "Light", "Dark" })
+            {
+                ((ISelectionItemProvider)new RadioButtonAutomationPeer(GetButton(name + "Button"))).Select();
+                await WpfFixture.SettleAsync();
+                Assert.Equal(name, file.Read().Theme.ToString());
+                Assert.Equal(name, new Appearance(file).Theme.ToString());
+                Assert.Equal(name == "Dark", IsDark(surface));
+                var color = ((SolidColorBrush)settingsWindow.FindResource("TextFillColorPrimaryBrush")).Color;
+                Assert.Equal(name == "Dark", color.R > 128);
+            }
+
+            WpfFixture.Capture(window, "theme-dark");
+            Assert.Empty(Dialogs.Errors);
+        }
+        finally
+        {
+            settingsWindow.Close();
+            settings.Theme = Theme.System;
+        }
+
+        RadioButton GetButton(string name) => Find<RadioButton>(settingsWindow, button => button.Name == name);
+
+        // Looks at a pixel in the middle of the empty space below the text, as it was drawn last.
+        static bool IsDark(FrameworkElement element)
+        {
+            var bitmap = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(element);
+            var pixel = new byte[4];
+            bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth / 4, bitmap.PixelHeight - 20, 1, 1), pixel, 4, 0);
+            return pixel[0] < 128;
+        }
+    });
+
     [Theory]
     [InlineData("light")]
     [InlineData("dark")]
@@ -200,7 +253,7 @@ public sealed class IntegrationTests : WindowTests, IDisposable
         // The real Git, with a settings file of its own.
         string? original = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
         Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", Write("git-settings", "[diff]\n\ttool = vimdiff\n"));
-        var settings = new SettingsViewModel(Dialogs, _menu, new GitTool(Executable));
+        var settings = new SettingsViewModel(Dialogs, new Appearance(new SettingsFile(Path.Combine(Folder, "settings.json"))), _menu, new GitTool(Executable));
         var window = new SettingsWindow { DataContext = settings, ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light };
         window.Show();
         try

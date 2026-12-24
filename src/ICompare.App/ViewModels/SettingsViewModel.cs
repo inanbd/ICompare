@@ -3,15 +3,19 @@ using System.Security;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ICompare.App.Integration;
 using ICompare.Core.Integration;
+using ICompare.Core.Settings;
 
 namespace ICompare.App.ViewModels;
 
-/// <summary>Turns the connections to Explorer and Git on and off. Every change takes effect at once.</summary>
-public sealed partial class SettingsViewModel(IDialogs dialogs, ExplorerMenu explorer, GitTool git) : ObservableObject
+/// <summary>Changes the theme, and turns the connections to Explorer and Git on and off. Every change takes effect at once.</summary>
+public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appearance, ExplorerMenu explorer, GitTool git) : ObservableObject
 {
     // True while the properties are set to what is really the case, and not by the user.
     private bool _isShowing;
     private bool _isChangingGit;
+
+    [ObservableProperty]
+    public partial Theme Theme { get; set; } = appearance.Theme;
 
     [ObservableProperty]
     public partial bool IsInExplorer { get; set; }
@@ -34,6 +38,18 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, ExplorerMenu exp
     {
         ShowExplorer();
         await ShowGitAsync();
+    }
+
+    partial void OnThemeChanged(Theme value)
+    {
+        try
+        {
+            appearance.Choose(value);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            dialogs.ShowError($"The theme will not be remembered. {e.Message}");
+        }
     }
 
     partial void OnIsInExplorerChanged(bool value)

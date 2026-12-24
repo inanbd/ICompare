@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:settings="clr-namespace:ICompare.Core.Settings;assembly=ICompare.Core"
         xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance viewModels:SettingsViewModel}"
@@ -17,6 +18,15 @@
     </Window.Resources>
     <Border Padding="24,20">
         <StackPanel>
+            <TextBlock Text="Theme" />
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,18">
+                <RadioButton x:Name="LightButton" Content="Light" GroupName="Theme" Margin="0,0,24,0"
+                             IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.Light}}" />
+                <RadioButton x:Name="DarkButton" Content="Dark" GroupName="Theme" Margin="0,0,24,0"
+                             IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.Dark}}" />
+                <RadioButton x:Name="SystemButton" Content="Same as Windows" GroupName="Theme"
+                             IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.System}}" />
+            </StackPanel>
             <CheckBox x:Name="ExplorerBox" Content="Add ICompare to Explorer's right-click menu" IsChecked="{Binding IsInExplorer}" />
             <TextBlock Text="{Binding ExplorerText}" Style="{StaticResource Explanation}" />
             <CheckBox x:Name="GitBox" Content="Use ICompare for “git difftool” and “git mergetool”"
