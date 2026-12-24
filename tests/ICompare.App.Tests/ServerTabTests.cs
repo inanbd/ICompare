@@ -247,7 +247,8 @@ public sealed class ServerTabTests : WindowTests
     {
         WriteSite();
         Dialogs.ServerItem = new ServerItem("shop", Published, true);
-        viewModel.SelectedTab!.BrowseLeftServerCommand.Execute(null);
+        viewModel.SelectedTab!.ChangeKindCommand.Execute(TabKind.Text);
+        viewModel.SelectedTab.BrowseLeftServerCommand.Execute(null);
         var tab = Assert.IsType<FolderCompareViewModel>(viewModel.SelectedTab);
         Assert.Equal(("", Published), (Dialogs.ServerStart, tab.LeftPath));
 

@@ -17,17 +17,12 @@
         </Style>
     </UserControl.Style>
     <StackPanel>
-        <TextBlock Text="What do you want to compare?" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,8">
-            <RadioButton Content="Files" Margin="0,0,24,0" Command="{Binding ChangeKindCommand}" CommandParameter="{x:Static viewModels:TabKind.Text}"
-                         IsChecked="{Binding StartKind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Text}}" />
-            <RadioButton Content="Folders" Margin="0,0,24,0" Command="{Binding ChangeKindCommand}" CommandParameter="{x:Static viewModels:TabKind.Folders}"
-                         IsChecked="{Binding StartKind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Folders}}" />
-            <RadioButton Content="3-way merge" Command="{Binding ChangeKindCommand}" CommandParameter="{x:Static viewModels:TabKind.Merge}"
-                         IsChecked="{Binding StartKind, Mode=OneWay, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:TabKind.Merge}}" />
-        </StackPanel>
-        <TextBlock Text="{Binding StartHint}" Margin="0,0,0,16" TextAlignment="Center" TextWrapping="Wrap"
+        <TextBlock Text="{Binding StartTitle, Mode=OneTime}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding StartHint, Mode=OneWay}" Margin="0,12,0,16" TextAlignment="Center" TextWrapping="Wrap"
                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        <Button Content="{Binding StartLabel}" Style="{DynamicResource AccentButtonStyle}" HorizontalAlignment="Center" MinWidth="120" Command="{Binding CompareCommand}" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+            <Button Content="{Binding StartLabel, Mode=OneTime}" Style="{DynamicResource AccentButtonStyle}" MinWidth="120" Command="{Binding CompareCommand}" />
+            <Button Content="Back to the start page" Margin="8,0,0,0" Command="{Binding ChangeKindCommand}" CommandParameter="{x:Static viewModels:TabKind.Home}" />
+        </StackPanel>
     </StackPanel>
 </UserControl>

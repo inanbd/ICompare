@@ -1,0 +1,222 @@
+<UserControl x:Class="ICompare.App.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:HomeViewModel}"
+             x:Name="Self" Focusable="False" KeyDown="OnKeyDown">
+    <UserControl.Resources>
+        <CollectionViewSource x:Key="GroupedItems" Source="{Binding Items}">
+            <CollectionViewSource.GroupDescriptions>
+                <PropertyGroupDescription PropertyName="Group" />
+            </CollectionViewSource.GroupDescriptions>
+        </CollectionViewSource>
+
+        <!-- One kind of comparison: a large symbol with its name below. Files can be dropped on it. -->
+        <Style x:Key="Tile" TargetType="Button">
+            <Setter Property="Width" Value="140" />
+            <Setter Property="Margin" Value="4" />
+            <Setter Property="Padding" Value="8,14" />
+            <Setter Property="FontSize" Value="26" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            <Setter Property="AllowDrop" Value="True" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name, Mode=OneTime}" />
+            <Setter Property="AutomationProperties.HelpText" Value="{Binding Detail, Mode=OneTime}" />
+            <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+            <Setter Property="Command" Value="{Binding DataContext.ChooseCommand, ElementName=Self}" />
+            <Setter Property="CommandParameter" Value="{Binding}" />
+            <EventSetter Event="DragEnter" Handler="OnTileDragEnter" />
+            <EventSetter Event="DragLeave" Handler="OnTileDragLeave" />
+            <EventSetter Event="Drop" Handler="OnTileDrop" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Glyph, Mode=OneTime}" FontFamily="{StaticResource IconFont}" FontSize="{TemplateBinding FontSize}"
+                                           Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" />
+                                <TextBlock Text="{Binding Name, Mode=OneTime}" Margin="0,10,0,2" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="{Binding Detail, Mode=OneTime}" FontSize="12" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                            <!-- While files are dragged over it -->
+                            <Trigger Property="Tag" Value="Drop">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="MainTile" TargetType="Button" BasedOn="{StaticResource Tile}">
+            <Setter Property="Width" Value="190" />
+            <Setter Property="Padding" Value="8,20" />
+            <Setter Property="FontSize" Value="48" />
+        </Style>
+
+        <Style x:Key="PathLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Margin" Value="0,2,16,2" />
+        </Style>
+        <Style x:Key="PathText" TargetType="TextBlock">
+            <Setter Property="Grid.Column" Value="1" />
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="0,6,0,0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" MinWidth="180" MaxWidth="700" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition MinWidth="240" />
+        </Grid.ColumnDefinitions>
+
+        <!-- What was compared before -->
+        <DockPanel Margin="8,4,4,8">
+            <TextBlock DockPanel.Dock="Top" Text="Recent comparisons" FontWeight="SemiBold" Margin="8,0,0,6" />
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                <controls:IconButton DockPanel.Dock="Left" Glyph="&#xE738;" Label="Take the selected comparison off the list (Del)" Command="{Binding RemoveCommand}" Margin="0,0,4,0" />
+                <Grid>
+                    <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AllowDrop="False" VerticalContentAlignment="Center"
+                             AutomationProperties.Name="Search recent comparisons" KeyDown="OnSearchKeyDown" />
+                    <TextBlock Text="Search" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SearchText}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </DockPanel>
+            <Grid>
+                <ListBox x:Name="HistoryList" ItemsSource="{Binding Source={StaticResource GroupedItems}}" SelectedItem="{Binding Selected}" IsSynchronizedWithCurrentItem="False"
+                         AutomationProperties.Name="Recent comparisons" KeyDown="OnListKeyDown" MouseDoubleClick="OnListDoubleClick"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Name, Mode=OneTime}" Margin="8,8,0,4" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListBox.GroupStyle>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="8,4" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title, Mode=OneTime}" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type viewModels:HistoryItem}">
+                            <DockPanel Background="Transparent">
+                                <DockPanel.ToolTip>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Entry.Left, Mode=OneTime}" />
+                                        <TextBlock Text="{Binding Entry.Right, Mode=OneTime}" />
+                                    </StackPanel>
+                                </DockPanel.ToolTip>
+                                <TextBlock Text="{Binding Glyph, Mode=OneTime}" FontFamily="{StaticResource IconFont}" FontSize="14" Width="24" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title, Mode=OneTime}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Open" InputGestureText="Enter" FontWeight="SemiBold" Command="{Binding OpenCommand}" />
+                            <MenuItem Header="Edit the paths" Command="{Binding EditCommand}" />
+                            <Separator />
+                            <MenuItem Header="Take off the list" InputGestureText="Del" Command="{Binding RemoveCommand}" />
+                            <MenuItem Header="Clear the list…" Command="{Binding ClearCommand}" />
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                </ListBox>
+                <TextBlock Text="{Binding EmptyText}" Style="{StaticResource OptionalText}" Margin="16" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
+                           IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Grid>
+        </DockPanel>
+        <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Center" Background="Transparent" AutomationProperties.Name="Width of the list" />
+
+        <DockPanel Grid.Column="2" Margin="12,4,12,8">
+            <!-- The comparison that is selected on the left -->
+            <DockPanel DockPanel.Dock="Top" Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock DockPanel.Dock="Left" Text="{Binding Selected.Glyph}" FontFamily="{StaticResource IconFont}" FontSize="22" Margin="0,3,12,0"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                <StackPanel>
+                    <TextBlock x:Name="SelectedTitle" Text="{Binding Selected.Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Left" Style="{StaticResource PathLabel}" />
+                        <TextBlock Text="{Binding Selected.Entry.Left}" Style="{StaticResource PathText}" />
+                        <TextBlock Grid.Row="1" Text="Right" Style="{StaticResource PathLabel}" />
+                        <TextBlock Grid.Row="1" Text="{Binding Selected.Entry.Right}" Style="{StaticResource PathText}" />
+                    </Grid>
+                    <TextBlock Text="{Binding Selected.LastUsed}" Margin="0,6,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="Open" MinWidth="110" Style="{DynamicResource AccentButtonStyle}" Command="{Binding OpenCommand}" />
+                        <Button Content="Edit" MinWidth="110" Margin="8,0,0,0" ToolTip="Change the paths before comparing" Command="{Binding EditCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Everything that can be compared -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel VerticalAlignment="Center" Margin="0,24">
+                    <TextBlock Text="Drop files or folders on a symbol, or click one to begin" FontSize="15" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,16" />
+                    <ItemsControl ItemsSource="{x:Static viewModels:HomeViewModel.MainChoices}" Focusable="False" HorizontalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type viewModels:StartChoice}">
+                                <Button Style="{StaticResource MainTile}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{x:Static viewModels:HomeViewModel.OtherChoices}" Focusable="False" HorizontalAlignment="Center" Margin="0,8,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type viewModels:StartChoice}">
+                                <Button Style="{StaticResource Tile}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</UserControl>

@@ -98,6 +98,9 @@
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.Resources>
+                <DataTemplate DataType="{x:Type viewModels:HomeViewModel}">
+                    <views:HomeView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
+                </DataTemplate>
                 <DataTemplate DataType="{x:Type viewModels:TextCompareViewModel}">
                     <views:TextCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>

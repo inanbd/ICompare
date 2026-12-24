@@ -21,7 +21,7 @@
             <controls:IconButton Glyph="&#xE72A;" Label="Copy selected items to right (Alt+Right)" Command="{Binding CopyToRightCommand}" />
             <controls:IconButton Glyph="&#xE74D;" Label="Delete selected items on the side that was clicked last (Del)" Command="{Binding DeleteCommand}" />
             <Menu Background="Transparent" VerticalAlignment="Center" IsEnabled="{Binding HasSession}">
-                <MenuItem AutomationProperties.Name="Synchronise">
+                <MenuItem x:Name="SynchronizeMenu" AutomationProperties.Name="Synchronise">
                     <MenuItem.Header>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="15" VerticalAlignment="Center" />

@@ -78,7 +78,12 @@ public sealed class MainWindowTests(WpfFixture wpf) : WindowTests(wpf)
     /// <summary>Opens the main window, optionally with a comparison, and closes it after the test.</summary>
     private Task WithWindow(string? left, string? right, Func<MainWindow, TextCompareViewModel, Task> test) => ShowAsync(async (window, viewModel) =>
     {
-        if (left is not null && right is not null)
+        if (left is null || right is null)
+        {
+            viewModel.SelectedTab!.ChangeKindCommand.Execute(TabKind.Text);
+            await WpfFixture.SettleAsync();
+        }
+        else
         {
             viewModel.Open(Write("PriceCalculator.old.cs", left), Write("PriceCalculator.cs", right));
             await WpfFixture.WaitUntilAsync(() => viewModel.SelectedTab is { HasSession: true, IsBusy: false });
@@ -105,10 +110,12 @@ public sealed class MainWindowTests(WpfFixture wpf) : WindowTests(wpf)
     });
 
     [Fact]
-    public Task ShowsTheStartPage() => WithWindow(null, null, (window, tab) =>
+    public Task ShowsWhatToDoInAnEmptyTab() => WithWindow(null, null, (window, tab) =>
     {
         WpfFixture.Capture(window, "start");
         Assert.False(tab.CompareCommand.CanExecute(null));
+        tab.ChangeKindCommand.Execute(TabKind.Home);
+        Assert.IsType<HomeViewModel>(((MainViewModel)window.DataContext).SelectedTab);
         return Task.CompletedTask;
     });
 

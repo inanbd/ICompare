@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Servers;
+using ICompare.Core.Settings;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -28,13 +30,20 @@ public enum TabKind
 
     /// <summary>Two versions of a file and the base they started from.</summary>
     Merge,
+
+    /// <summary>The page of a new tab, where the user chooses one of the others.</summary>
+    Home,
 }
 
 /// <summary>What a tab can ask of the window it is in.</summary>
 public interface ITabs
 {
     /// <summary>Starts a comparison in a new tab, or in the current one if that is empty.</summary>
-    void Open(string left, string right);
+    /// <param name="isRemembered">False if the user will not look for it on the start page.</param>
+    void Open(string left, string right, bool isRemembered = true);
+
+    /// <summary>Lists a comparison on the start page.</summary>
+    void Remember(HistoryEntry comparison);
 
     /// <summary>Puts a tab of another kind in the place of this one. Keeps the paths.</summary>
     /// <param name="isChosen">True if the user wants this kind, whatever the files contain.</param>
@@ -101,10 +110,13 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     ];
 
     /// <summary>The kind of tab, without the difference between ways to show files.</summary>
-    public TabKind StartKind => Kind is TabKind.Folders or TabKind.Merge ? Kind : TabKind.Text;
+    public TabKind StartKind => Kind is TabKind.Folders or TabKind.Merge or TabKind.Home ? Kind : TabKind.Text;
 
     /// <summary>True if the user wants this kind of tab, whatever the files contain.</summary>
     public bool IsKindChosen { get; init; }
+
+    /// <summary>False if the comparison will not be listed on the start page.</summary>
+    public bool IsRemembered { get; set; } = true;
 
     /// <summary>The same as <see cref="Kind"/>. Setting it shows the files in another way.</summary>
     public TabKind FileView
@@ -118,8 +130,20 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
 
     public virtual bool IsEmpty => LeftPath.Length == 0 && RightPath.Length == 0;
 
-    /// <summary>What to do, on the page that is shown before there is something to compare.</summary>
-    public virtual string StartHint => "Choose both sides above, or drop two files or two folders here. ZIP and 7z archives open like folders. The network button finds files and folders on servers.";
+    /// <summary>What this tab is for, on the page that is shown before there is something to compare.</summary>
+    public string StartTitle => Kind switch
+    {
+        TabKind.Folders => "Compare two folders",
+        TabKind.Merge => "Merge two versions of a file",
+        TabKind.Table => "Compare two tables",
+        TabKind.Image => "Compare two pictures",
+        TabKind.Document => "Compare two documents",
+        TabKind.Hex => "Compare the bytes of two files",
+        _ => "Compare two files",
+    };
+
+    /// <summary>What to do, on the same page.</summary>
+    public virtual string StartHint => "Choose both sides above, or drop two files here. The network button finds files on servers.";
 
     public virtual string StartLabel => "Compare";
 
@@ -173,10 +197,27 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     /// <summary>Compares two paths of the right kind and shows the result.</summary>
     protected abstract Task OpenAsync(string left, string right);
 
-    protected virtual string GetTitle()
+    protected virtual string GetTitle() => IsEmpty ? "New comparison" : Describe(Kind, LeftPath, RightPath, "");
+
+    /// <summary>A short name for a comparison.</summary>
+    /// <param name="output">Where the result of a merge goes, or empty.</param>
+    internal static string Describe(TabKind kind, string leftPath, string rightPath, string output)
     {
-        string left = GetFileName(LeftPath), right = GetFileName(RightPath);
-        return IsEmpty ? "New comparison" : left == right ? left : $"{left} ↔ {right}";
+        string left = GetFileName(leftPath), right = GetFileName(rightPath);
+        if (kind == TabKind.Merge) return $"Merge: {(output.Length > 0 ? GetFileName(output) : leftPath.Length > 0 ? left : right)}";
+        return left == right ? left : $"{left} ↔ {right}";
+    }
+
+    /// <summary>What is needed to open the same comparison again.</summary>
+    protected virtual HistoryEntry CreateHistoryEntry() => new(Kind.ToString(), CleanPath(LeftPath), CleanPath(RightPath), IsKindChosen: IsKindChosen);
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+
+        // Every kind of tab announces it when files or folders have been opened. The paths are known by then.
+        if (e.PropertyName != nameof(HasSession) || !HasSession || !IsRemembered || NoFile.Is(LeftPath) || NoFile.Is(RightPath)) return;
+        tabs.Remember(CreateHistoryEntry() with { LastUsedUtc = DateTime.UtcNow });
     }
 
     /// <summary>Checks again which commands are possible.</summary>

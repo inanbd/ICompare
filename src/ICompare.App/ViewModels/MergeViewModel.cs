@@ -5,6 +5,7 @@ using ICompare.Core;
 using ICompare.Core.Editing;
 using ICompare.Core.Merge;
 using ICompare.Core.Servers;
+using ICompare.Core.Settings;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -128,8 +129,10 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs) : TextT
         if (paths.Count > 2) BasePath = paths[1];
     }
 
-    protected override string GetTitle() =>
-        IsEmpty ? "New merge" : $"Merge: {GetFileName(OutputPath.Length > 0 ? OutputPath : LeftPath.Length > 0 ? LeftPath : RightPath)}";
+    protected override string GetTitle() => IsEmpty ? "New merge" : Describe(Kind, LeftPath, RightPath, OutputPath);
+
+    protected override HistoryEntry CreateHistoryEntry() =>
+        base.CreateHistoryEntry() with { Base = NoFile.Is(BasePath) ? "" : CleanPath(BasePath), Output = CleanPath(OutputPath) };
 
     protected override async Task OpenAsync(string left, string right)
     {

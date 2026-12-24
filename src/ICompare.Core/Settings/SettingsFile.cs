@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using ICompare.Core.Servers;
 
 namespace ICompare.Core.Settings;
@@ -24,13 +22,7 @@ public sealed record UserSettings
 /// <summary>Remembers the settings of the user.</summary>
 public sealed class SettingsFile(string path)
 {
-    private static readonly Lock Gate = new();
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
-    };
+    private readonly JsonFile<UserSettings> _file = new(path);
 
     /// <summary>The file of the current user.</summary>
     public static SettingsFile Default { get; } =
@@ -42,40 +34,12 @@ public sealed class SettingsFile(string path)
     /// <summary>Returns the usual settings if there are none, or if they cannot be read.</summary>
     public UserSettings Read()
     {
-        try
-        {
-            using var file = File.OpenRead(path);
-            var settings = JsonSerializer.Deserialize<UserSettings>(file, Options) ?? new UserSettings();
-            return settings with { Servers = [.. (settings.Servers ?? []).Where(server => server is { Address: not null, User: not null, KeyFile: not null })] };
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return new UserSettings();
-        }
+        var settings = _file.Read();
+        return settings with { Servers = [.. (settings.Servers ?? []).Where(server => server is { Address: not null, User: not null, KeyFile: not null })] };
     }
 
     /// <summary>Changes some of the settings and keeps the others.</summary>
     /// <exception cref="IOException">The settings cannot be saved.</exception>
     /// <exception cref="UnauthorizedAccessException">The settings cannot be saved.</exception>
-    public void Change(Func<UserSettings, UserSettings> change)
-    {
-        lock (Gate) Write(change(Read()));
-    }
-
-    private void Write(UserSettings settings)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-
-        // Another window can read them at the same time, and must not see half of them.
-        string temporary = $"{path}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(settings, Options));
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-    }
+    public void Change(Func<UserSettings, UserSettings> change) => _file.Change(settings => change(settings));
 }

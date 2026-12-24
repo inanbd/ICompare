@@ -18,28 +18,14 @@ public partial class ServerWindow : Window
         browser.Chosen += (_, _) => DialogResult = true;
         browser.PropertyChanged += (_, e) =>
         {
-            // The selection follows a moment later.
-            if (e.PropertyName == nameof(browser.IsBusy) && browser is { IsBusy: false, Rows.Count: > 0 }) Dispatcher.BeginInvoke(FocusList, DispatcherPriority.Loaded);
+            // Lets the user go on with the arrow keys. The selection follows a moment later.
+            if (e.PropertyName == nameof(browser.IsBusy) && browser is { IsBusy: false, Rows.Count: > 0 }) Dispatcher.BeginInvoke(FileList.FocusSelected, DispatcherPriority.Loaded);
         };
         Loaded += async (_, _) =>
         {
             AddressBox.Focus();
             await browser.StartAsync();
         };
-    }
-
-    /// <summary>Lets the user go on with the arrow keys in a folder that was just opened.</summary>
-    private void FocusList()
-    {
-        ListBoxItem? item = null;
-        if (FileList.SelectedItem is { } selected)
-        {
-            FileList.ScrollIntoView(selected);
-            FileList.UpdateLayout();
-            item = FileList.ItemContainerGenerator.ContainerFromItem(selected) as ListBoxItem;
-        }
-
-        ((UIElement?)item ?? FileList).Focus();
     }
 
     private void OnAddressKeyDown(object sender, KeyEventArgs e)
@@ -55,8 +41,7 @@ public partial class ServerWindow : Window
 
     private void OnListDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        // Not on the scroll bar or below the last item.
-        if (ItemsControl.ContainerFromElement(FileList, (DependencyObject)e.OriginalSource) is ListBoxItem) Run(_browser.OpenRowCommand);
+        if (FileList.HasItemAt(e)) Run(_browser.OpenRowCommand);
     }
 
     private static bool Run(ICommand command)

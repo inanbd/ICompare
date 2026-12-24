@@ -7,15 +7,27 @@ using ICompare.App.Controls;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
+using ICompare.Core.Settings;
 
 namespace ICompare.App.Tests;
 
 /// <summary>Base for tests that need the main window and a folder with files.</summary>
-public abstract class WindowTests(WpfFixture wpf) : IDisposable
+public abstract class WindowTests : IDisposable
 {
+    private readonly WpfFixture _wpf;
+
+    protected WindowTests(WpfFixture wpf)
+    {
+        _wpf = wpf;
+        History = new History(Path.Combine(Folder, "settings", "history.json"));
+    }
+
     protected string Folder { get; } = Directory.CreateTempSubdirectory("icompare-ui").FullName;
 
     private protected FakeDialogs Dialogs { get; } = new();
+
+    /// <summary>What the start page lists. Not the one of the user who runs the tests.</summary>
+    private protected History History { get; }
 
     public virtual void Dispose()
     {
@@ -32,12 +44,12 @@ public abstract class WindowTests(WpfFixture wpf) : IDisposable
     }
 
     /// <summary>Runs a test on the thread of the app.</summary>
-    protected Task RunAsync(Func<Task> test) => wpf.RunAsync(test);
+    protected Task RunAsync(Func<Task> test) => _wpf.RunAsync(test);
 
     /// <summary>Opens the main window and closes it after the test.</summary>
     private protected Task ShowAsync(Func<MainWindow, MainViewModel, Task> test) => RunAsync(async () =>
     {
-        var viewModel = new MainViewModel(Dialogs, new RecycleBin());
+        var viewModel = new MainViewModel(Dialogs, new RecycleBin(), History);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
         try

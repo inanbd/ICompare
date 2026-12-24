@@ -20,7 +20,7 @@ public partial class App : Application
         new Appearance(SettingsFile.Default).Apply();
         ServerPool.Book = new ServerBook(SettingsFile.Default, new WindowsPasswords());
         ServerPool.SignIn = new SignInDialogs(Dispatcher);
-        var viewModel = new MainViewModel(new Dialogs(), new RecycleBin());
+        var viewModel = new MainViewModel(new Dialogs(), new RecycleBin(), History.Default);
         MainWindow = new MainWindow { DataContext = viewModel };
         MainWindow.Show();
         viewModel.Start(request);

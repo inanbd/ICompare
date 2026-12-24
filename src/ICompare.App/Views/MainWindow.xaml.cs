@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         tab.Drop(paths, e.GetPosition(this).X / ActualWidth);
     }
 
-    private static string[] GetPaths(DragEventArgs e) =>
+    /// <summary>The files and folders that are dragged.</summary>
+    internal static string[] GetPaths(DragEventArgs e) =>
         e.Data.GetData(DataFormats.FileDrop) is string[] paths ? [.. paths.Where(Path.Exists)] : [];
 }

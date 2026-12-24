@@ -8,6 +8,7 @@ using ICompare.Core;
 using ICompare.Core.Folders;
 using ICompare.Core.Integration;
 using ICompare.Core.Servers;
+using ICompare.Core.Settings;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -20,6 +21,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 
     private readonly IDialogs _dialogs;
     private readonly IRecycleBin _recycleBin;
+    private readonly History _history;
 
     // Which tab a tab was opened from, to go back there when it is closed.
     private readonly ConditionalWeakTable<ComparisonViewModel, ComparisonViewModel> _openers = [];
@@ -30,10 +32,11 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     // The tab that waits for a second item, and since when.
     private (ComparisonViewModel Tab, string Path, long Time)? _added;
 
-    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin)
+    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history)
     {
         _dialogs = dialogs;
         _recycleBin = recycleBin;
+        _history = history;
         AddTab();
     }
 
@@ -64,9 +67,11 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         }
         else if (request.Action == StartAction.Open && request.Left.Length + request.Right.Length > 0)
         {
-            if (request.ReadsContents && IsFolder(request.Left) && SelectedTab is { IsEmpty: true, StartKind: TabKind.Text } tab) Replace(tab, TabKind.Folders);
+            if (request.ReadsContents && IsFolder(request.Left) && SelectedTab is { IsEmpty: true, StartKind: TabKind.Text or TabKind.Home } tab) Replace(tab, TabKind.Folders);
             if (request.ReadsContents && SelectedTab is FolderCompareViewModel { IsEmpty: true } folders) folders.Mode = FolderCompareMode.Contents;
-            Open(request.Left, request.Right);
+
+            // That is how Git asks for it, with copies of files that will be gone soon.
+            Open(request.Left, request.Right, isRemembered: !request.ReadsContents);
         }
     }
 
@@ -99,26 +104,32 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         if (SelectedTab is not { IsEmpty: true }) AddTab();
         var tab = SelectedTab as MergeViewModel ?? (MergeViewModel)Replace(SelectedTab!, TabKind.Merge)!;
         (tab.LeftPath, tab.RightPath, tab.OutputPath) = (request.Left, request.Right, request.Output);
+        tab.IsRemembered = false;
         if (!NoFile.Is(request.Base)) tab.BasePath = request.Base;
         _requestedMerge = (tab, request.Output);
         if (tab.CompareCommand.CanExecute(null)) tab.CompareCommand.Execute(null);
     }
 
     /// <summary>Starts a comparison in the current tab if it is empty, or else in a new one.</summary>
-    public void Open(string left, string right)
+    public void Open(string left, string right, bool isRemembered = true)
     {
-        if (SelectedTab is not { IsEmpty: true, Kind: not TabKind.Merge }) Insert(CreateTab(TabKind.Text));
-        SelectedTab!.LeftPath = left;
+        if (SelectedTab is HomeViewModel home) Replace(home, TabKind.Text);
+        else if (SelectedTab is not { IsEmpty: true, Kind: not TabKind.Merge }) Insert(CreateTab(TabKind.Text));
+        SelectedTab!.IsRemembered = isRemembered;
+        SelectedTab.LeftPath = left;
         SelectedTab.RightPath = right;
         if (left.Length > 0 && right.Length > 0) SelectedTab.CompareCommand.Execute(null);
     }
+
+    public void Remember(HistoryEntry comparison) => _history.Add(comparison);
 
     public ComparisonViewModel? Replace(ComparisonViewModel tab, TabKind kind, bool isChosen = false)
     {
         int index = Tabs.IndexOf(tab);
         if (index < 0) return null;
         var other = CreateTab(kind, isChosen);
-        (other.LeftPath, other.RightPath) = (tab.LeftPath, tab.RightPath);
+        other.IsRemembered = tab.IsRemembered;
+        if (kind != TabKind.Home) (other.LeftPath, other.RightPath) = (tab.LeftPath, tab.RightPath);
         bool wasSelected = SelectedTab == tab;
         if (_openers.TryGetValue(tab, out var opener)) _openers.Add(other, opener);
         Tabs[index] = other;
@@ -127,12 +138,13 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         return other;
     }
 
-    /// <summary>Adds an empty tab of the same kind as the current one.</summary>
+    /// <summary>Adds a tab with the start page.</summary>
     [RelayCommand]
-    private void AddTab() => Insert(CreateTab(SelectedTab?.StartKind ?? TabKind.Text));
+    private void AddTab() => Insert(CreateTab(TabKind.Home));
 
     private ComparisonViewModel CreateTab(TabKind kind, bool isChosen = false) => kind switch
     {
+        TabKind.Home => new HomeViewModel(_dialogs, this, _history),
         TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin) { IsKindChosen = isChosen },
         TabKind.Merge => new MergeViewModel(_dialogs, this),
         TabKind.Hex => new HexCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },

@@ -60,6 +60,17 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     public override bool HasSession => Browser is not null;
 
+    public override string StartHint => "Choose both sides above, or drop two folders here. ZIP and 7z archives open like folders. The network button finds folders on servers."
+        + (OffersSynchronizing ? " Then you choose how to synchronise, and see everything that will be copied or deleted before it happens." : "");
+
+    /// <summary>True if the user came here to synchronise, and is asked how as soon as the folders are compared.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StartHint))]
+    public partial bool OffersSynchronizing { get; set; }
+
+    /// <summary>Raised when it is time to choose how to synchronise.</summary>
+    public event EventHandler? SynchronizingOffered;
+
     /// <summary>What kind of archive the left side is. Empty if it is a folder.</summary>
     public string LeftDescription => Describe(CompareSide.Left);
 
@@ -159,6 +170,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         await CompareContentsAsync(opened);
         if (isFirst && opened == Browser && opened is { SelectedCount: 0, CurrentRow: 0 }) opened.ExpandDifferences(MaxRowsToOpen);
         if (opened == Browser && !IsComparing) await CompareAgainAsync();
+        if (!OffersSynchronizing || opened != Browser || IsComparing || IsBusy) return;
+        OffersSynchronizing = false;
+        SynchronizingOffered?.Invoke(this, EventArgs.Empty);
     }
 
     private FolderCompareOptions GetOptions() => new() { Mode = Mode, Filter = Filter.Trim() };
@@ -238,7 +252,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         else
         {
             _opened.Add(item);
-            Tabs.Open(GetPath(CompareSide.Left), GetPath(CompareSide.Right));
+            Tabs.Open(GetPath(CompareSide.Left), GetPath(CompareSide.Right), isRemembered: false);
         }
 
         string GetPath(CompareSide side) => item.Exists(side) ? item.GetPath(side) : NoFile.Path;

@@ -16,9 +16,24 @@ public partial class FolderCompareView : UserControl
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (e.OldValue is FolderCompareViewModel old) old.PropertyChanged -= OnViewModelChanged;
-        if (e.NewValue is FolderCompareViewModel current) current.PropertyChanged += OnViewModelChanged;
+        if (e.OldValue is FolderCompareViewModel old)
+        {
+            old.PropertyChanged -= OnViewModelChanged;
+            old.SynchronizingOffered -= OnSynchronizingOffered;
+        }
+
+        if (e.NewValue is FolderCompareViewModel current)
+        {
+            current.PropertyChanged += OnViewModelChanged;
+            current.SynchronizingOffered += OnSynchronizingOffered;
+        }
     }
+
+    // After the rows have got the focus, or the menu would close again.
+    private void OnSynchronizingOffered(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+    {
+        if (IsVisible) SynchronizeMenu.IsSubmenuOpen = true;
+    }, DispatcherPriority.Input);
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {

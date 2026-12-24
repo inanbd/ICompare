@@ -331,12 +331,10 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
     [Fact]
     public Task StartsOnTheStartPage() => ShowAsync(async (window, viewModel) =>
     {
-        var merge = Find<RadioButton>(window, button => Equals(button.Content, "3-way merge"));
-        merge.Command.Execute(merge.CommandParameter);
+        viewModel.SelectedTab!.ChangeKindCommand.Execute(TabKind.Merge);
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "start-merge");
         var tab = Assert.IsType<MergeViewModel>(viewModel.SelectedTab);
-        Assert.True(Find<RadioButton>(window, button => Equals(button.Content, "3-way merge")).IsChecked);
         Assert.False(tab.CompareCommand.CanExecute(null));
 
         // Three files at once are left, base and right. Single ones go to the box they were dropped on.
@@ -356,7 +354,7 @@ public sealed class MergeTabTests(WpfFixture wpf) : WindowTests(wpf)
 
         // Folders and files opened from elsewhere get their own tab.
         viewModel.AddTabCommand.Execute(null);
-        Assert.Equal(TabKind.Merge, viewModel.SelectedTab.Kind);
+        viewModel.SelectedTab.ChangeKindCommand.Execute(TabKind.Merge);
         viewModel.Open(left, middle);
         Assert.Equal((TabKind.Text, 3), (viewModel.SelectedTab.Kind, viewModel.Tabs.Count));
         await WpfFixture.WaitUntilAsync(() => !viewModel.SelectedTab.IsBusy);
