@@ -43,6 +43,10 @@
                     <MenuItem Header="Mirror to left: make left exactly like right" Command="{Binding SynchronizeCommand}" CommandParameter="{x:Static folders:SyncMode.MirrorToLeft}" />
                 </MenuItem>
             </Menu>
+            <StackPanel Orientation="Horizontal">
+                <controls:IconButton x:Name="UndoButton" Glyph="&#xE7A7;" Label="{Binding UndoText}" Command="{Binding UndoCommand}" Margin="0" />
+                <controls:IconButton x:Name="UndoHistoryButton" Glyph="&#xE70D;" Label="Undo history" FontSize="9" Padding="5,8" Margin="0" Command="{Binding ShowUndoHistoryCommand}" />
+            </StackPanel>
             <Border Style="{StaticResource Divider}" />
             <controls:IconButton Glyph="&#xE70D;" Content="All" Label="Open all folders" IsEnabled="{Binding HasSession}" Command="{Binding ExpandAllCommand}" />
             <controls:IconButton Glyph="&#xE76C;" Content="All" Label="Close all folders" IsEnabled="{Binding HasSession}" Command="{Binding CollapseAllCommand}" />
@@ -56,8 +60,8 @@
                 <ComboBox ItemsSource="{x:Static viewModels:FolderCompareViewModel.Modes}"
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Mode}"
                           MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="How to compare files" />
-                <TextBlock Text="Filter" Margin="0,0,6,0" VerticalAlignment="Center" />
-                <TextBox x:Name="FilterBox" Width="160" Margin="0,2,12,2" VerticalAlignment="Center" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
+                <TextBlock Text="&#xE71C;" FontFamily="{StaticResource IconFont}" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Name filter" />
+                <TextBox x:Name="FilterBox" Width="130" Margin="0,2,12,2" VerticalAlignment="Center" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
                          AutomationProperties.Name="Name filter" KeyDown="OnFilterKeyDown" LostKeyboardFocus="OnFilterLostFocus">
                     <TextBox.ToolTip>
                         <TextBlock>*.cs;*.xaml compares only these files.<LineBreak />-bin;-*.tmp leaves these files and folders out.<LineBreak />Press Enter to apply.</TextBlock>

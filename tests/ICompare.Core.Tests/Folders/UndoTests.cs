@@ -142,7 +142,7 @@ public sealed class UndoTests : IDisposable
         Assert.Empty(Names(CompareSide.Left));
         var entry = store.Read()[0];
         Assert.Equal((1, 1), (entry.Files, entry.Folders));
-        Assert.Contains(new UndoLine(UndoKind.File, target, true, false, origin), store.ReadLines(entry));
+        Assert.Contains(new UndoLine(UndoKind.File, Path.GetFullPath(target), true, false, Path.GetFullPath(origin)), store.ReadLines(entry));
 
         // Something new in the old place is not overwritten, and nothing gets lost.
         _folders.Write(CompareSide.Left, "sub/a.txt", "in the way");

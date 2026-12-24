@@ -69,7 +69,13 @@ internal sealed class Dialogs : IDialogs
         MessageBox.Show($"{message}\n\n{action}", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
             == MessageBoxResult.Yes;
 
-    public bool Ask(QuestionViewModel question) => new QuestionWindow { DataContext = question, Owner = Application.Current.MainWindow }.ShowDialog() == true;
+    public bool Ask(QuestionViewModel question)
+    {
+        Window window = question is UndoHistoryViewModel ? new UndoWindow() : new QuestionWindow();
+        window.DataContext = question;
+        window.Owner = Application.Current.MainWindow;
+        return window.ShowDialog() == true;
+    }
 
     public SaveChoice AskToSave(string message) =>
         MessageBox.Show(message, Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning) switch

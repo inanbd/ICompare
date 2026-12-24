@@ -8,6 +8,7 @@ using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
+using ICompare.Core.Folders;
 using ICompare.Core.Settings;
 using ICompare.Core.Tests.Updates;
 using ICompare.Core.Updates;
@@ -23,6 +24,7 @@ public abstract class WindowTests : IDisposable
     {
         _wpf = wpf;
         History = new History(Path.Combine(Folder, "settings", "history.json"));
+        Undo = new UndoStore(Path.Combine(Folder, "settings", "undo"));
         Settings = new SettingsFile(Path.Combine(Folder, "settings", "settings.json"));
         Update = CreateUpdate("1.0.0", Installation);
     }
@@ -33,6 +35,8 @@ public abstract class WindowTests : IDisposable
 
     /// <summary>What the start page lists. Not the one of the user who runs the tests.</summary>
     private protected History History { get; }
+
+    private protected UndoStore Undo { get; }
 
     private protected SettingsFile Settings { get; }
 
@@ -66,7 +70,7 @@ public abstract class WindowTests : IDisposable
     /// <summary>Opens the main window and closes it after the test.</summary>
     private protected Task ShowAsync(Func<MainWindow, MainViewModel, Task> test) => RunAsync(async () =>
     {
-        var viewModel = new MainViewModel(Dialogs, new RecycleBin(), History, Settings, Update);
+        var viewModel = new MainViewModel(Dialogs, new RecycleBin(), History, Undo, Settings, Update);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
         try

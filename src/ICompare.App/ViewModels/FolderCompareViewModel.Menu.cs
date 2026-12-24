@@ -249,7 +249,7 @@ public sealed partial class FolderCompareViewModel
         await RunPlanAsync($"{verb} to a folder", verb, "There is nothing to do. The files are already there.", async cancellationToken =>
         {
             var transfer = await session.PrepareTransferAsync(items, side, folder, isMove, cancellationToken);
-            return new PlanJob(transfer.Plan, (progress, token) => session.RunAsync(transfer, recycleBin, progress, token), CountHidden(items, side), transfer.Folder);
+            return new PlanJob(transfer.Plan, (progress, token, undo) => session.RunAsync(transfer, recycleBin, progress, token, undo), CountHidden(items, side), transfer.Folder);
         });
 
         // The new files can be in what is compared here.
@@ -267,7 +267,8 @@ public sealed partial class FolderCompareViewModel
         if (!Dialogs.Ask(question)) return;
         await RunAsync(async (_, cancellationToken) =>
         {
-            GoTo(browser, await browser.Session.RenameAsync(item, side, question.Name.Trim(), cancellationToken), side);
+            string name = question.Name.Trim(), title = $"Rename “{item.GetName(side)}” to “{name}”";
+            GoTo(browser, await RecordAsync(title, undo => browser.Session.RenameAsync(item, side, name, cancellationToken, undo)), side);
         });
     }
 
@@ -285,7 +286,8 @@ public sealed partial class FolderCompareViewModel
         if (!Dialogs.Ask(question)) return;
         await RunAsync(async (_, cancellationToken) =>
         {
-            GoTo(browser, await browser.Session.CreateFolderAsync(parent, side, question.Name.Trim(), cancellationToken), side);
+            string name = question.Name.Trim();
+            GoTo(browser, await RecordAsync($"New folder “{name}”", undo => browser.Session.CreateFolderAsync(parent, side, name, cancellationToken, undo)), side);
         });
     }
 
@@ -304,7 +306,7 @@ public sealed partial class FolderCompareViewModel
         var question = new AttributesViewModel(DescribeSelection(), [.. items.Select(item => item.GetDetails(side).Attributes)], HasFolders);
         if (!Dialogs.Ask(question)) return;
         var (set, cleared) = question.GetChange();
-        await ChangeDetailsAsync(question.IncludesContents, items, (all, cancellationToken) => session.SetAttributesAsync(all, side, set, cleared, cancellationToken));
+        await ChangeDetailsAsync("Change attributes", question.IncludesContents, items, (all, cancellationToken, undo) => session.SetAttributesAsync(all, side, set, cleared, cancellationToken, undo));
     }
 
     private bool CanChangeAttributes() => HasSelection && Browser!.Session.HasAttributes(ActiveSide);
@@ -316,16 +318,17 @@ public sealed partial class FolderCompareViewModel
         bool hasOtherSide = FolderCompareSession.WithContents(items).Any(item => item.Exists(Opposite(side)));
         var question = new DateViewModel(DescribeSelection(), items[0].GetDetails(side).ModifiedUtc.ToLocalTime(), HasFolders, hasOtherSide);
         if (!Dialogs.Ask(question)) return;
-        await ChangeDetailsAsync(question.IncludesContents, items, (all, cancellationToken) => session.SetDatesAsync(all, side, question.GetModifiedUtc(), cancellationToken));
+        await ChangeDetailsAsync("Change the date", question.IncludesContents, items, (all, cancellationToken, undo) => session.SetDatesAsync(all, side, question.GetModifiedUtc(), cancellationToken, undo));
     }
 
     private string DescribeSelection() => SingleItem is { } item ? item.GetPath(ActiveSide) : $"{FolderTexts.Count(SelectedItems.Count, "item")} on the {Name(ActiveSide)}";
 
     private async Task ChangeDetailsAsync(
-        bool includesContents, IReadOnlyList<FolderItem> items, Func<IEnumerable<FolderItem>, CancellationToken, Task<IReadOnlyList<PlanProblem>>> change)
+        string title, bool includesContents, IReadOnlyList<FolderItem> items, Func<IEnumerable<FolderItem>, CancellationToken, UndoRecorder, Task<IReadOnlyList<PlanProblem>>> change)
     {
         IReadOnlyList<PlanProblem>? problems = null;
-        await RunAsync(async (_, cancellationToken) => problems = await change(includesContents ? FolderCompareSession.WithContents(items) : items, cancellationToken));
+        var all = includesContents ? FolderCompareSession.WithContents(items) : items;
+        await RunAsync(async (_, cancellationToken) => problems = await RecordAsync(title, undo => change(all, cancellationToken, undo)));
         if (problems is not null) Report("Done", problems);
     }
 

@@ -106,8 +106,13 @@ Binary files are only shown. They cannot be edited here.
 
 Nothing on disk is changed without a preview of every step. Each file is checked again right before it is
 replaced or deleted, and left alone if it changed after the comparison. Deleted files go to the Recycle Bin.
-Replaced files do not, and drives without a Recycle Bin delete for good; the preview warns about both.
-Links are compared by their target and never followed.
+The old versions of replaced files, and of files that are deleted where there is no Recycle Bin, are kept for seven
+days, so that this can be undone. Links are compared by their target and never followed.
+
+Ctrl+Z takes back the last action in the two folders: copying, moving, deleting, synchronising, renaming, new folders,
+dates and attributes. The small arrow next to the undo button lists everything that was done in the last seven days, in
+all folders, and any of it can be undone, also after ICompare was closed. Files that were changed since then are left
+alone and reported. Links that were deleted cannot be restored, and neither can files once the Recycle Bin is empty.
 
 ### ZIP and 7z archives
 
@@ -137,8 +142,8 @@ that lead out of the folder, are never written to disk. To compare the bytes of 
 Before the first connection to an SFTP server, ICompare shows its key, and it warns you if the key ever changes. Servers
 that you know from OpenSSH are trusted already. Passwords are kept only if you tick the box, in the Credential Manager of
 Windows, and never in settings, addresses or messages. A file is uploaded under another name first and takes the place of
-the old one only when it is complete. Servers have no Recycle Bin, so the preview warns before anything is deleted there.
-SFTP servers do not tell whether two files are the same, so *Contents of all files* has to download them.
+the old one only when it is complete. Servers have no Recycle Bin, so old versions are downloaded before they are
+replaced or deleted, unless you turn that off in the preview. SFTP servers do not tell whether two files are the same, so *Contents of all files* has to download them.
 
 ### 3-way merge
 

@@ -112,12 +112,25 @@ public sealed class ServerTabTests : WindowTests
         AssertNoErrors();
         var plan = Assert.Single(Dialogs.Plans);
         Assert.Contains("Delete 1 file and 1 folder on the right.", plan.Facts);
-        Assert.Contains("There is no Recycle Bin for these files. What is deleted cannot be restored.", plan.Warnings);
+        Assert.Contains("will first be copied to this computer", plan.UndoText);
+        Assert.Equal((true, false), (plan.IsUndoable, plan.LosesData));
         Assert.Contains($"Replace on right: js{Path.DirectorySeparatorChar}cart.js", Dialogs.Steps.Select(step => step.Replace('/', Path.DirectorySeparatorChar)));
         Assert.Equal("6 the same", tab.SummaryText);
         Assert.DoesNotContain("news/", _server.Files.Read("/var/www/shop").Keys);
         Assert.Equal("export default 0.1;\n", _server.Files.Read("/var/www/shop")["js/discount.js"].Text);
         Assert.Single(_user.Requests);
+
+        // The old versions were downloaded, so everything on the server can be put back.
+        await tab.UndoCommand.ExecuteAsync(null);
+        AssertNoErrors();
+        Assert.Equal("Undone: Make the right side like the left side", tab.Notice);
+        Assert.Equal("2 different, 1 only on the left, 2 only on the right, 3 the same", tab.SummaryText);
+        Assert.Contains("news/", _server.Files.Read("/var/www/shop").Keys);
+
+        // Without the old versions, the user is warned.
+        plan.IsUndoable = false;
+        Assert.Contains("There is no Recycle Bin for these files. What is deleted cannot be restored.", plan.Warnings);
+        Assert.True(plan.LosesData);
     });
 
     [Fact]

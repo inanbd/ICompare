@@ -117,7 +117,8 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var preview = Dialogs.Plans[1];
         Assert.Equal(["Copy 3 files (55 bytes) to the right."], preview.Facts);
         Assert.Contains("1 existing file will be replaced, 1 of them newer", Assert.Single(preview.Warnings));
-        Assert.True(preview.LosesData);
+        Assert.Equal((true, true, false), (preview.HasOldVersions, preview.IsUndoable, preview.LosesData));
+        Assert.StartsWith("Keep the old versions for 7 days, so that this can be undone (", preview.UndoText);
         Assert.Equal(
             [@"New folder on right: src\Legacy", @"Copy to right: src\Legacy\OldOrder.cs", @"Copy to right: src\Legacy\OldTotals.cs", @"Replace on right: src\Orders\PriceCalculator.cs"],
             Dialogs.Steps);
@@ -152,8 +153,119 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         // Windows keeps the contents under another name that starts with $R.
         string bin = Path.Combine(Path.GetPathRoot(Folder)!, "$Recycle.Bin", WindowsIdentity.GetCurrent().User!.Value);
         string recycled = Assert.Single(Directory.GetFiles(bin, "$R*.txt"), path => File.ReadAllText(path) == marker);
-        File.Delete(recycled);
-        File.Delete(Path.Combine(bin, Path.GetFileName(recycled).Replace("$R", "$I")));
+
+        // From there, undo brings them back.
+        Assert.Equal("This can be undone for 7 days.", Dialogs.Plans[0].UndoText);
+        await tab.UndoCommand.ExecuteAsync(null);
+        AssertNoErrors();
+        Assert.Equal(marker, File.ReadAllText(Path.Combine(RightRoot, "src", "unique.txt")));
+        Assert.Equal((false, false), (File.Exists(recycled), File.Exists(Path.Combine(bin, Path.GetFileName(recycled).Replace("$R", "$I")))));
+        Assert.Equal(ItemStatus.RightOnly, Find(tab, "unique.txt").Status);
+        Assert.True(Find(tab, "Program.cs").Exists(CompareSide.Right));
+    });
+
+    /// <summary>Every file and folder on both sides.</summary>
+    private string ReadSides() => string.Join('\n', new[] { LeftRoot, RightRoot }.SelectMany(root => new DirectoryInfo(root).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+        .OrderBy(info => info.FullName, StringComparer.Ordinal)
+        .Select(info => info is FileInfo ? $"{info.FullName} {info.LastWriteTimeUtc:O} {File.ReadAllText(info.FullName)}" : info.FullName));
+
+    [Fact]
+    public Task UndoesWhatWasDoneInFolders() => WithProject(async (window, _, tab) =>
+    {
+        WriteSide(CompareSide.Right, "extra/deep/a.txt", "1");
+        await tab.CompareCommand.ExecuteAsync(null);
+        string before = ReadSides(), summary = tab.SummaryText;
+        Assert.False(tab.UndoCommand.CanExecute(null));
+        Assert.Equal("Undo (Ctrl+Z)", tab.UndoText);
+
+        var surface = Find<FolderSurface>(window);
+        await WpfFixture.SettleAsync();
+        Click(surface, tab, "PriceCalculator.cs", CompareSide.Left);
+        await tab.CopyToRightCommand.ExecuteAsync(null);
+        Click(surface, tab, "LICENSE", CompareSide.Left);
+        Dialogs.Answer = question => ((NameViewModel)question).Name = "LICENCE.txt";
+        await tab.RenameCommand.ExecuteAsync(null);
+        await tab.SynchronizeCommand.ExecuteAsync(SyncMode.MirrorToRight);
+        AssertNoErrors();
+        Assert.DoesNotContain("different", tab.SummaryText);
+        Assert.StartsWith("Undo: Make the right side like the left side, today at ", tab.UndoText);
+        await WpfFixture.SettleAsync();
+        WpfFixture.Capture(window, "folders-undo");
+
+        // Ctrl+Z goes back step by step, but only if the user agrees.
+        var key = window.InputBindings.OfType<KeyBinding>().Single(binding => binding.Key == Key.Z);
+        string changed = ReadSides();
+        Dialogs.Confirms = false;
+        key.Command.Execute(null);
+        Assert.Equal(changed, ReadSides());
+        Dialogs.Confirms = true;
+        foreach (string next in new[] { "Undo: Rename “LICENSE” to “LICENCE.txt”, ", "Undo: Copy to the right, ", "Undo (Ctrl+Z)" })
+        {
+            key.Command.Execute(null);
+            await WpfFixture.WaitUntilAsync(() => tab is { IsBusy: false, IsComparing: false } && tab.UndoText.StartsWith(next, StringComparison.Ordinal));
+            AssertNoErrors();
+        }
+
+        Assert.Equal(before, ReadSides());
+        Assert.Equal(summary, tab.SummaryText);
+        Assert.False(key.Command.CanExecute(null));
+    });
+
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public Task ListsWhatCanBeUndone(string theme) => WithProject(async (window, _, tab) =>
+    {
+        window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
+        await WpfFixture.SettleAsync();
+        var surface = Find<FolderSurface>(window);
+        Click(surface, tab, "LICENSE", CompareSide.Left);
+        Dialogs.Answer = question => ((NameViewModel)question).Name = "LICENCE.txt";
+        await tab.RenameCommand.ExecuteAsync(null);
+        await tab.UndoCommand.ExecuteAsync(null);
+        Click(surface, tab, "PriceCalculator.cs", CompareSide.Left);
+        await tab.CopyToRightCommand.ExecuteAsync(null);
+        await tab.SynchronizeCommand.ExecuteAsync(SyncMode.MirrorToRight);
+        AssertNoErrors();
+
+        var history = new UndoHistoryViewModel(Undo, Dialogs, tab.LastAction);
+        Assert.Equal(["Make the right side like the left side: ", "Copy to the right: ", "Rename “LICENSE” to “LICENCE.txt”: Undone"], history.Actions.Select(action => $"{action.Title}: {action.State}"));
+        Assert.Equal("Make the right side like the left side", history.Selected!.Title);
+        Assert.Contains(history.Details, detail => detail.Action == "New file" && detail.Path.EndsWith("OldOrder.cs", StringComparison.Ordinal));
+        var dialog = new UndoWindow { DataContext = history, Owner = window, ThemeMode = window.ThemeMode };
+        var clicking = dialog.Dispatcher.InvokeAsync(() =>
+        {
+            try
+            {
+                WpfFixture.Capture(dialog, $"undo-history-{theme}");
+                var (list, button) = (Find<ListBox>(dialog, list => list.Name == "ActionList"), Find<Button>(dialog, button => button.Name == "AcceptButton"));
+                list.SelectedIndex = 2;
+                Assert.False(button.IsEnabled);
+                list.SelectedIndex = 1;
+                Assert.True(button.IsEnabled);
+                Assert.Equal("Replaced", Assert.Single(history.Details).Action);
+                button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
+            finally
+            {
+                if (dialog.IsVisible) dialog.Close();
+            }
+        }, DispatcherPriority.ApplicationIdle);
+        Assert.True(dialog.ShowDialog());
+        await clicking;
+
+        // Any of them can be undone, and not only the last one.
+        Dialogs.Answer = question => ((UndoHistoryViewModel)question).Selected = ((UndoHistoryViewModel)question).Actions[1];
+        await tab.ShowUndoHistoryCommand.ExecuteAsync(null);
+        AssertNoErrors();
+        Assert.Equal("Undone: Copy to the right", tab.Notice);
+        Assert.Equal(ItemStatus.RightNewer, Find(tab, "PriceCalculator.cs").Status);
+
+        Assert.True(history.ClearCommand.CanExecute(null));
+        history.ClearCommand.Execute(null);
+        Assert.True(history.IsEmpty);
+        Assert.Empty(Undo.Read());
+        Assert.Equal((false, false), (history.CanAccept, history.ClearCommand.CanExecute(null)));
     });
 
     [Fact]
@@ -341,14 +453,17 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         WriteSide(CompareSide.Right, "extra/a.txt", "1");
         await tab.CompareCommand.ExecuteAsync(null);
         var plan = FolderPlan.Synchronize(tab.Browser!.Session.Root, SyncMode.MirrorToRight);
-        var dialog = new PlanWindow { DataContext = new PlanPreview("Make the right side like the left side", "Synchronise", plan, _ => true), Owner = window };
+        var dialog = new PlanWindow { DataContext = new PlanPreview("Make the right side like the left side", "Synchronise", plan, _ => true, undo: accept ? Undo : null), Owner = window };
         string clicked = accept ? "AcceptButton" : "CancelButton";
         var clicking = dialog.Dispatcher.InvokeAsync(() =>
         {
             try
             {
                 if (accept) WpfFixture.Capture(dialog, "preview");
-                Assert.Equal("CancelButton", (FocusManager.GetFocusedElement(dialog) as Button)?.Name);
+                Assert.Equal((accept, false), (Find<CheckBox>(dialog, box => box.Name == "UndoBox").IsVisible, Find<TextBlock>(dialog, text => text.Name == "UndoHint").IsVisible));
+
+                // Files that can be restored are no reason to hesitate.
+                Assert.Equal(accept ? "AcceptButton" : "CancelButton", (FocusManager.GetFocusedElement(dialog) as Button)?.Name);
             }
             finally
             {
@@ -512,6 +627,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var items = menu.Items.OfType<MenuItem>().ToList();
         Assert.Equal("All differences", items.Single(item => item.IsChecked).Header);
         Assert.All(items, item => Assert.NotNull(((Image)item.Icon).Source));
+        await Task.Delay(500); // It slides open.
         WpfFixture.Capture(menu, window, $"filter-menu-{theme}");
         var rightOnly = items.Single(item => (string)item.Header == "Only on the right");
         rightOnly.Command.Execute(rightOnly.CommandParameter);

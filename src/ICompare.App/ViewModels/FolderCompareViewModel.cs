@@ -10,7 +10,7 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that compares two folders or archives.</summary>
-public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin, SettingsFile settings) : ComparisonViewModel(dialogs, tabs)
+public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin, UndoStore undoStore, SettingsFile settings) : ComparisonViewModel(dialogs, tabs)
 {
     private const int MaxRowsToOpen = 2000;
     private const int MaxListedProblems = 10;
@@ -76,7 +76,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     public static IReadOnlyList<KeyValuePair<FolderCompareMode, string>> Modes { get; } =
     [
-        new(FolderCompareMode.ContentsIfDateDiffers, "Size and date, contents if the date differs"),
+        new(FolderCompareMode.ContentsIfDateDiffers, "Size and date, contents if dates differ"),
         new(FolderCompareMode.SizeAndDate, "Size and date only"),
         new(FolderCompareMode.Contents, "Contents of all files"),
     ];
@@ -152,6 +152,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     /// <summary>Looks again at the files and folders that were opened from here.</summary>
     public override async Task CheckForExternalChangesAsync()
     {
+        FindLastAction(); // Another window can have done something.
         if (Browser is not { } browser || IsBusy || IsComparing || _opened.Count == 0) return;
         await RunAsync((_, cancellationToken) => browser.Session.RefreshAsync([.. _opened], cancellationToken));
     }
@@ -194,6 +195,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             CancelPickingCommand.Execute(null);
             ComparesFiles = areFiles;
             Browser = opened = browser;
+            FindLastAction();
             OnBrowserChanged();
         });
         if (problem is not null) await ReplaceAsync(problem);
@@ -381,7 +383,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     /// <summary>A plan with the way to carry it out.</summary>
     /// <param name="Hidden">How many of the files are not in the list because of the filter.</param>
     /// <param name="Folder">Where files go if it is not the other side.</param>
-    private sealed record PlanJob(FolderPlan Plan, Func<IProgress<double>, CancellationToken, Task<PlanResult>> RunAsync, int Hidden, string? Folder = null);
+    private sealed record PlanJob(FolderPlan Plan, Func<IProgress<double>, CancellationToken, UndoRecorder?, Task<PlanResult>> RunAsync, int Hidden, string? Folder = null);
 
     /// <summary>Shows a plan for the two sides, and carries it out if the user agrees.</summary>
     private Task RunPlanAsync(string title, string action, string nothingToDo, Func<FolderPlan> create)
@@ -392,7 +394,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             if (session.IsOverlapping) throw new InvalidOperationException("One of these folders is inside the other one, so files cannot be copied or deleted here.");
             var plan = create();
             int hidden = plan.Actions.Where(step => step.Kind != FileActionKind.CreateFolder).Sum(step => CountHidden([step.Item], step.Kind == FileActionKind.Delete ? step.Target : null));
-            return Task.FromResult(new PlanJob(plan, (progress, token) => session.RunAsync(plan, recycleBin, progress, token), hidden));
+            return Task.FromResult(new PlanJob(plan, (progress, token, undo) => session.RunAsync(plan, recycleBin, progress, token, undo), hidden));
         });
     }
 
@@ -417,9 +419,13 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             }
 
             progress.IsWaitingForUser = true;
-            bool isConfirmed = Dialogs.ConfirmPlan(new PlanPreview(title, action, plan, side => recycleBin.IsAvailable(session.Root.GetPath(side)), job.Hidden, job.Folder));
+            var preview = new PlanPreview(title, action, plan, side => recycleBin.IsAvailable(session.Root.GetPath(side)), job.Hidden, job.Folder, undoStore);
+            bool isConfirmed = Dialogs.ConfirmPlan(preview);
             progress.IsWaitingForUser = false;
-            if (isConfirmed) result = await job.RunAsync(progress, cancellationToken);
+            if (!isConfirmed) return;
+            result = preview is { HasOldVersions: true, IsUndoable: false }
+                ? await job.RunAsync(progress, cancellationToken, null)
+                : await RecordAsync(title, undo => job.RunAsync(progress, cancellationToken, undo), job.Folder);
         });
 
         if (result is not null) Report(result);
@@ -452,7 +458,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         foreach (var command in new IRelayCommand[]
         {
             NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, SynchronizeCommand,
-            ShowInExplorerCommand,
+            ShowInExplorerCommand, UndoCommand, ShowUndoHistoryCommand,
         })
         {
             command.NotifyCanExecuteChanged();

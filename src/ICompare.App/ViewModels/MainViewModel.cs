@@ -22,6 +22,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     private readonly IDialogs _dialogs;
     private readonly IRecycleBin _recycleBin;
     private readonly History _history;
+    private readonly UndoStore _undo;
     private readonly SettingsFile _settings;
 
     // Which tab a tab was opened from, to go back there when it is closed.
@@ -33,13 +34,14 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     // The tab that waits for a second item, and since when.
     private (ComparisonViewModel Tab, string Path, long Time)? _added;
 
-    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history, SettingsFile settings, UpdateViewModel update)
+    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history, UndoStore undo, SettingsFile settings, UpdateViewModel update)
     {
         Update = update;
         update.ConfirmClosing = ConfirmCloseAllAsync;
         _dialogs = dialogs;
         _recycleBin = recycleBin;
         _history = history;
+        _undo = undo;
         _settings = settings;
         AddTab();
     }
@@ -153,7 +155,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     private ComparisonViewModel CreateTab(TabKind kind, bool isChosen = false) => kind switch
     {
         TabKind.Home => new HomeViewModel(_dialogs, this, _history),
-        TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin, _settings) { IsKindChosen = isChosen },
+        TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin, _undo, _settings) { IsKindChosen = isChosen },
         TabKind.Merge => new MergeViewModel(_dialogs, this),
         TabKind.Hex => new HexCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         TabKind.Image => new ImageCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
