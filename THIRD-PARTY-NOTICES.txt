@@ -14,6 +14,12 @@ MIT Licence (text below):
   SharpCompress                       https://github.com/adamhathcock/sharpcompress
   Copyright (c) Adam Hathcock
 
+  Tmds.Ssh                            https://github.com/tmds/Tmds.Ssh
+  Copyright (c) Tom Deseyn
+
+  Bouncy Castle                       https://www.bouncycastle.org
+  Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc.
+
 Apache Licence 2.0 (text below):
 
   PdfPig                              https://github.com/UglyToad/PdfPig

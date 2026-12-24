@@ -199,7 +199,9 @@ tested with `dotnet test tests/ICompare.Core.Tests`.
 
 ICompare uses these libraries under the MIT licence too: [.NET](https://github.com/dotnet),
 [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) by the .NET Foundation and contributors,
-[ExcelDataReader](https://github.com/ExcelDataReader/ExcelDataReader) by the ExcelDataReader developers, and
-[SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock and contributors. PDF files are read with
+[ExcelDataReader](https://github.com/ExcelDataReader/ExcelDataReader) by the ExcelDataReader developers,
+[SharpCompress](https://github.com/adamhathcock/sharpcompress) by Adam Hathcock and contributors,
+[Tmds.Ssh](https://github.com/tmds/Tmds.Ssh) by Tom Deseyn, and [Bouncy Castle](https://www.bouncycastle.org) by the
+Legion of the Bouncy Castle. PDF files are read with
 [PdfPig](https://github.com/UglyToad/PdfPig) by UglyToad and contributors, under the
 [Apache licence 2.0](https://www.apache.org/licenses/LICENSE-2.0). [All licences](THIRD-PARTY-NOTICES.txt) come with the program.

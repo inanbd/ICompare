@@ -27,6 +27,6 @@ public sealed class Appearance(SettingsFile file)
     {
         Theme = theme;
         Apply();
-        file.Write(file.Read() with { Theme = theme });
+        file.Change(settings => settings with { Theme = theme });
     }
 }
