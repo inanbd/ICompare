@@ -300,9 +300,12 @@ public sealed class FolderSurface : RowSurface
         var textColor = item.IsIgnored && !isSelected ? colors.LineNumber : colors.Text;
         double nameX = x + ExpanderWidth + IconWidth - CellPadding + 2;
         DrawCell(drawing, Format(item.GetName(side)!, textColor), new Rect(nameX, 0, Math.Max(0, pane.Name.Right - nameX), RowHeight), y, false);
-        if (item is FolderNode) return;
 
-        if (!details.IsLink) DrawCell(drawing, Format(details.Size.ToString("N0", CultureInfo.CurrentCulture), textColor), pane.Size, y, true);
+        // Folders are paler, because their size and date never decide what is different.
+        long size = item.GetSize(side);
+        if (item is FolderNode && !isSelected) textColor = colors.LineNumber;
+        if (!details.IsLink && (size > 0 || item is not FolderNode)) DrawCell(drawing, Format(size.ToString("N0", CultureInfo.CurrentCulture), textColor), pane.Size, y, true);
+        if (!details.HasDate) return;
         bool isNewer = item.Status == (side == CompareSide.Left ? ItemStatus.LeftNewer : ItemStatus.RightNewer);
         var date = Format(details.ModifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), isNewer && !isSelected ? colors.ChangedMark : textColor);
         if (isNewer) date.SetFontWeight(FontWeights.SemiBold);

@@ -50,6 +50,10 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         WriteBoth("LICENSE", "MIT");
         WriteSide(CompareSide.Left, "README.md", "Version 1.0");
         WriteSide(CompareSide.Right, "README.md", "Version 2.0 with discounts");
+        foreach (string root in new[] { LeftRoot, RightRoot })
+        {
+            foreach (string folder in Directory.GetDirectories(root, "*", SearchOption.AllDirectories)) Directory.SetLastWriteTimeUtc(folder, Noon.AddHours(folder.EndsWith("docs") ? 3 : 1));
+        }
     }
 
     private Task WithProject(Func<MainWindow, MainViewModel, FolderCompareViewModel, Task> test) => ShowAsync(async (window, viewModel) =>
@@ -773,7 +777,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var surface = Find<FolderSurface>(window);
         Click(surface, tab, "LICENSE", CompareSide.Left);
         surface.Press(surface.GetHeadingPosition(SortColumn.Size, CompareSide.Right), 1, ModifierKeys.None);
-        Assert.Equal("docs src notes.txt README.md app.config LICENSE", ShowRows(tab));
+        Assert.Equal("src docs notes.txt README.md app.config LICENSE", ShowRows(tab));
         Assert.Equal((CompareSide.Left, "LICENSE"), (tab.ActiveSide, tab.Browser!.GetSelectedItems().Single().Name));
         surface.Press(surface.GetHeadingPosition(SortColumn.Size, CompareSide.Right), 1, ModifierKeys.None);
         Assert.Equal("docs src LICENSE app.config README.md notes.txt", ShowRows(tab));

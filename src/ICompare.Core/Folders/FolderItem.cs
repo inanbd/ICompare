@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using ICompare.Core.Archives;
 using ICompare.Core.Servers;
 using ICompare.Core.Text;
 
@@ -30,6 +31,9 @@ public enum ItemStatus : byte
 public readonly record struct FileDetails(long Size, long ModifiedTicks, FileAttributes Attributes, bool IsLink = false, uint? Checksum = null)
 {
     public DateTime ModifiedUtc => new(ModifiedTicks, DateTimeKind.Utc);
+
+    /// <summary>False for example for a folder that is only part of the paths in an archive.</summary>
+    public bool HasDate => ModifiedTicks > 0 && ModifiedTicks != ArchiveTree.NoDate.Ticks;
 
     /// <summary>What changes when the file gets another version.</summary>
     internal FileStamp GetStamp() => new(Size, ModifiedUtc);
@@ -107,6 +111,9 @@ public class FolderItem
 
     public FileDetails GetDetails(CompareSide side) => side == CompareSide.Left ? Left : Right;
 
+    /// <summary>The size of a file, or of all files in a folder.</summary>
+    public virtual long GetSize(CompareSide side) => GetDetails(side).Size;
+
     /// <summary>The full path on a side. If the item does not exist there, this is where a copy would go.</summary>
     public string GetPath(CompareSide side)
     {
@@ -137,6 +144,8 @@ public class FolderItem
 public sealed class FolderNode : FolderItem
 {
     private StatusCounts _counts;
+    private long _leftSize;
+    private long _rightSize;
 
     internal FolderNode(FolderNode? parent, string? leftName, string? rightName)
         : base(parent, leftName, rightName)
@@ -181,7 +190,17 @@ public sealed class FolderNode : FolderItem
 
     internal void Add(ItemStatus status, int count) => _counts[(int)status] += count;
 
-    internal void ClearCounts() => _counts = default;
+    /// <summary>The size of all files in this folder that are part of the comparison.</summary>
+    public override long GetSize(CompareSide side) => side == CompareSide.Left ? _leftSize : _rightSize;
+
+    /// <summary>Adds the sizes of something in this folder to its own.</summary>
+    internal void AddSizes(FolderItem child)
+    {
+        if (child.LeftName is not null) _leftSize += child.GetSize(CompareSide.Left);
+        if (child.RightName is not null) _rightSize += child.GetSize(CompareSide.Right);
+    }
+
+    internal void ClearCounts() => (_counts, _leftSize, _rightSize) = (default, 0, 0);
 
     /// <summary>Changes the status of a file in this folder, and the counts of all folders around it.</summary>
     internal void SetStatus(FolderItem file, ItemStatus status)

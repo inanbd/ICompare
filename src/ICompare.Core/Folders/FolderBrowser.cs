@@ -370,15 +370,15 @@ public sealed class FolderBrowser
         var folders = items.Where(item => item is FolderNode);
         var files = items.Where(item => item is not FolderNode);
         if (_sort.Column == SortColumn.Name) return [.. folders.Reverse(), .. files.Reverse()];
+        return [.. SortByKey(folders), .. SortByKey(files)];
 
-        // Folders have no size or date in the list, so they stay sorted by name.
-        return [.. folders, .. _sort.IsDescending ? files.OrderByDescending(GetKey) : files.OrderBy(GetKey)];
+        IEnumerable<FolderItem> SortByKey(IEnumerable<FolderItem> group) => _sort.IsDescending ? group.OrderByDescending(GetKey) : group.OrderBy(GetKey);
 
-        long GetKey(FolderItem file)
+        long GetKey(FolderItem item)
         {
-            // Files that are missing on this side go where they would be with the size or date of the other side.
-            var details = file.Exists(_sort.Side) ? file.GetDetails(_sort.Side) : file.Exists(CompareSide.Left) ? file.Left : file.Right;
-            return _sort.Column == SortColumn.Size ? details.Size : details.ModifiedTicks;
+            // Items that are missing on this side go where they would be with the size or date of the other side.
+            var side = item.Exists(_sort.Side) ? _sort.Side : item.Exists(CompareSide.Left) ? CompareSide.Left : CompareSide.Right;
+            return _sort.Column == SortColumn.Size ? item.GetSize(side) : item.GetDetails(side).ModifiedTicks;
         }
     }
 

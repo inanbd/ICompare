@@ -295,7 +295,7 @@ public sealed partial class FolderCompareSession
                 files.Add(item);
             }
 
-            Changed?.Invoke(this, FolderChange.Items);
+            OnItemsChanged();
             await ReadPendingAsync(files, null, CancellationToken.None);
         }
 

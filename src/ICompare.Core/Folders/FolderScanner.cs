@@ -64,7 +64,7 @@ internal static class FolderScanner
         }
     }
 
-    /// <summary>Counts the statuses below every folder, from the inside out.</summary>
+    /// <summary>Counts the statuses and adds up the sizes below every folder, from the inside out.</summary>
     /// <param name="folders">Every folder after the one that contains it.</param>
     /// <param name="dropEmpty">Leave out folders in which nothing was found.</param>
     public static void Summarize(IEnumerable<FolderNode> folders, bool dropEmpty)
@@ -76,6 +76,7 @@ internal static class FolderScanner
             if (folder.Problem is not null) folder.Add(folder.IsIgnored ? ItemStatus.Ignored : ItemStatus.Unreadable, 1);
             foreach (var child in folder.Children)
             {
+                folder.AddSizes(child);
                 if (child is FolderNode subfolder)
                 {
                     for (var status = ItemStatus.Pending; status <= ItemStatus.Ignored; status++)

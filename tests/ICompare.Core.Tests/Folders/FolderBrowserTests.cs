@@ -250,6 +250,12 @@ public sealed class FolderBrowserTests : IDisposable
     {
         _folders.WriteBoth("a/1.txt", "1");
         _folders.WriteBoth("b/2.txt", "1");
+        foreach (string folder in new[] { "a", "b" })
+        {
+            Directory.SetLastWriteTimeUtc(Path.Combine(_folders.Left, folder), TestFolders.Noon);
+            Directory.SetLastWriteTimeUtc(Path.Combine(_folders.Right, folder), TestFolders.Noon);
+        }
+
         _folders.Write(CompareSide.Left, "c.txt", "333", 1);
         _folders.Write(CompareSide.Right, "c.txt", "1", 9);
         _folders.Write(CompareSide.Left, "d.txt", "1", 5);
@@ -286,6 +292,26 @@ public sealed class FolderBrowserTests : IDisposable
         Assert.Equal("a b *d.txt e.txt f.txt c.txt", Show(browser));
         Assert.Equal(new FolderSort(SortColumn.Modified, CompareSide.Left, IsDescending: true), browser.Sort);
         Assert.Equal("d.txt", Assert.Single(browser.GetSelectedItems()).Name);
+    }
+
+    [Fact]
+    public async Task SortsFoldersByWhatTheyContain()
+    {
+        _folders.Write(CompareSide.Left, "small/deep/1.txt", "1");
+        _folders.Write(CompareSide.Right, "small/deep/1.txt", "666666");
+        _folders.WriteBoth("large/1.txt", "22");
+        _folders.WriteBoth("large/2.txt", "333");
+        _folders.Write(CompareSide.Right, "middle/1.txt", "4444");
+        Directory.SetLastWriteTimeUtc(Path.Combine(_folders.Left, "small"), TestFolders.Noon.AddHours(1));
+        Directory.SetLastWriteTimeUtc(Path.Combine(_folders.Left, "large"), TestFolders.Noon);
+        Directory.SetLastWriteTimeUtc(Path.Combine(_folders.Right, "middle"), TestFolders.Noon.AddHours(2));
+        var browser = new FolderBrowser(await _folders.Open());
+        browser.SortBy(SortColumn.Size, CompareSide.Left);
+        Assert.Equal("*large middle small", Show(browser));
+        browser.SortBy(SortColumn.Size, CompareSide.Right);
+        Assert.Equal("small *large middle", Show(browser));
+        browser.SortBy(SortColumn.Modified, CompareSide.Left);
+        Assert.Equal("middle small *large", Show(browser));
     }
 
     [Fact]

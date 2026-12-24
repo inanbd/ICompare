@@ -90,10 +90,15 @@ public sealed class TestFolders : IDisposable, IRecycleBin
         var lines = FolderCompareSession.EnumerateItems(session.Root).Prepend(session.Root).Select(item =>
         {
             string counts = item is FolderNode folder
-                ? string.Join(',', Enum.GetValues<ItemStatus>().Select(folder.GetCount))
+                ? $"{string.Join(',', Enum.GetValues<ItemStatus>().Select(folder.GetCount))} {folder.GetSize(CompareSide.Left)} {folder.GetSize(CompareSide.Right)}"
                 : $"{(item.LeftName is null ? "-" : $"{item.Left.Size}@{item.Left.ModifiedTicks}")} {(item.RightName is null ? "-" : $"{item.Right.Size}@{item.Right.ModifiedTicks}")}";
             return $"{item.GetPath(CompareSide.Left)} | {item.LeftName} | {item.RightName} | {item.Status} | {counts}";
         });
+
+        // Together, all files are as large as the compared folders.
+        var files = FolderCompareSession.EnumerateItems(session.Root).Where(item => item is not FolderNode).ToList();
+        Assert.Equal(files.Where(file => file.LeftName is not null).Sum(file => file.Left.Size), session.Root.GetSize(CompareSide.Left));
+        Assert.Equal(files.Where(file => file.RightName is not null).Sum(file => file.Right.Size), session.Root.GetSize(CompareSide.Right));
         return string.Join('\n', lines);
     }
 
