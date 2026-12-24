@@ -174,7 +174,10 @@ internal sealed class PlanRunner(
             ThrowIfCompared(target);
             ThrowIfBlocked(item.Parent);
             if (!IsUnchanged(source.ReadDetails(item), GetSourceDetails(action))) throw new IOException(Changed);
-            if (replaces ? !IsUnchanged(target, item.GetDetails(side)) : FileDetails.Read(target) is not null) throw new IOException(Changed);
+            if (replaces && !IsUnchanged(target, item.GetDetails(side))) throw new IOException(Changed);
+
+            // Also the case if names in an archive differ only in upper and lower case, which is the same file for Windows.
+            if (!replaces && FileDetails.Read(target) is not null) throw new IOException($"Another file {InTheWay}");
 
             // Copy next to the target and swap it in at the end, so that a failure never leaves half a file.
             string temporary = Path.Join(Path.GetDirectoryName(target), $".icompare-{Guid.NewGuid():N}.tmp");

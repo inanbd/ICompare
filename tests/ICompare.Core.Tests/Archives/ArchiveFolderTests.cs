@@ -246,6 +246,27 @@ public sealed class ArchiveFolderTests : IDisposable
     }
 
     [Fact]
+    public async Task NamesThatDifferOnlyInCaseNeverReplaceEachOther()
+    {
+        string archive = Path.Combine(_folders.Outside, "a.zip");
+        File.WriteAllBytes(archive, new ZipWriter().Add("read.txt", "lower").Add("READ.txt", "upper").Build());
+        var session = await Open(archive, _folders.Right);
+
+        var result = await session.RunAsync(FolderPlan.Copy(session.Root.Children, CompareSide.Right), _folders);
+
+        // Windows can keep only one of them.
+        if (File.Exists(Path.Combine(_folders.Right, "Read.txt")))
+        {
+            Assert.Equal((1, 1), (result.Copied, result.Problems.Count));
+            Assert.Contains(File.ReadAllText(Path.Combine(_folders.Right, "Read.txt")), new[] { "lower", "upper" });
+        }
+        else
+        {
+            Assert.Equal((2, 0), (result.Copied, result.Problems.Count));
+        }
+    }
+
+    [Fact]
     public async Task DoesNotWriteThroughLinks()
     {
         Directory.CreateSymbolicLink(Path.Combine(_folders.Right, "docs"), _folders.Outside);

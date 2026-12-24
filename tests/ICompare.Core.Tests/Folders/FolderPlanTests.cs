@@ -140,7 +140,8 @@ public sealed class FolderPlanTests : IDisposable
 
         var result = await session.RunAsync(plan, _folders);
         Assert.Equal(["appeared.txt", "deleted.txt", "source.txt", "target.txt", "vanished.txt"], result.Problems.Select(problem => Path.GetFileName(problem.Path)));
-        Assert.All(result.Problems, problem => Assert.Contains("changed", problem.Message));
+        Assert.Equal("Another file with the same name is in the way.", result.Problems[0].Message);
+        Assert.All(result.Problems.Skip(1), problem => Assert.Contains("changed after the comparison", problem.Message));
         Assert.Equal((1, 0), (result.Copied, result.Deleted));
         var right = _folders.Read(CompareSide.Right);
         Assert.Equal(["appeared.txt", "deleted.txt", "fine.txt", "target.txt"], right.Keys);
