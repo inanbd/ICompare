@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ICompare.Core.Tests" />
+    <InternalsVisibleTo Include="ICompare.App.Tests" />
     <InternalsVisibleTo Include="ICompare.Bench" />
   </ItemGroup>
 

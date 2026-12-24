@@ -23,14 +23,14 @@ public abstract partial class FileTabViewModel(IDialogs dialogs, ITabs tabs) : C
     {
         if (!HasSession || IsBusy) return;
         int opened = _openCount;
-        bool isOutdated;
+        bool isOutdated = IsOutdated;
         try
         {
             isOutdated = await Task.Run(IsChangedOnDisk);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            isOutdated = true;
+            // The drive or the server cannot be reached at the moment, so nobody knows.
         }
 
         if (opened == _openCount && !IsBusy) IsOutdated = isOutdated;

@@ -5,6 +5,7 @@ using System.Windows;
 using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 using ICompare.Core.Integration;
+using ICompare.Core.Servers;
 using ICompare.Core.Settings;
 using Microsoft.Win32;
 
@@ -52,6 +53,12 @@ internal sealed class Dialogs : IDialogs
         var dialog = new OpenFolderDialog { Title = "Choose a folder to compare" };
         if (Directory.Exists(currentPath)) dialog.InitialDirectory = currentPath;
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
+    }
+
+    public ServerItem? PickOnServer(string currentPath)
+    {
+        using var browser = new ServerBrowserViewModel(currentPath);
+        return new ServerWindow(browser) { Owner = Application.Current.MainWindow }.ShowDialog() == true ? browser.Choice : null;
     }
 
     public bool ConfirmPlan(PlanPreview preview) =>

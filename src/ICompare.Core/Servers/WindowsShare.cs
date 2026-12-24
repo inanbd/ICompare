@@ -52,7 +52,7 @@ public static class WindowsShare
         if (!OperatingSystem.IsWindows() || Path.Exists(path)) return;
         var (server, share) = Split(path);
         if (share.Length == 0) throw new IOException($"Choose one of the shared folders of {server}.");
-        SignIn(server, share);
+        SignIn(server, share, path);
     }
 
     /// <summary>The shared folders that a server shows to the user.</summary>
@@ -66,7 +66,7 @@ public static class WindowsShare
         if (error == AccessDenied)
         {
             // Every server has this one, and it leads to all the others.
-            SignIn(server, "IPC$");
+            SignIn(server, "IPC$", null);
             error = ListShares(server, out shares);
         }
 
@@ -75,10 +75,11 @@ public static class WindowsShare
         return shares;
     }
 
-    private static void SignIn(string server, string share)
+    /// <param name="path">What has to exist afterwards, or null if it is enough to be connected.</param>
+    private static void SignIn(string server, string share, string? path)
     {
         // Windows tries its own user first, and also what is saved in its Credential Manager.
-        int error = AddConnection(server, share, null);
+        int error = AddConnection(server, share, path, null);
         if (error == 0) return;
         if (!NotSignedIn.Contains(error)) throw Explain(error, server, share);
 
@@ -86,7 +87,7 @@ public static class WindowsShare
         var login = ServerPool.Book.FindLogin(address);
         if (login is { IsRemembered: true })
         {
-            error = AddConnection(server, share, login);
+            error = AddConnection(server, share, path, login);
             if (error == 0) return;
         }
 
@@ -96,7 +97,7 @@ public static class WindowsShare
         {
             if (ServerPool.SignIn is not { } signIn) throw Explain(error, server, share);
             login = signIn.GetLogin(new SignInRequest(server, login, AllowsKeys: false, problem)) ?? throw new OperationCanceledException();
-            error = AddConnection(server, share, login);
+            error = AddConnection(server, share, path, login);
             if (error == 0)
             {
                 ServerPool.Book.Remember(address, login);
@@ -109,11 +110,33 @@ public static class WindowsShare
         }
     }
 
-    private static int AddConnection(string server, string share, ServerLogin? login)
+    private static int AddConnection(string server, string share, string? path, ServerLogin? login)
     {
-        // Windows says the same if there is no such share and if there is no such server.
         int error = TryAddConnection(server, share, login);
+
+        // Some servers let everybody connect, and refuse only when something is read.
+        if (error == 0 && path is not null && !Path.Exists(path) && !CanRead($@"\\{server}\{share}")) return AccessDenied;
+
+        // Windows says the same if there is no such share and if there is no such server.
         return error == NoSuchName && ListShares(server, out _) is not (0 or AccessDenied) ? NoSuchServer : error;
+    }
+
+    private static bool CanRead(string folder)
+    {
+        try
+        {
+            using var items = Directory.EnumerateFileSystemEntries(folder).GetEnumerator();
+            items.MoveNext();
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            return true; // Another user would not help.
+        }
     }
 
     private static int TryAddConnection(string server, string share, ServerLogin? login)

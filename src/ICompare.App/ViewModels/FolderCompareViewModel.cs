@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Folders;
+using ICompare.Core.Servers;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -33,7 +34,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     /// <summary>The side that was clicked last. Deleting with the keyboard applies to it.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteCommand), nameof(ShowInExplorerCommand))]
     public partial CompareSide ActiveSide { get; set; }
 
     /// <summary>True if the sides are archives themselves and not folders, so that they can be shown in other ways too.</summary>
@@ -98,7 +99,11 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     /// <summary>True if the selected items can be copied to a side or deleted there. Archives can only be read.</summary>
     private bool CanChange(CompareSide side) => !IsBusy && !IsComparing && Browser is { SelectedCount: > 0 } browser && browser.Session.CanChange(side);
 
-    private string Describe(CompareSide side) => Browser?.Session.GetDescription(side) is { Length: > 0 } kind ? $"{kind}, read-only" : "";
+    private string Describe(CompareSide side)
+    {
+        if (Browser?.Session is not { } session || session.GetDescription(side) is not { Length: > 0 } kind) return "";
+        return session.CanChange(side) ? kind : $"{kind}, read-only";
+    }
 
     public override void Dispose()
     {
@@ -247,8 +252,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private void BrowseArchive(CompareSide side)
     {
         bool isLeft = side == CompareSide.Left;
-        string current = CleanPath(isLeft ? LeftPath : RightPath);
-        if (Dialogs.PickArchive(AnyPath.GetOuterPath(current)) is not { } path) return;
+        if (Dialogs.PickArchive(GetPathOnDisk(isLeft ? LeftPath : RightPath)) is not { } path) return;
         if (isLeft) LeftPath = path;
         else RightPath = path;
     }
@@ -306,13 +310,12 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         && (mode is SyncMode.UpdateRight or SyncMode.MirrorToRight || session.CanChange(CompareSide.Left))
         && (mode is SyncMode.UpdateLeft or SyncMode.MirrorToLeft || session.CanChange(CompareSide.Right));
 
-    [RelayCommand]
-    private void ShowInExplorer()
-    {
-        if (Browser?.Current is not { } item) return;
-        var side = item.Exists(ActiveSide) ? ActiveSide : Opposite(ActiveSide);
-        Dialogs.ShowInExplorer(AnyPath.GetOuterPath(item.GetPath(side)));
-    }
+    [RelayCommand(CanExecute = nameof(CanShowInExplorer))]
+    private void ShowInExplorer() => Dialogs.ShowInExplorer(GetPathOnDisk(GetCurrentPath()!));
+
+    private bool CanShowInExplorer() => GetCurrentPath() is { } path && !ServerPath.Is(path);
+
+    private string? GetCurrentPath() => Browser?.Current is { } item ? item.GetPath(item.Exists(ActiveSide) ? ActiveSide : Opposite(ActiveSide)) : null;
 
     private static string Name(CompareSide side) => side == CompareSide.Left ? "left" : "right";
 
@@ -368,6 +371,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         foreach (var command in new IRelayCommand[]
         {
             NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, DeleteLeftCommand, DeleteRightCommand, SynchronizeCommand,
+            ShowInExplorerCommand,
         })
         {
             command.NotifyCanExecuteChanged();

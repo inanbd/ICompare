@@ -15,8 +15,8 @@
             <ColumnDefinition />
         </Grid.ColumnDefinitions>
         <views:PathBox Path="{Binding LeftPath}" PathName="Left path" BrowseLabel="Choose left side" BrowseCommand="{Binding BrowseLeftCommand}"
-                       SubmitCommand="{Binding CompareCommand}" Extras="{Binding LeftExtras, ElementName=Self}" />
+                       ServerCommand="{Binding BrowseLeftServerCommand}" SubmitCommand="{Binding CompareCommand}" Extras="{Binding LeftExtras, ElementName=Self}" />
         <views:PathBox Grid.Column="2" Path="{Binding RightPath}" PathName="Right path" BrowseLabel="Choose right side" BrowseCommand="{Binding BrowseRightCommand}"
-                       SubmitCommand="{Binding CompareCommand}" Extras="{Binding RightExtras, ElementName=Self}" />
+                       ServerCommand="{Binding BrowseRightServerCommand}" SubmitCommand="{Binding CompareCommand}" Extras="{Binding RightExtras, ElementName=Self}" />
     </Grid>
 </UserControl>

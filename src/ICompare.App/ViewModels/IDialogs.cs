@@ -1,3 +1,5 @@
+using ICompare.Core.Servers;
+
 namespace ICompare.App.ViewModels;
 
 public enum SaveChoice
@@ -18,6 +20,10 @@ public interface IDialogs
     string? PickFolder(string? currentPath);
 
     string? PickArchive(string? currentPath);
+
+    /// <summary>Lets the user choose a file or folder on a server.</summary>
+    /// <param name="currentPath">Where to start, if this is on a server.</param>
+    ServerItem? PickOnServer(string currentPath);
 
     /// <summary>Shows what is about to happen to the user's files. Returns true if it should be done.</summary>
     bool ConfirmPlan(PlanPreview preview);

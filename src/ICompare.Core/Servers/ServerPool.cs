@@ -88,6 +88,7 @@ public static class ServerPool
         while (true)
         {
             var request = new SignInRequest(address.DisplayName, login, AllowsKeys: true, problem);
+            cancellationToken.ThrowIfCancellationRequested();
             login = signIn.GetLogin(request) ?? throw new OperationCanceledException();
             var server = address with { User = login.User };
             try

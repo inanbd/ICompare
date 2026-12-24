@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Editing;
 using ICompare.Core.Merge;
+using ICompare.Core.Servers;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -166,6 +167,21 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs) : TextT
     private void BrowseBase() => BasePath = Dialogs.PickFile(BasePath) ?? BasePath;
 
     [RelayCommand]
+    private void BrowseBaseServer()
+    {
+        if (PickOnServer(BasePath, LeftPath) is { } item) BasePath = item.Path;
+    }
+
+    /// <summary>The result can replace a file, or go to a folder under the name that the versions have.</summary>
+    [RelayCommand]
+    private void BrowseOutputServer()
+    {
+        if (PickOnServer(OutputPath, LeftPath) is not { } item) return;
+        string name = new[] { LeftPath, RightPath, BasePath }.FirstOrDefault(path => path.Length > 0) is { } version ? GetFileName(version) : "merged.txt";
+        OutputPath = !item.IsFolder ? item.Path : ServerPath.Is(item.Path) ? ServerPath.Join(item.Path, name) : Path.Combine(item.Path, name);
+    }
+
+    [RelayCommand]
     private void BrowseOutput() => OutputPath = Dialogs.PickSaveFile(OutputPath.Length > 0 ? OutputPath : LeftPath) ?? OutputPath;
 
     /// <summary>Goes to the next conflict to decide. Once there are none, to the next change of any kind.</summary>
@@ -265,7 +281,9 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs) : TextT
 
         // The file that the merge was opened for is meant to be overwritten. Any other one might not be.
         bool isNew = session.OutputPath is null || !path.Equals(session.OutputPath, StringComparison.OrdinalIgnoreCase);
-        if (isNew && File.Exists(path) && !Dialogs.Confirm($"“{path}” exists already.", "Replace it with the merged file?")) return false;
+        bool exists = false;
+        if (isNew && !await RunAsync((_, cancellationToken) => Task.Run(() => exists = AnyPath.IsFile(path, cancellationToken), cancellationToken))) return false;
+        if (exists && !Dialogs.Confirm($"“{path}” exists already.", "Replace it with the merged file?")) return false;
 
         if (!await SaveAsync((format, overwrite, cancellationToken) => session.SaveAsync(isNew ? path : null, format, overwrite, cancellationToken))) return false;
         _wasSaved = true;

@@ -1,4 +1,5 @@
 using ICompare.App.ViewModels;
+using ICompare.Core.Servers;
 
 namespace ICompare.App.Tests;
 
@@ -29,6 +30,17 @@ internal sealed class FakeDialogs : IDialogs
     public string? PickFolder(string? currentPath) => Folder;
 
     public string? PickArchive(string? currentPath) => Archive;
+
+    /// <summary>The answer when asked for something on a server, and where the search for it started.</summary>
+    public ServerItem? ServerItem { get; set; }
+
+    public string? ServerStart { get; private set; }
+
+    public ServerItem? PickOnServer(string currentPath)
+    {
+        ServerStart = currentPath;
+        return ServerItem;
+    }
 
     public bool ConfirmPlan(PlanPreview preview)
     {

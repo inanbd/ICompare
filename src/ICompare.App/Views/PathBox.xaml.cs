@@ -19,10 +19,18 @@ public partial class PathBox : UserControl
         nameof(Caption), typeof(string), typeof(PathBox));
 
     public static readonly DependencyProperty BrowseLabelProperty = DependencyProperty.Register(
-        nameof(BrowseLabel), typeof(string), typeof(PathBox), new PropertyMetadata(""));
+        nameof(BrowseLabel), typeof(string), typeof(PathBox), new PropertyMetadata("", OnBrowseLabelChanged));
 
     public static readonly DependencyProperty BrowseCommandProperty = DependencyProperty.Register(
         nameof(BrowseCommand), typeof(ICommand), typeof(PathBox));
+
+    public static readonly DependencyProperty ServerCommandProperty = DependencyProperty.Register(
+        nameof(ServerCommand), typeof(ICommand), typeof(PathBox));
+
+    private static readonly DependencyPropertyKey ServerLabelKey = DependencyProperty.RegisterReadOnly(
+        nameof(ServerLabel), typeof(string), typeof(PathBox), new PropertyMetadata(""));
+
+    public static readonly DependencyProperty ServerLabelProperty = ServerLabelKey.DependencyProperty;
 
     public static readonly DependencyProperty SubmitCommandProperty = DependencyProperty.Register(
         nameof(SubmitCommand), typeof(ICommand), typeof(PathBox));
@@ -75,6 +83,16 @@ public partial class PathBox : UserControl
         set => SetValue(BrowseCommandProperty, value);
     }
 
+    /// <summary>Chooses a path on a server.</summary>
+    public ICommand? ServerCommand
+    {
+        get => (ICommand?)GetValue(ServerCommandProperty);
+        set => SetValue(ServerCommandProperty, value);
+    }
+
+    /// <summary>What the button for servers does.</summary>
+    public string ServerLabel => (string)GetValue(ServerLabelProperty);
+
     /// <summary>What the Enter key does.</summary>
     public ICommand? SubmitCommand
     {
@@ -88,6 +106,9 @@ public partial class PathBox : UserControl
         get => GetValue(ExtrasProperty);
         set => SetValue(ExtrasProperty, value);
     }
+
+    private static void OnBrowseLabelChanged(DependencyObject element, DependencyPropertyChangedEventArgs e) =>
+        element.SetValue(ServerLabelKey, $"{e.NewValue} on a server (SFTP or Windows share)");
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {

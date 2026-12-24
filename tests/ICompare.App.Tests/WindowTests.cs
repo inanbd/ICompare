@@ -17,7 +17,7 @@ public abstract class WindowTests(WpfFixture wpf) : IDisposable
 
     private protected FakeDialogs Dialogs { get; } = new();
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         Directory.Delete(Folder, recursive: true);
         GC.SuppressFinalize(this);

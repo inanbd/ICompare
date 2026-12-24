@@ -49,13 +49,13 @@
                 <RowDefinition />
             </Grid.RowDefinitions>
             <views:PathBox Caption="Left" Path="{Binding LeftPath}" PathName="Left path" BrowseLabel="Choose the left version"
-                           BrowseCommand="{Binding BrowseLeftCommand}" SubmitCommand="{Binding CompareCommand}" />
+                           BrowseCommand="{Binding BrowseLeftCommand}" ServerCommand="{Binding BrowseLeftServerCommand}" SubmitCommand="{Binding CompareCommand}" />
             <views:PathBox Grid.Column="2" Caption="Base" Path="{Binding BasePath}" PathName="Base path" BrowseLabel="Choose the file that both versions started from"
-                           BrowseCommand="{Binding BrowseBaseCommand}" SubmitCommand="{Binding CompareCommand}" />
+                           BrowseCommand="{Binding BrowseBaseCommand}" ServerCommand="{Binding BrowseBaseServerCommand}" SubmitCommand="{Binding CompareCommand}" />
             <views:PathBox Grid.Column="4" Caption="Right" Path="{Binding RightPath}" PathName="Right path" BrowseLabel="Choose the right version"
-                           BrowseCommand="{Binding BrowseRightCommand}" SubmitCommand="{Binding CompareCommand}" />
+                           BrowseCommand="{Binding BrowseRightCommand}" ServerCommand="{Binding BrowseRightServerCommand}" SubmitCommand="{Binding CompareCommand}" />
             <views:PathBox Grid.Row="2" Grid.ColumnSpan="5" Caption="Result" Path="{Binding OutputPath}" PathName="Result path"
-                           BrowseLabel="Choose where to save the result" BrowseCommand="{Binding BrowseOutputCommand}">
+                           BrowseLabel="Choose where to save the result" BrowseCommand="{Binding BrowseOutputCommand}" ServerCommand="{Binding BrowseOutputServerCommand}">
                 <views:PathBox.Extras>
                     <TextBlock Text="{Binding OutputFormat}" Style="{StaticResource FormatText}" />
                 </views:PathBox.Extras>

@@ -17,6 +17,8 @@
         </TextBlock>
         <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE838;" Label="{Binding BrowseLabel, ElementName=Self}" Margin="4,0,0,0"
                              Command="{Binding BrowseCommand, ElementName=Self}" />
+        <controls:IconButton x:Name="ServerButton" DockPanel.Dock="Right" Glyph="&#xE968;" Label="{Binding ServerLabel, ElementName=Self}" Margin="4,0,0,0"
+                             Command="{Binding ServerCommand, ElementName=Self}" />
         <ContentPresenter DockPanel.Dock="Right" Content="{Binding Extras, ElementName=Self}" />
         <TextBox Text="{Binding Path, ElementName=Self, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Path, ElementName=Self}"
                  AutomationProperties.Name="{Binding PathName, ElementName=Self}"

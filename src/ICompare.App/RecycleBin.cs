@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using ICompare.Core.Folders;
+using ICompare.Core.Servers;
 
 namespace ICompare.App;
 
@@ -14,9 +15,10 @@ internal sealed class RecycleBin : IRecycleBin
     private const ushort NoErrorDialogs = 0x400;
     private const ushort WarnBeforeDestroying = 0x4000;
 
-    /// <summary>Network drives and most USB sticks have no Recycle Bin.</summary>
+    /// <summary>Servers, network drives and most USB sticks have no Recycle Bin.</summary>
     public bool IsAvailable(string folder)
     {
+        if (ServerPath.Is(folder)) return false;
         try
         {
             return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!).DriveType == DriveType.Fixed;

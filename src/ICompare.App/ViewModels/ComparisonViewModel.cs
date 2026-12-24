@@ -119,7 +119,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     public virtual bool IsEmpty => LeftPath.Length == 0 && RightPath.Length == 0;
 
     /// <summary>What to do, on the page that is shown before there is something to compare.</summary>
-    public virtual string StartHint => "Choose both sides above, or drop two files or two folders here. ZIP and 7z archives open like folders.";
+    public virtual string StartHint => "Choose both sides above, or drop two files or two folders here. ZIP and 7z archives open like folders. The network button finds files and folders on servers.";
 
     public virtual string StartLabel => "Compare";
 
@@ -196,8 +196,37 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     [RelayCommand]
     private void BrowseRight() => RightPath = Pick(RightPath, LeftPath) ?? RightPath;
 
+    [RelayCommand]
+    private void BrowseLeftServer()
+    {
+        if (PickOnServer(LeftPath, RightPath) is not { } item) return;
+        LeftPath = item.Path;
+        UseFolder(item);
+    }
+
+    [RelayCommand]
+    private void BrowseRightServer()
+    {
+        if (PickOnServer(RightPath, LeftPath) is not { } item) return;
+        RightPath = item.Path;
+        UseFolder(item);
+    }
+
+    /// <summary>Starts at the current path, or at another one if that is on a server.</summary>
+    protected ServerItem? PickOnServer(string current, string other)
+    {
+        current = CleanPath(current);
+        return dialogs.PickOnServer(ServerBrowserViewModel.IsOnServer(current) ? current : CleanPath(other));
+    }
+
+    /// <summary>After the first folder, the user will want to choose another one, and not a file.</summary>
+    private void UseFolder(ServerItem item)
+    {
+        if (item.IsFolder && StartKind == TabKind.Text && !HasSession && !IsBusy) tabs.Replace(this, TabKind.Folders);
+    }
+
     private string? Pick(string current, string other) =>
-        Kind == TabKind.Folders || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(AnyPath.GetOuterPath(CleanPath(current)));
+        Kind == TabKind.Folders || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(GetPathOnDisk(current));
 
     // Comparing again must be possible while files are still being read in the background.
     [RelayCommand(CanExecute = nameof(CanCompare), AllowConcurrentExecutions = true)]
@@ -359,6 +388,9 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
             await Task.Delay(ProgressInterval);
         }
     }
+
+    /// <summary>The file or archive on disk that a path leads to. Does not ask servers, because the window would have to wait for them.</summary>
+    protected static string GetPathOnDisk(string path) => ServerPath.Is(CleanPath(path)) ? "" : AnyPath.GetOuterPath(CleanPath(path));
 
     /// <summary>Accepts paths pasted from Explorer's "Copy as path", which adds quotes, and the smb:// addresses of other systems.</summary>
     protected static string CleanPath(string path) => WindowsShare.ToPath(path.Trim().Trim('"'));

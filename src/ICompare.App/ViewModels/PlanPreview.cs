@@ -30,7 +30,7 @@ public sealed class PlanStep(FileAction action)
         {
             var root = action.Item.Parent!;
             while (root.Parent is not null) root = root.Parent;
-            return System.IO.Path.GetRelativePath(root.GetPath(action.Target), FullPath);
+            return FullPath[root.GetPath(action.Target).Length..].TrimStart('\\', '/');
         }
     }
 
@@ -110,7 +110,7 @@ public sealed class PlanPreview
     {
         if (plan.Actions.Any(action => action.Kind == FileActionKind.Delete && !hasRecycleBin(action.Target)))
         {
-            yield return "This drive has no Recycle Bin. Deleted files cannot be restored.";
+            yield return "There is no Recycle Bin for these files. What is deleted cannot be restored.";
         }
 
         if (plan.ReplaceCount > 0)
