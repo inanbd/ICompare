@@ -23,7 +23,7 @@ changed before you click *Update*; then it replaces itself and starts again. You
 
 ### Start page
 
-- Your last comparisons on the left, with a search; keep the ones you need often at the top
+- Your last comparisons on the left, sorted by day, with a search; open them again, or change the paths first
 - Everything that can be compared in the middle, to start with one click
 
 ### Text files
