@@ -63,7 +63,7 @@ public static class WindowsShare
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         int error = ListShares(server, out var shares);
-        if (error == AccessDenied)
+        if (NotSignedIn.Contains(error))
         {
             // Every server has this one, and it leads to all the others.
             SignIn(server, "IPC$", null);
@@ -118,7 +118,13 @@ public static class WindowsShare
         if (error == 0 && path is not null && !Path.Exists(path) && !CanRead($@"\\{server}\{share}")) return AccessDenied;
 
         // Windows says the same if there is no such share and if there is no such server.
-        return error == NoSuchName && ListShares(server, out _) is not (0 or AccessDenied) ? NoSuchServer : error;
+        return error == NoSuchName && !Exists(server) ? NoSuchServer : error;
+    }
+
+    private static bool Exists(string server)
+    {
+        int error = ListShares(server, out _);
+        return error == 0 || NotSignedIn.Contains(error);
     }
 
     private static bool CanRead(string folder)

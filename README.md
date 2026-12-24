@@ -3,7 +3,7 @@
 A free, open-source file comparison tool for Windows, built to stay fast on very large files.
 
 > **Status:** early development. Comparing text, documents, tables, pictures, binary files, folders and archives works,
-> and so does 3-way merge.
+> also on servers, and so does 3-way merge.
 
 ## What works today
 
@@ -98,6 +98,23 @@ Archives are only read. ICompare never changes them, and does not open files tha
 names are readable, it still compares their checksums where the archive has them. Names that Windows does not allow, or
 that lead out of the folder, are never written to disk. To compare the bytes of two archives, choose *Hex* in the toolbar.
 
+### Servers (SFTP and Windows shares)
+
+- Compare folders on SFTP servers and in Windows shares (SMB) with each other or with folders on your computer, and copy,
+  delete and synchronise in all directions
+- Files and archives on servers open in every view. Text and merge results are saved back to the server
+- The network button next to every path connects, shows what is there, and remembers the servers that you used. You can
+  also type an address: `sftp://name@server/var/www`, `\\server\share\folder` or `smb://server/share/folder`
+- Sign in to SFTP with a password, a key file, or a code from your phone if the server asks for one. Keys that OpenSSH
+  uses by itself work without a question
+- Many small files are read and copied at the same time, because every question to a server takes a while
+
+Before the first connection to an SFTP server, ICompare shows its key, and it warns you if the key ever changes. Servers
+that you know from OpenSSH are trusted already. Passwords are kept only if you tick the box, in the Credential Manager of
+Windows, and never in settings, addresses or messages. A file is uploaded under another name first and takes the place of
+the old one only when it is complete. Servers have no Recycle Bin, so the preview warns before anything is deleted there.
+SFTP servers do not tell whether two files are the same, so *Contents of all files* has to download them.
+
 ### 3-way merge
 
 - Two versions of a file and the base they started from are shown next to each other, with the result below in the same rows
@@ -157,6 +174,7 @@ From the command line:
 ICompare.exe left.txt right.txt
 ICompare.exe left-folder right-folder
 ICompare.exe backup.zip right-folder
+ICompare.exe left-folder sftp://name@server/folder
 ICompare.exe --contents left-folder right-folder
 ICompare.exe --merge left.txt base.txt right.txt result.txt
 ICompare.exe --enable explorer
@@ -168,8 +186,8 @@ result was saved without open conflicts, and with 1 otherwise. `--help` lists al
 
 ## Roadmap
 
-1. Folders on servers (SFTP) and in the cloud
-2. Pages of PDF files as pictures, to see what else has changed
+1. Pages of PDF files as pictures, to see what else has changed
+2. Folders in the cloud
 
 ## Building
 

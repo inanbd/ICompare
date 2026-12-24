@@ -94,10 +94,9 @@ public sealed class ServerTabTests : WindowTests
     public Task AFolderOnAServerIsMadeLikeTheOneOnThisComputer(string theme) => WithSite(async (window, _, tab) =>
     {
         window.ThemeMode = theme == "dark" ? ThemeMode.Dark : ThemeMode.Light;
-        var surface = Find<FolderSurface>(window);
         tab.Browser!.Select(tab.Browser.FindRow(Find(tab, "index.html")));
         await WpfFixture.SettleAsync();
-        surface.InvalidateVisual();
+        Find<FolderSurface>(window).InvalidateVisual();
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "server-folders-" + theme);
         Assert.Equal("2 different, 1 only on the left, 1 only on the right, 3 the same", tab.SummaryText);
@@ -165,12 +164,6 @@ public sealed class ServerTabTests : WindowTests
             Assert.False(Named<Button>(browser, "ChooseButton").IsEnabled);
             Click(browser, "Connect");
 
-            // First a look at the server, then the password. The first one is wrong.
-            var identity = await WaitForWindowAsync<ServerIdentityWindow>();
-            Assert.Same(browser, identity.Owner);
-            Assert.True(Named<Button>(identity, "AcceptButton").IsKeyboardFocused);
-            WpfFixture.Capture(identity, "server-identity");
-            Click(identity, "Yes, connect");
             var signIn = await WaitForWindowAsync<SignInWindow>();
             Assert.Same(browser, signIn.Owner);
             var button = Named<Button>(signIn, "SignInButton");
@@ -178,6 +171,13 @@ public sealed class ServerTabTests : WindowTests
             Named<TextBox>(signIn, "UserBox").Text = TestServer.User;
             Named<PasswordBox>(signIn, "PasswordBox").Password = "wrong";
             Click(signIn, "Sign in");
+
+            // The password is not sent before the user has agreed that this is the right server. Then it turns out to be wrong.
+            var identity = await WaitForWindowAsync<ServerIdentityWindow>();
+            Assert.Equal((browser, 0), (identity.Owner, _server.Attempts));
+            Assert.True(Named<Button>(identity, "AcceptButton").IsKeyboardFocused);
+            WpfFixture.Capture(identity, "server-identity");
+            Click(identity, "Yes, connect");
             signIn = await WaitForWindowAsync(signIn);
             Assert.True(Named<PasswordBox>(signIn, "PasswordBox").IsKeyboardFocused);
             Named<PasswordBox>(signIn, "PasswordBox").Password = TestServer.Password;

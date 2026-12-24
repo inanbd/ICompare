@@ -69,11 +69,11 @@ public sealed class WindowsShareTests
                 var shares = ServerListing.Read("smb://" + server);
                 Assert.Equal((false, null), (shares.IsFolder, shares.Parent));
                 var listing = ServerListing.Read(shares.Items.Single(item => item.Name == name).Path);
-                Assert.Equal(($@"\{server}\{name}", $@"\{server}", true), (listing.Path, listing.Parent, listing.IsFolder));
+                Assert.Equal(($@"\\{server}\{name}", $@"\\{server}", true), (listing.Path, listing.Parent, listing.IsFolder));
                 Assert.Equal(["b.txt", "c.txt"], listing.Items.Select(item => item.Name));
                 listing = ServerListing.Read(listing.Items[1].Path);
                 Assert.Equal(listing.Items[1], listing.Requested);
-                Assert.Equal(password, user.Passwords[$@"\{server}"]);
+                Assert.Equal(password, user.Passwords[$@"\\{server}"]);
 
                 await session.CompareContentsAsync();
                 var result = await session.RunAsync(FolderPlan.Synchronize(session.Root, SyncMode.UpdateRight), folders);
