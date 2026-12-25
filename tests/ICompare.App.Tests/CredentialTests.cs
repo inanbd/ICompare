@@ -239,7 +239,7 @@ public sealed class CredentialTests : WindowTests
         Assert.Empty(Dialogs.Errors);
         Assert.Equal("2 the same", tab.SummaryText);
         await tab.UndoCommand.ExecuteAsync(null);
-        Assert.Equal("2 only on the left, 1 only on the right", tab.SummaryText);
+        Assert.Equal("3 only on the left, 1 only on the right", tab.SummaryText); // The folder counts too.
         Assert.Empty(Dialogs.Errors);
         Assert.Single(_user.Requests);
         WpfFixture.Capture(window, $"server-{kind}".ToLowerInvariant());
