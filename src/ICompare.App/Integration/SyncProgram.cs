@@ -22,7 +22,7 @@ internal static class SyncProgram
         {
             if (SavedComparisons.Default.Find(request.Name) is not { } saved || saved.Sync is null)
             {
-                Console.Error.WriteLine($"There is no saved comparison “{request.Name}” that is set up to be synchronised. Do that in ICompare, on the start page.");
+                Console.Error.WriteLine($"There is no saved comparison \"{request.Name}\" that is set up to be synchronised. Do that in ICompare, on the start page.");
                 return NotDone;
             }
 

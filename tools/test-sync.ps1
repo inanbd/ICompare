@@ -109,6 +109,9 @@ try {
     Wait-Until { (Get-Notices).Count -eq 1 } 'there is a message'
     Assert (Test-Path "$right\new.txt") 'nothing was deleted'
     Start-Sleep -Seconds 3
+
+    # Servers do not like to be disturbed, so the message is only in the list of all messages there.
+    if ($Screenshots) { Start-Process 'ms-actioncenter:' -ErrorAction Continue; Start-Sleep -Seconds 4 }
     Save-Screenshot 'sync-notice'
     Wait-Until { (Get-ScheduledTask $task).State -eq 'Ready' } 'the job does not wait for the message'
     Start-ScheduledTask $task
@@ -138,3 +141,6 @@ finally {
     Start-Sleep -Milliseconds 500
     Remove-Item $folder -Recurse -Force -ErrorAction Continue
 }
+
+# The last one that was started had to end with another code.
+$global:LASTEXITCODE = 0

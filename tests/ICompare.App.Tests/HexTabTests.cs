@@ -18,8 +18,10 @@ public sealed class HexTabTests(WpfFixture wpf) : WindowTests(wpf)
     {
         byte[] left = [.. File.ReadAllBytes(typeof(CompareSide).Assembly.Location).Take(20_000)];
         byte[] right = [.. left];
-        right[0x88] = 0x12;
-        right[0x89] = 0x34;
+
+        // Here is a number that every build has anew, so no fixed value would always be different.
+        right[0x88] ^= 0xFF;
+        right[0x89] ^= 0xFF;
         Encoding.ASCII.GetBytes("This program needs Windows.").CopyTo(right, 0x4E);
         return (left, [.. right[..0xD0], 1, 2, 3, 4, 5, .. right[0xD0..0x400], .. right[0x480..]]);
     }
