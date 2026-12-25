@@ -92,7 +92,7 @@ public sealed class ServerListingTests : IDisposable
     public void Problems_are_explained()
     {
         Assert.Contains("does not exist", Assert.Throws<FileNotFoundException>(() => ServerListing.Read(_server.Address + "/none")).Message);
-        Assert.Contains("not an address", Assert.ThrowsAny<IOException>(() => ServerListing.Read("https://example.com")).Message);
+        Assert.Contains("not an address", Assert.ThrowsAny<IOException>(() => ServerListing.Read("gopher://example.com")).Message);
         Assert.Contains("not a valid address", Assert.ThrowsAny<IOException>(() => ServerListing.Read("sftp://")).Message);
         _user.Login = _ => null;
         ServerPool.Disconnect(ServerPath.Parse(_server.Address).Server);

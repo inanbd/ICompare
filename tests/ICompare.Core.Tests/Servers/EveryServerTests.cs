@@ -22,8 +22,8 @@ public sealed class EveryServerTests(ITestOutputHelper output) : IDisposable
     public static TheoryData<string> Kinds { get; } =
     [
         "FTP", "FTP with TLS", "FTP on Unix", "FTP on Windows", "vsftpd", "vsftpd with TLS", "ProFTPD", "ProFTPD with TLS", "ProFTPD with implicit TLS", "Pure-FTPd", "rclone FTP",
-        "rclone WebDAV", "rclone WebDAV with TLS", "Apache", "Apache with TLS", "Apache with Digest", "Nextcloud",
-        "MinIO", "MinIO with TLS", "rclone S3",
+        "WebDAV", "WebDAV with TLS", "WebDAV on Windows", "WebDAV in a cloud", "WebDAV with Digest", "rclone WebDAV", "rclone WebDAV with TLS", "Apache", "Apache with TLS", "Apache with Digest", "Nextcloud",
+        "S3", "S3 with TLS", "MinIO", "MinIO with TLS", "rclone S3",
     ];
 
     public void Dispose()

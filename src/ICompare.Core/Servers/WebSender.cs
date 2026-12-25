@@ -52,6 +52,9 @@ internal sealed partial class WebSender : IDisposable
         _client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("ICompare", "1.0"));
     }
 
+    /// <summary>True if errors of the server are nothing unusual, and gone the next time.</summary>
+    public bool RepeatsErrors { get; init; }
+
     public void Dispose() => _client.Dispose();
 
     /// <summary>The address of a file or folder on the web.</summary>
@@ -66,10 +69,11 @@ internal sealed partial class WebSender : IDisposable
 
     /// <summary>Sends a request and returns the answer, whatever it is.</summary>
     /// <param name="create">Creates the request. It is called again for another try.</param>
-    /// <param name="repeats">Try again if the server is busy or the connection was lost. That is wrong for changes, which may have happened already.</param>
+    /// <param name="repeats">Try again if the server is busy or the connection was lost. A change may have happened already then, see <see cref="WebAnswer.WasRepeated"/>.</param>
     /// <exception cref="IOException">There is no answer.</exception>
     public WebAnswer Send(Func<HttpRequestMessage> create, bool repeats, CancellationToken cancellationToken)
     {
+        bool wasLost = false;
         for (int attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -82,7 +86,7 @@ internal sealed partial class WebSender : IDisposable
                 if (request.Content is UploadContent upload) upload.Start(limit);
                 var response = _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).GetAwaiter().GetResult();
                 _failure = null;
-                var answer = new WebAnswer(_address.DisplayName, response, limit, cancellationToken);
+                var answer = new WebAnswer(_address.DisplayName, response, limit, cancellationToken) { WasRepeated = wasLost };
                 if (!repeats || attempt == MaxTries || !IsBusy(response.StatusCode)) return answer;
                 var delay = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(1 << (attempt - 1));
                 if (delay > TimeSpan.FromSeconds(30)) return answer;
@@ -101,7 +105,9 @@ internal sealed partial class WebSender : IDisposable
                     throw error;
                 }
 
-                if (!repeats || attempt == MaxTries || e is OperationCanceledException) throw error;
+                if (!repeats || attempt == MaxTries || e is OperationCanceledException || error is not LostConnectionException) throw error;
+                wasLost = true;
+                cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(0.5 * (attempt - 1))); // The first time, the server has often just closed an old connection.
             }
         }
     }
@@ -125,11 +131,11 @@ internal sealed partial class WebSender : IDisposable
             }
         }
 
-        return new IOException($"The connection to {name} was lost.", error);
+        return new LostConnectionException($"The connection to {name} was lost.", error);
     }
 
-    private static bool IsBusy(HttpStatusCode status) =>
-        status is HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
+    private bool IsBusy(HttpStatusCode status) =>
+        (status == HttpStatusCode.InternalServerError && RepeatsErrors) || status is HttpStatusCode.TooManyRequests or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
 
     private static bool IsThisComputer(string host) => host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address));
 
@@ -194,6 +200,9 @@ internal sealed partial class WebSender : IDisposable
         }
     }
 
+    /// <summary>Nobody knows if the server has done what it should.</summary>
+    private sealed class LostConnectionException(string message, Exception inner) : IOException(message, inner);
+
     /// <summary>Something is wrong with the file, and not with the server.</summary>
     private sealed class SourceException(Exception inner) : Exception(inner.Message, inner);
 }
@@ -204,6 +213,9 @@ internal sealed partial class WebAnswer(string server, HttpResponseMessage respo
     private string? _text;
 
     public HttpStatusCode Status => response.StatusCode;
+
+    /// <summary>True if the connection was lost before. The first request may have worked, so that the second one had nothing left to do.</summary>
+    public bool WasRepeated { get; init; }
 
     public bool IsOk => response.IsSuccessStatusCode;
 

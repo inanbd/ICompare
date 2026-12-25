@@ -40,15 +40,20 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
     ];
 
     private readonly PendingFiles _pending = new();
-    private WebSender _sender = new(address, certificates);
-    private AuthenticationHeaderValue? _password;
+    private readonly WebSender _sender = new(address, certificates);
+    private readonly Lock _signInLock = new();
+
+    // Used instead of the other one if the server does not want the password itself.
+    private volatile WebSender? _signingSender;
+    private volatile AuthenticationHeaderValue? _password;
+    private volatile bool _isSignedIn;
     private string _home = "/";
 
     // Clouds keep the old version of a file and its shared links only if it is replaced directly.
     private bool _isCloud;
 
     // The server refuses every request first, and then tells how to sign the next one. So everything can be needed twice.
-    private bool _signsEveryRequest;
+    private volatile bool _signsEveryRequest;
 
     // When a download was given up the last time. The server may need a moment to notice that, and locks the file until then.
     private long _lastStop;
@@ -92,6 +97,7 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
     public override void Dispose()
     {
         _sender.Dispose();
+        _signingSender?.Dispose();
         _pending.Dispose();
     }
 
@@ -168,8 +174,13 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
 
     public override void CreateFolder(string path, CancellationToken cancellationToken)
     {
-        using var answer = Send(MakeCollection, path + "/", false, cancellationToken);
-        if (answer.Status == HttpStatusCode.MethodNotAllowed) throw Exists(path);
+        using var answer = Send(MakeCollection, path + "/", true, cancellationToken);
+        if (answer.Status == HttpStatusCode.MethodNotAllowed)
+        {
+            if (answer.WasRepeated) return;
+            throw Exists(path);
+        }
+
         if (!answer.IsOk) throw Explain(answer, path);
     }
 
@@ -194,7 +205,8 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
 
     private void Delete(string path, string address, CancellationToken cancellationToken)
     {
-        using var answer = Send(HttpMethod.Delete, address, false, cancellationToken);
+        using var answer = Send(HttpMethod.Delete, address, true, cancellationToken);
+        if (answer.Status == HttpStatusCode.NotFound && answer.WasRepeated) return;
         if (answer.Status == HttpStatusCode.MultiStatus || !answer.IsOk) throw Explain(answer, path);
     }
 
@@ -205,21 +217,31 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
 
     private void Upload(string path, Stream contents, long length, DateTime? modifiedUtc, Action<long>? written, bool isNew, CancellationToken cancellationToken)
     {
+        if (!contents.CanSeek && length <= SmallFile)
+        {
+            // From another server. With a copy it can be sent again if something goes wrong.
+            var copy = new MemoryStream();
+            contents.CopyTo(copy);
+            copy.Position = 0;
+            contents = copy;
+        }
+
         using var content = new WebSender.UploadContent(contents, length, written);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        using (var answer = Send(HttpMethod.Put, path, false, cancellationToken, request =>
+        using (var answer = Send(HttpMethod.Put, path, contents.CanSeek, cancellationToken, request =>
         {
             request.Content = content;
             if (isNew) request.Headers.TryAddWithoutValidation("If-None-Match", "*");
 
             // Otherwise the whole file would be sent before the server says that the password is missing or the disk is full.
-            if (length > LargeFile || (length > 0 && _signsEveryRequest)) request.Headers.ExpectContinue = true;
+            if (length > LargeFile || (length > 0 && (_signsEveryRequest || (login is not null && !_isSignedIn)))) request.Headers.ExpectContinue = true;
 
             // Nextcloud and some others keep this date.
             if (modifiedUtc is { } date) request.Headers.TryAddWithoutValidation("X-OC-Mtime", new DateTimeOffset(date).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         }))
         {
-            if (!answer.IsOk) throw answer.Status == HttpStatusCode.PreconditionFailed && isNew ? Exists(path) : Explain(answer, path);
+            bool wasThere = answer.WasRepeated && answer.Status == HttpStatusCode.PreconditionFailed && Find(path, cancellationToken)?.Size == length;
+            if (!answer.IsOk && !wasThere) throw answer.Status == HttpStatusCode.PreconditionFailed && isNew ? Exists(path) : Explain(answer, path);
             if (modifiedUtc is null || answer.Find("X-OC-Mtime") is not null) return;
         }
 
@@ -232,14 +254,15 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
         // The date on the server can be another one afterwards, so find out what the real one was.
         var old = Find(from, cancellationToken) ?? throw NotFound(from);
         long? real = dates.TryGet(from, old, out long known) ? known : null;
-        using (var answer = Send(MoveItem, from, false, cancellationToken, request =>
+        using (var answer = Send(MoveItem, from, true, cancellationToken, request =>
         {
             request.Headers.TryAddWithoutValidation("Destination", _sender.GetUri(to).AbsoluteUri);
             request.Headers.TryAddWithoutValidation("Overwrite", replaces ? "T" : "F");
         }))
         {
-            if (answer.Status == HttpStatusCode.PreconditionFailed) throw Exists(to);
-            if (answer.Status == HttpStatusCode.MultiStatus || !answer.IsOk) throw Explain(answer, from);
+            bool isDone = answer.WasRepeated && answer.Status is HttpStatusCode.NotFound or HttpStatusCode.PreconditionFailed && Find(from, cancellationToken) is null && Find(to, cancellationToken) is not null;
+            if (answer.Status == HttpStatusCode.PreconditionFailed && !isDone) throw Exists(to);
+            if (answer.Status == HttpStatusCode.MultiStatus || (!answer.IsOk && !isDone)) throw Explain(answer, from);
         }
 
         AnyPath.ForgetCopies(Address);
@@ -274,7 +297,7 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
 
         bool Change(string what)
         {
-            using var answer = Send(PropPatch, path, false, cancellationToken, request => request.Content = CreateText(
+            using var answer = Send(PropPatch, path, true, cancellationToken, request => request.Content = CreateText(
                 $"""<?xml version="1.0" encoding="utf-8"?><D:propertyupdate xmlns:D="DAV:" xmlns:X="{property.Space}">{what}</D:propertyupdate>"""));
             return answer.IsOk;
         }
@@ -290,15 +313,25 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
         return items.Count == 0 ? null : items[0].Details;
     }
 
-    /// <summary>The first question, which shows how the server wants users to sign in.</summary>
+    /// <summary>The first question, which shows if the server lets us in.</summary>
     private WebAnswer AskFirst(string path, CancellationToken cancellationToken)
     {
         var answer = Ask(path, 0, cancellationToken);
         if (answer.Status != HttpStatusCode.Unauthorized) return answer;
-        using (answer)
+        answer.Dispose();
+        throw new SignInException(login is null ? $"{Name} wants to know who you are." : $"{Name} does not accept this user name or password.");
+    }
+
+    /// <summary>
+    /// Brings the name and password in the form that the server wants. Some want them right away, and others only as soon as
+    /// something should be changed. Returns false if there is nothing more to try.
+    /// </summary>
+    private bool TrySignIn(WebAnswer answer, bool wasSignedIn)
+    {
+        lock (_signInLock)
         {
-            if (login is null) throw new SignInException($"{Name} wants to know who you are.");
-            if (_password is not null) throw WrongPassword();
+            if (login is null) return false;
+            if (_isSignedIn) return !wasSignedIn; // Somebody else has done it in the meantime.
             var ways = answer.Headers.WwwAuthenticate.Select(way => way.Scheme.ToUpperInvariant()).ToList();
 
             // The password itself is only for encrypted connections, unless the server knows nothing else.
@@ -309,17 +342,12 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
             else
             {
                 _signsEveryRequest = true;
-                var old = _sender;
                 int slash = login.User.IndexOf('\\');
-                _sender = new WebSender(Address, certificates, slash < 0 ? new NetworkCredential(login.User, login.Password) : new NetworkCredential(login.User[(slash + 1)..], login.Password, login.User[..slash]));
-                old.Dispose();
+                _signingSender = new WebSender(Address, certificates, slash < 0 ? new NetworkCredential(login.User, login.Password) : new NetworkCredential(login.User[(slash + 1)..], login.Password, login.User[..slash]));
             }
-        }
 
-        answer = Ask(path, 0, cancellationToken);
-        if (answer.Status != HttpStatusCode.Unauthorized) return answer;
-        answer.Dispose();
-        throw WrongPassword();
+            return _isSignedIn = true;
+        }
     }
 
     private bool OffersDav(string path, CancellationToken cancellationToken)
@@ -339,13 +367,20 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
         string target = path;
         for (int attempt = 1; ; attempt++)
         {
-            var answer = _sender.Send(() =>
+            bool wasSignedIn = _isSignedIn;
+            var answer = (_signingSender ?? _sender).Send(() =>
             {
                 var request = new HttpRequestMessage(method, _sender.GetUri(target));
                 request.Headers.Authorization = _password;
                 prepare?.Invoke(request);
                 return request;
             }, repeats, cancellationToken);
+            if (answer.Status == HttpStatusCode.Unauthorized && TrySignIn(answer, wasSignedIn))
+            {
+                answer.Dispose();
+                continue;
+            }
+
             if (answer.Status == HttpStatusCode.Locked && attempt < 10 && _lastStop > 0 && Stopwatch.GetElapsedTime(_lastStop) < TimeSpan.FromSeconds(30))
             {
                 answer.Dispose();
@@ -460,6 +495,4 @@ internal sealed class WebDavConnection(ServerAddress address, ServerLogin? login
     }
 
     private IOException Exists(string path) => new($"There is another item with the name '{path}' on {Name}.");
-
-    private SignInException WrongPassword() => new($"{Name} does not accept this user name or password.");
 }

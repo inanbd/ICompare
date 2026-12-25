@@ -29,9 +29,6 @@ internal sealed partial class S3Connection(ServerAddress address, ServerLogin lo
     /// <summary>The storage allows 10,000.</summary>
     private const int MaxParts = 9000;
 
-    /// <summary>The largest file that the storage copies in one step.</summary>
-    private const long MaxCopy = 5L * 1024 * 1024 * 1024;
-
     private const string AmazonDomain = "amazonaws.com";
     private const string UsualRegion = "us-east-1";
 
@@ -68,6 +65,9 @@ internal sealed partial class S3Connection(ServerAddress address, ServerLogin lo
     }
 
     public override int ParallelCalls => 16;
+
+    /// <summary>The largest file that the storage copies in one step.</summary>
+    internal long MaxCopy { get; init; } = 5L * 1024 * 1024 * 1024;
 
     private bool IsAmazon => Address.Host.EndsWith("." + AmazonDomain, StringComparison.OrdinalIgnoreCase);
 
@@ -262,7 +262,7 @@ internal sealed partial class S3Connection(ServerAddress address, ServerLogin lo
 
     private IEnumerable<FolderEntry> ListBuckets(CancellationToken cancellationToken)
     {
-        using var answer = Send(HttpMethod.Get, default, "", cancellationToken);
+        using var answer = Send(HttpMethod.Get, new Item("", ""), "", cancellationToken);
         if (!answer.IsOk) throw Explain(answer, "/");
         return Read(answer, "/").Descendants().Where(element => element.Name.LocalName == "Bucket")
             .Select(bucket => new FolderEntry(GetValue(bucket, "Name"), new FileDetails(0, ParseTime(GetValue(bucket, "CreationDate")), FileAttributes.Directory), true, null)).ToList();
@@ -614,7 +614,7 @@ internal sealed partial class S3Connection(ServerAddress address, ServerLogin lo
     private WebSender GetSender(string region)
     {
         string host = !IsAmazon ? Address.Host : region.StartsWith("cn-", StringComparison.Ordinal) ? $"s3.{region}.{AmazonDomain}.cn" : $"s3.{region}.{AmazonDomain}";
-        return _senders.GetOrAdd(host, name => new WebSender(Address with { Host = name }, certificates));
+        return _senders.GetOrAdd(host, name => new WebSender(Address with { Host = name }, certificates) { RepeatsErrors = true });
     }
 
     /// <summary>In most addresses the region follows "s3", like in s3.eu-central-1.amazonaws.com.</summary>

@@ -1,0 +1,93 @@
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
+using ICompare.Core.Servers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace ICompare.Core.Tests.Servers;
+
+/// <summary>A web server on this computer that runs as long as a test.</summary>
+internal abstract class TestWebServer : IDisposable
+{
+    private readonly WebApplication _application;
+
+    protected TestWebServer(X509Certificate2? certificate, int port = 0)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseKestrelHttpsConfiguration().ConfigureKestrel(options =>
+        {
+            options.Limits.MaxRequestBodySize = null;
+            options.Listen(IPAddress.Loopback, port, listen =>
+            {
+                if (certificate is not null) listen.UseHttps(certificate);
+            });
+        });
+        IsEncrypted = certificate is not null;
+        _application = builder.Build();
+        _application.Run(Serve);
+        _application.Start();
+        Port = new Uri(_application.Urls.Single()).Port;
+    }
+
+    public int Port { get; }
+
+    protected bool IsEncrypted { get; }
+
+    /// <summary>Gets every request first. Returns true if it has answered.</summary>
+    public Func<HttpContext, bool>? Intercept { get; set; }
+
+    /// <summary>Gets every request after everything was done, but before the answer is on its way.</summary>
+    public Action<HttpContext>? Finished { get; set; }
+
+    /// <summary>All requests that arrived, like "GET /a b?c=d".</summary>
+    public List<string> Requests { get; } = [];
+
+    protected string Host => IsEncrypted ? "localhost" : "127.0.0.1";
+
+    public abstract ServerAddress Address { get; }
+
+    public void Dispose()
+    {
+        _application.StopAsync(new CancellationToken(true)).GetAwaiter().GetResult();
+        ((IAsyncDisposable)_application).DisposeAsync().AsTask().GetAwaiter().GetResult();
+        ServerPool.Disconnect(Address);
+        ServerPool.Disconnect(Address with { User = "" });
+    }
+
+    /// <summary>Answers with a text. It can be read again after the request.</summary>
+    public static bool Reply(HttpContext context, int status, string text = "", string type = "application/xml; charset=utf-8")
+    {
+        context.Response.StatusCode = status;
+        if (text.Length == 0) return true;
+        context.Response.ContentType = type;
+        context.Response.WriteAsync(text).GetAwaiter().GetResult();
+        return true;
+    }
+
+    protected static byte[] ReadBody(HttpContext context)
+    {
+        var body = new MemoryStream();
+        context.Request.Body.CopyToAsync(body).GetAwaiter().GetResult();
+        return body.ToArray();
+    }
+
+    protected abstract void Answer(HttpContext context, string path);
+
+    private Task Serve(HttpContext context) => Task.Run(() =>
+    {
+        if (Finished is not null) context.Response.OnStarting(() =>
+        {
+            Finished?.Invoke(context);
+            return Task.CompletedTask;
+        });
+        context.Features.Get<IHttpBodyControlFeature>()!.AllowSynchronousIO = true;
+        string path = context.Request.Path.Value!;
+        lock (Requests) Requests.Add($"{context.Request.Method} {path}{WebUtility.UrlDecode(context.Request.QueryString.Value)}");
+        if (Intercept?.Invoke(context) != true) Answer(context, path);
+    });
+}

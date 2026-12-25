@@ -20,7 +20,7 @@ internal sealed class ServerUnderTest : IDisposable
     /// <summary>The user of a storage. Some want at least three characters.</summary>
     public const string AccessKey = "test-key";
 
-    public const string Password = "sesame-9-Kiwi";
+    public const string Password = "sesame-9-Kiwi"; // Nextcloud and MinIO accept no simple ones.
 
     private readonly Process? _process;
     private readonly IDisposable? _own;
@@ -70,6 +70,13 @@ internal sealed class ServerUnderTest : IDisposable
             "FTP with TLS" => StartOwn(TestFtpServer.Kind.Modern, CreateCertificate("localhost")),
             "FTP on Unix" => StartOwn(TestFtpServer.Kind.Unix),
             "FTP on Windows" => StartOwn(TestFtpServer.Kind.Windows),
+            "WebDAV" => StartOwn(CreateDav(TestDavServer.Kind.Simple)),
+            "WebDAV with TLS" => StartOwn(CreateDav(TestDavServer.Kind.Simple, CreateCertificate("localhost"))),
+            "WebDAV on Windows" => StartOwn(CreateDav(TestDavServer.Kind.Windows)),
+            "WebDAV in a cloud" => StartOwn(CreateDav(TestDavServer.Kind.Cloud)),
+            "WebDAV with Digest" => StartOwn(new TestDavServer { Login = $"{User}:{Password}", UsesDigest = true }),
+            "S3" => StartOwn(new TestStorage { Password = Password }),
+            "S3 with TLS" => StartOwn(new TestStorage(CreateCertificate("localhost")) { Password = Password }),
             "vsftpd" => StartVsftpd(folder, port, ServerProtocol.Ftp),
             "vsftpd with TLS" => StartVsftpd(folder, port, ServerProtocol.Ftps),
             "ProFTPD" => StartProftpd(folder, data, port, ServerProtocol.Ftp),
@@ -106,6 +113,16 @@ internal sealed class ServerUnderTest : IDisposable
         server.Files.CreateFolder("/files");
         return new ServerUnderTest(server, new ServerPath(server.Address, "/files"));
     }
+
+    private static TestDavServer CreateDav(TestDavServer.Kind kind, X509Certificate2? certificate = null) => new(kind, certificate) { Login = $"{User}:{Password}" };
+
+    private static ServerUnderTest StartOwn(TestDavServer server)
+    {
+        server.Files.CreateFolder("/files");
+        return new ServerUnderTest(server, new ServerPath(server.Address, "/files"));
+    }
+
+    private static ServerUnderTest StartOwn(TestStorage server) => new(server, new ServerPath(server.Address, "/files"));
 
     /// <summary>It uses the users of this computer, so somebody has to create one for the tests.</summary>
     private static ServerUnderTest? StartVsftpd(string folder, int port, ServerProtocol protocol)
