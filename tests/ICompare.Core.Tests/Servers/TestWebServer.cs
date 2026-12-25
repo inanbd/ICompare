@@ -31,7 +31,7 @@ internal abstract class TestWebServer : IDisposable
         IsEncrypted = certificate is not null;
         _application = builder.Build();
         _application.Run(Serve);
-        _application.Start();
+        Task.Run(() => _application.StartAsync()).GetAwaiter().GetResult(); // Not on the thread of a window, which would wait for itself.
         Port = new Uri(_application.Urls.Single()).Port;
     }
 
@@ -54,8 +54,11 @@ internal abstract class TestWebServer : IDisposable
 
     public void Dispose()
     {
-        _application.StopAsync(new CancellationToken(true)).GetAwaiter().GetResult();
-        ((IAsyncDisposable)_application).DisposeAsync().AsTask().GetAwaiter().GetResult();
+        Task.Run(async () =>
+        {
+            await _application.StopAsync(new CancellationToken(true));
+            await ((IAsyncDisposable)_application).DisposeAsync();
+        }).GetAwaiter().GetResult();
         ServerPool.Disconnect(Address);
         ServerPool.Disconnect(Address with { User = "" });
     }

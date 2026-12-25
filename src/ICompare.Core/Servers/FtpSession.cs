@@ -67,6 +67,9 @@ internal sealed partial class FtpSession : IDisposable
     private FtpSession(ServerAddress address, SslClientAuthenticationOptions tls, Socket control)
     {
         (_address, _tls, _control, _server) = (address, tls, control, (IPEndPoint)control.RemoteEndPoint!);
+
+        // The socket can do both, and says ::ffff:1.2.3.4 then. But Windows does not connect a new one to that.
+        if (_server.Address.IsIPv4MappedToIPv6) _server = new IPEndPoint(_server.Address.MapToIPv4(), _server.Port);
         _stream = new NetworkStream(control, ownsSocket: true);
     }
 
@@ -365,7 +368,7 @@ internal sealed partial class FtpSession : IDisposable
                 {
                     return Connect(new IPEndPoint(server.Address, int.Parse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture)), ConnectTimeout, default);
                 }
-                catch (IOException) when (server.AddressFamily == AddressFamily.InterNetwork || server.Address.IsIPv4MappedToIPv6)
+                catch (IOException) when (server.AddressFamily == AddressFamily.InterNetwork)
                 {
                     // Some firewalls understand only the older command.
                 }

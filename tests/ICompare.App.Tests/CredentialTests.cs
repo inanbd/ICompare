@@ -33,10 +33,11 @@ public sealed class CredentialTests : WindowTests
 
     private static T Named<T>(DependencyObject root, string name) where T : FrameworkElement => Find<T>(root, element => element.Name == name);
 
-    private static void Click(Button button)
+    private static async Task ClickAsync(Button button)
     {
         Assert.True(button.IsEnabled, $"“{button.Content}” is not possible.");
         ((IInvokeProvider)new ButtonAutomationPeer(button)).Invoke();
+        await WpfFixture.SettleAsync();
     }
 
     [Theory]
@@ -78,7 +79,7 @@ public sealed class CredentialTests : WindowTests
             {
                 Dialogs.Answer = question => Assert.True(question.CanAccept);
                 credentials.Selected = credentials.Rows.Single(other => other.Server == row.Server);
-                Click(Named<Button>(window, "EditButton"));
+                await ClickAsync(Named<Button>(window, "EditButton"));
             }
 
             Assert.Equal(before, Book.Servers);
@@ -97,7 +98,7 @@ public sealed class CredentialTests : WindowTests
             Assert.Equal((Book.Servers[3], "http://nas:5005/files"), (credentials.Selected!.Server, credentials.Selected.Name));
             Assert.Equal(["a", "b", "new"], _user.Passwords.Values.Order());
 
-            Click(Named<Button>(window, "RemoveButton"));
+            await ClickAsync(Named<Button>(window, "RemoveButton"));
             Assert.Equal("Remove http://nas:5005/files?", Dialogs.Questions[^1]);
             Assert.Equal((5, "website"), (Book.Servers.Count, credentials.Selected!.Name));
             Assert.Equal(["a", "b"], _user.Passwords.Values.Order());
@@ -106,7 +107,7 @@ public sealed class CredentialTests : WindowTests
             Assert.Equal(5, credentials.Rows.Count);
 
             Dialogs.Answer = question => (((CredentialViewModel)question).Address, ((CredentialViewModel)question).User) = ("new.example.com", "root");
-            Click(Named<Button>(window, "AddButton"));
+            await ClickAsync(Named<Button>(window, "AddButton"));
             Assert.Equal((new SavedServer("sftp://root@new.example.com", "root"), 6), (Book.Servers[0], credentials.Rows.Count));
             Assert.Empty(Dialogs.Errors);
         }
@@ -138,7 +139,7 @@ public sealed class CredentialTests : WindowTests
             Assert.Contains("not encrypted", Named<TextBlock>(window, "WarningText").Text);
 
             var (hidden, plain, result) = (Named<PasswordBox>(window, "PasswordBox"), Named<TextBox>(window, "PlainBox"), Named<TextBlock>(window, "ResultText"));
-            Click(Named<Button>(window, "TestButton"));
+            await ClickAsync(Named<Button>(window, "TestButton"));
             Assert.Contains("Enter the password", credential.Result);
             hidden.Password = "wrong";
             Assert.Equal("", credential.Result);
@@ -150,7 +151,7 @@ public sealed class CredentialTests : WindowTests
             // The eye shows what is in the box, and it can be changed there too.
             var eye = Named<IconButton>(window, "RevealButton");
             Assert.Equal((Visibility.Visible, Visibility.Collapsed), (hidden.Visibility, plain.Visibility));
-            Click(eye);
+            await ClickAsync(eye);
             await WpfFixture.SettleAsync();
             Assert.Equal((Visibility.Collapsed, Visibility.Visible, "wrong", "Hide the password"), (hidden.Visibility, plain.Visibility, plain.Text, eye.Label));
             plain.Text = TestServer.Password;
@@ -158,7 +159,7 @@ public sealed class CredentialTests : WindowTests
             await WpfFixture.SettleAsync();
             Assert.Equal(("The connection works.", true), (result.Text, credential.HasWorked));
             WpfFixture.Capture(window, "credential-" + theme);
-            Click(eye);
+            await ClickAsync(eye);
             Assert.Equal((TestServer.Password, "Show the password"), (hidden.Password, eye.Label));
             Assert.Equal(new SavedServer(server.Address.ToString(), TestServer.User, Folder: "/files"), credential.CreateServer());
 
