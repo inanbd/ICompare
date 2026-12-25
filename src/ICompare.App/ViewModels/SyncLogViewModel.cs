@@ -9,7 +9,7 @@ public sealed class SyncLogItem(SyncRun run)
 {
     public SyncRun Run => run;
 
-    public string Time => FolderTexts.FormatTime(run.StartedUtc);
+    public string Time => FolderTexts.FormatTimeAlone(run.StartedUtc);
 
     public string Summary => run.Outcome == SyncOutcome.Running ? "Running…" : run.Summary;
 

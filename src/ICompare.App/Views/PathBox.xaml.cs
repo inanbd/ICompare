@@ -108,7 +108,7 @@ public partial class PathBox : UserControl
     }
 
     private static void OnBrowseLabelChanged(DependencyObject element, DependencyPropertyChangedEventArgs e) =>
-        element.SetValue(ServerLabelKey, $"{e.NewValue} on a server (SFTP or Windows share)");
+        element.SetValue(ServerLabelKey, $"{e.NewValue} on a server or in the cloud");
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {

@@ -39,6 +39,9 @@ internal static class FolderTexts
         return time.Date == DateTime.Today ? $"today at {time:t}" : time.Date == DateTime.Today.AddDays(-1) ? $"yesterday at {time:t}" : $"{time:d} at {time:t}";
     }
 
+    /// <summary>The same as the beginning of a sentence.</summary>
+    public static string FormatTimeAlone(DateTime utc) => FormatTime(utc) is var text && char.IsLower(text[0]) ? $"{char.ToUpperInvariant(text[0])}{text[1..]}" : text;
+
     /// <summary>Leaves out the middle of a long path, because its end says the most.</summary>
     public static string Shorten(string path, int length = 44)
     {

@@ -54,7 +54,7 @@ public sealed record HistoryItem(HistoryEntry Entry, string Group, SavedComparis
 
     public string LastRunText => HasJob ? SyncTexts.Describe(LastRun) : "";
 
-    public string LastUsed => $"Last opened {Entry.LastUsedUtc.ToLocalTime():g}";
+    public string LastUsed => Entry.LastUsedUtc == default ? "Not opened yet" : $"Last opened {Entry.LastUsedUtc.ToLocalTime():g}";
 
     /// <summary>True if the names or paths contain every word of a text.</summary>
     public bool Matches(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>

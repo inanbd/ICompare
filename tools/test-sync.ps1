@@ -25,7 +25,11 @@ function Wait-Until([scriptblock] $Condition, [string] $Message) {
 # Starts it from a batch file, like somebody who writes a script. Returns the exit code, and leaves the text in $output.
 function Invoke-Sync([string] $Arguments) {
     "@`"$App`" --sync $Arguments > `"$folder\output.txt`" 2>&1`r`n@exit /b %errorlevel%" | Set-Content "$folder\run.cmd" -Encoding ascii
-    cmd /c "$folder\run.cmd"
+
+    # From its own folder, because cmd takes the quotes off a path that has both spaces and an ampersand.
+    Push-Location $folder
+    cmd /c run.cmd
+    Pop-Location
     $script:output = Get-Content "$folder\output.txt" -Raw
     Write-Host $output
     $LASTEXITCODE

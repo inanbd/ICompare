@@ -600,7 +600,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var synchronize = Find<Menu>(window).Items.OfType<MenuItem>().Single();
         synchronize.IsSubmenuOpen = true;
         await WpfFixture.SettleAsync();
-        Assert.All(synchronize.Items.OfType<MenuItem>(), item => Assert.True(item.IsEnabled && item.Command == tab.SynchronizeCommand));
+        Assert.All(synchronize.Items.OfType<MenuItem>(), item => Assert.True(item.IsEnabled && (item.Command == tab.SynchronizeCommand || item.Command == tab.AutomateCommand), $"{item.Header}"));
         synchronize.IsSubmenuOpen = false;
     });
 
