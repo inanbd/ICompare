@@ -6,6 +6,9 @@
     <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
+
+    <!-- The servers of the tests run in the same process. Without enough threads they are too slow for the timeouts. -->
+    <ThreadPoolMinThreads>100</ThreadPoolMinThreads>
   </PropertyGroup>
 
   <ItemGroup>

@@ -3,6 +3,9 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
+
+    <!-- The servers of the tests run in the same process. Without enough threads they are too slow for the timeouts. -->
+    <ThreadPoolMinThreads>100</ThreadPoolMinThreads>
   </PropertyGroup>
 
   <ItemGroup>

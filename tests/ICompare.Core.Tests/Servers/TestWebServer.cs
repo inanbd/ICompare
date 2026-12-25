@@ -25,7 +25,7 @@ internal abstract class TestWebServer : IDisposable
             options.Limits.MaxRequestBodySize = null;
             options.Listen(IPAddress.Loopback, port, listen =>
             {
-                if (certificate is not null) listen.UseHttps(certificate);
+                if (certificate is not null) listen.UseHttps(certificate, https => https.HandshakeTimeout = TimeSpan.FromMinutes(1));
             });
         });
         IsEncrypted = certificate is not null;
