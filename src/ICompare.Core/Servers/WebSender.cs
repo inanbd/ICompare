@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -29,33 +30,47 @@ internal sealed partial class WebSender : IDisposable
 
     private readonly ServerAddress _address;
     private readonly CertificateCheck _certificates;
-    private readonly HttpClient _client;
+    private readonly ICredentials? _credentials;
+
+    /// <summary>All that were used, because others can still be busy with an old one.</summary>
+    private readonly ConcurrentBag<HttpClient> _clients = [];
+    private volatile HttpClient _client;
     private readonly string _root;
     private volatile Tuple<long, string>? _failure;
 
     /// <param name="credentials">For servers that do not want to have the password itself. Null if the requests bring everything along.</param>
     public WebSender(ServerAddress address, CertificateCheck certificates, ICredentials? credentials = null)
     {
-        (_address, _certificates) = (address, certificates);
+        (_address, _certificates, _credentials) = (address, certificates, credentials);
         string host = address.Host.Contains(':') ? $"[{address.Host}]" : address.Host;
         _root = string.Create(CultureInfo.InvariantCulture, $"{(address.Protocol.IsEncrypted() ? "https" : "http")}://{host}:{address.Port}");
-        _client = new HttpClient(new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            ConnectTimeout = ConnectTimeout,
-            Credentials = credentials,
-            PreAuthenticate = credentials is not null,
-            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(50), // Many servers give up after a minute.
-            UseProxy = !IsThisComputer(address.Host),
-            SslOptions = new SslClientAuthenticationOptions { TargetHost = address.Host, RemoteCertificateValidationCallback = certificates.Accept },
-        }) { Timeout = Timeout.InfiniteTimeSpan };
-        _client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("ICompare", "1.0"));
+        _client = CreateClient();
     }
 
     /// <summary>True if errors of the server are nothing unusual, and gone the next time.</summary>
     public bool RepeatsErrors { get; init; }
 
-    public void Dispose() => _client.Dispose();
+    public void Dispose()
+    {
+        foreach (var client in _clients) client.Dispose();
+    }
+
+    private HttpClient CreateClient()
+    {
+        var client = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            ConnectTimeout = ConnectTimeout,
+            Credentials = _credentials,
+            PreAuthenticate = _credentials is not null,
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(50), // Many servers give up after a minute.
+            UseProxy = !IsThisComputer(_address.Host),
+            SslOptions = new SslClientAuthenticationOptions { TargetHost = _address.Host, RemoteCertificateValidationCallback = _certificates.Accept },
+        }) { Timeout = Timeout.InfiniteTimeSpan };
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("ICompare", "1.0"));
+        _clients.Add(client);
+        return client;
+    }
 
     /// <summary>The address of a file or folder on the web.</summary>
     /// <param name="query">What follows after the question mark, already in the right form.</param>
@@ -79,12 +94,13 @@ internal sealed partial class WebSender : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (_failure is { } failure && Stopwatch.GetElapsedTime(failure.Item1) < Pause) throw new IOException(failure.Item2);
             var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var client = _client;
             try
             {
                 limit.CancelAfter(MaxSilence);
                 using var request = create();
                 if (request.Content is UploadContent upload) upload.Start(limit);
-                var response = _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).GetAwaiter().GetResult();
+                var response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).GetAwaiter().GetResult();
                 _failure = null;
                 var answer = new WebAnswer(_address.DisplayName, response, limit, cancellationToken) { WasRepeated = wasLost };
                 if (!repeats || attempt == MaxTries || !IsBusy(response.StatusCode)) return answer;
@@ -105,6 +121,8 @@ internal sealed partial class WebSender : IDisposable
                     throw error;
                 }
 
+                // If one connection is dead, all others that are open often are too, for example after this computer has slept.
+                if (error is LostConnectionException && client == _client) _client = CreateClient();
                 if (!repeats || attempt == MaxTries || e is OperationCanceledException || error is not LostConnectionException) throw error;
                 wasLost = true;
                 cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(0.5 * (attempt - 1))); // The first time, the server has often just closed an old connection.

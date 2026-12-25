@@ -123,7 +123,8 @@ public sealed class ProblemFinder : IDisposable
                 view.Stop = null;
             }
 
-            Problems = [.. _views.SelectMany(other => other.Problems.Select(problem => new SideProblem(other.Side, problem)))];
+            // Without a window, both sides can get here at the same time.
+            lock (_views) Problems = [.. _views.SelectMany(other => other.Problems.Select(problem => new SideProblem(other.Side, problem)))];
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }

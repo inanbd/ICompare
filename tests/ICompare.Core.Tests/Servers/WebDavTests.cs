@@ -204,6 +204,43 @@ public sealed class WebDavTests : IDisposable
     }
 
     [Fact]
+    public void Dead_connections_are_not_tried_one_after_the_other()
+    {
+        using var server = new TestDavServer();
+        var connection = ServerPool.Connect(server.Address, true, default);
+        for (int i = 0; i < 8; i++) Write(connection, $"/{i}.txt", "text");
+
+        // Eight connections at the same time, which stay open afterwards.
+        var open = new HashSet<string>();
+        using var all = new CountdownEvent(8);
+        server.Intercept = context =>
+        {
+            lock (open)
+            {
+                if (!open.Add(context.Connection.Id) || all.IsSet) return false;
+                all.Signal();
+            }
+
+            all.Wait(TimeSpan.FromSeconds(10));
+            return false;
+        };
+        WorkQueue.ForEach(Enumerable.Range(0, 8), 8, i => Read(connection, $"/{i}.txt"), default);
+        Assert.True(open.Count >= 8);
+
+        server.Intercept = context =>
+        {
+            lock (open)
+            {
+                if (!open.Contains(context.Connection.Id)) return false;
+            }
+
+            context.Abort();
+            return true;
+        };
+        Assert.Equal("text", Read(connection, "/0.txt"));
+    }
+
+    [Fact]
     public void A_busy_server_gets_some_time()
     {
         using var server = new TestDavServer();
