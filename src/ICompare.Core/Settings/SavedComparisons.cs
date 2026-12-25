@@ -3,6 +3,7 @@ using System.Text.Json;
 using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Servers;
+using ICompare.Core.Tidying;
 
 namespace ICompare.Core.Settings;
 
@@ -18,6 +19,9 @@ public sealed record SavedComparison(string Name, HistoryEntry Comparison)
 
     /// <summary>What counts in a text. Null if this is about something else, or if nobody has chosen it.</summary>
     public CompareOptions? Text { get; init; }
+
+    /// <summary>How a text is tidied up before it is compared. Null if it is compared as it is.</summary>
+    public TidyOptions? Tidy { get; init; }
 
     /// <summary>How folders are compared. Null like <see cref="Text"/>.</summary>
     public SavedFolderOptions? Folders { get; init; }

@@ -1,6 +1,7 @@
 using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Settings;
+using ICompare.Core.Tidying;
 
 namespace ICompare.Core.Tests;
 
@@ -44,6 +45,7 @@ public sealed class SavedComparisonsTests : IDisposable
                 IgnoreCase = true, IgnoreLineEndings = false, Whitespace = WhitespaceMode.IgnoreAmount,
                 Unimportant = new UnimportantText { Comments = false, Patterns = "\\d+\nv.*" },
             },
+            Tidy = new TidyOptions(SortsNames: true),
         };
         var pictures = new SavedComparison("Logo", new HistoryEntry("image", "/a.png", "/b.png")) { Pictures = new SavedPictureOptions("Slider", 12, true) };
         foreach (var comparison in new[] { folders, text, pictures }) saved.Save(comparison);

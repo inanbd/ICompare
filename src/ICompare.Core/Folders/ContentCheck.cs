@@ -160,7 +160,17 @@ internal sealed class ContentCheck(
         if (FileKinds.IsAnyBinary(leftPath, rightPath)) return false;
         var rules = new CompareOptions { Whitespace = chosen!.Whitespace, IgnoreCase = chosen.IgnoreCase, Unimportant = chosen.Unimportant };
         using var session = TextCompareSession.OpenAsync(leftPath, rightPath, rules, null, cancellationToken).GetAwaiter().GetResult();
-        return session.Diff.ImportantCount == 0;
+        if (session.Diff.ImportantCount == 0 || chosen.Tidy is null || !session.CanTidy) return session.Diff.ImportantCount == 0;
+        try
+        {
+            using var tidied = session.TidyAsync(chosen.Tidy, rules, null, cancellationToken).GetAwaiter().GetResult();
+            return tidied.Diff.ImportantCount == 0;
+        }
+        catch (NotSupportedException)
+        {
+            // Broken or too large, but it could be compared as it is.
+            return false;
+        }
     }
 
     private static bool IsReadError(Exception e) => e is IOException or UnauthorizedAccessException or NotSupportedException;

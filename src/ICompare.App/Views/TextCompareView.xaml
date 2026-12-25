@@ -39,6 +39,12 @@
                 <CheckBox x:Name="UnimportantBox" Content="Ignore unimportant" IsChecked="{Binding IgnoreUnimportant}" MinWidth="0" VerticalAlignment="Center"
                           ToolTip="Show differences in comments and the like in a pale colour, and skip them" />
                 <controls:IconButton x:Name="UnimportantButton" Glyph="&#xE713;" Label="Choose what is unimportant" Margin="2,0,12,0" Command="{Binding DefineUnimportantCommand}" />
+                <CheckBox x:Name="TidyBox" Content="Tidy up" IsChecked="{Binding TidiesUp}" MinWidth="0" Margin="0,0,16,0" VerticalAlignment="Center"
+                          ToolTip="Compare what is in the files, whatever their layout is. The files stay as they are."
+                          Visibility="{Binding CanTidy, Converter={StaticResource BoolToVisibility}}" />
+                <CheckBox x:Name="OrderBox" Content="Ignore order" IsChecked="{Binding IgnoresOrder}" MinWidth="0" Margin="0,0,16,0" VerticalAlignment="Center"
+                          ToolTip="Names in JSON, attributes in XML and HTML, and selectors in CSS may be in any order"
+                          Visibility="{Binding CanIgnoreOrder, Converter={StaticResource BoolToVisibility}}" />
                 <views:RowFilter />
             </StackPanel>
         </WrapPanel>
@@ -65,7 +71,7 @@
         <views:ProblemBar x:Name="ProblemBar" DockPanel.Dock="Top" Margin="8,0,8,6" ButtonBase.Click="OnToolbarClick" DataContext="{Binding Problems}" />
 
         <ContentControl Style="{StaticResource RowFrame}">
-            <controls:DiffSurface x:Name="Surface" Editor="{Binding Editor}" Syntax="{Binding Syntax}" Problems="{Binding Problems.Finder}" Matches="{Binding Search.Matches}"
+            <controls:DiffSurface x:Name="Surface" Editor="{Binding Editor}" Syntax="{Binding Syntax}" Problems="{Binding Problems.Finder}" Matches="{Binding Search.Matches}" BreaksLines="{Binding BreaksLines}"
                                   CopyToLeftCommand="{Binding CopyToLeftCommand}" CopyToRightCommand="{Binding CopyToRightCommand}">
                 <controls:DiffSurface.ContextMenu>
                     <ContextMenu>

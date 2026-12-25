@@ -42,6 +42,9 @@ comparisons, settings and the undo history stay as they are. You can turn this o
 - Ignore case, whitespace or line endings
 - Ignore unimportant differences: comments in code, blank lines, and whatever your own regular expressions find. They stay
   visible in a pale blue, but they are not counted, and you do not stop at them. Code that somebody commented out still counts
+- Tidy up JSON, XML, CSS and HTML before comparing: two files with the same content but another layout, such as one that was
+  minified, then show only what is really different. The order of names can be ignored too. The files stay as they are,
+  and files of up to 100 MB take a few seconds
 - Find errors in JSON, XML, CSS, JavaScript and HTML files: broken places are underlined in red while you type, and a bar
   above the text says what is wrong and leads from one to the next. The settings can turn it off
 - UTF-8, UTF-16, UTF-32 and Windows-1252, detected automatically and kept when saving
@@ -103,7 +106,8 @@ Binary files are only shown. They cannot be edited here.
 
 - Compare two folder trees side by side; 100,000 files on each side are listed in well under a second on a fast disk
 - Compare by size and date, or by contents, which are read in the background
-- Compare the contents of selected files byte by byte, by their checksum, or as text without looking at line endings
+- Compare the contents of selected files byte by byte, by their checksum, or as text without looking at line endings.
+  JSON, XML, CSS and HTML files can be tidied up first, so that another layout is no difference
 - Show everything, only the differences or only what is the same, or for example just what is newer on the left
 - See the size of whole folders, which is that of all files in them. Every second row is shaded a little, so that the
   eye finds the size and date that belong to a name

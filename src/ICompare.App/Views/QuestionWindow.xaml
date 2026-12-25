@@ -203,6 +203,11 @@
                     </StackPanel>
                     <CheckBox x:Name="UnimportantBox" Content="Ignore unimportant differences, like comments" IsChecked="{Binding IgnoreUnimportant}" Margin="0,4,0,0"
                               ToolTip="You choose what is unimportant with the gear wheel in a text comparison" />
+                    <CheckBox x:Name="TidyBox" Content="Tidy up JSON, XML, CSS and HTML first" IsChecked="{Binding TidiesUp}"
+                              ToolTip="Files with the same content are the same then, whatever their layout is" />
+                    <CheckBox x:Name="OrderBox" Content="Ignore the order of names in them" IsChecked="{Binding IgnoresOrder}" Margin="28,0,0,0"
+                              Visibility="{Binding TidiesUp, Converter={StaticResource BoolToVisibility}}"
+                              ToolTip="Names in JSON, attributes in XML and HTML, and selectors in CSS" />
                 </StackPanel>
                 <Border Style="{StaticResource Line}" />
 

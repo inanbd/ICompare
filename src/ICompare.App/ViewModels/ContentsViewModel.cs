@@ -3,6 +3,7 @@ using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Settings;
+using ICompare.Core.Tidying;
 
 namespace ICompare.App.ViewModels;
 
@@ -25,6 +26,8 @@ public sealed partial class ContentsViewModel : QuestionViewModel
         Whitespace = last.Options.Whitespace;
         IgnoreCase = last.Options.IgnoreCase;
         IgnoreUnimportant = last.Options.Unimportant is not null;
+        TidiesUp = last.Options.Tidy is not null;
+        IgnoresOrder = last.Options.Tidy?.SortsNames == true;
         ShowsResult = last.ShowsResult;
 
         SideSummary Summarize(CompareSide side)
@@ -62,6 +65,14 @@ public sealed partial class ContentsViewModel : QuestionViewModel
     [ObservableProperty]
     public partial bool IgnoreUnimportant { get; set; }
 
+    /// <summary>True if the layout of JSON, XML, CSS and HTML files does not count.</summary>
+    [ObservableProperty]
+    public partial bool TidiesUp { get; set; }
+
+    /// <summary>True if the order of names in them does not count either.</summary>
+    [ObservableProperty]
+    public partial bool IgnoresOrder { get; set; }
+
     [ObservableProperty]
     public partial bool ShowsResult { get; set; }
 
@@ -74,7 +85,14 @@ public sealed partial class ContentsViewModel : QuestionViewModel
     public ContentSettings GetChoice() => new()
     {
         IsAsked = !IsLastTime,
-        Options = new ContentOptions { Method = Method, Whitespace = Whitespace, IgnoreCase = IgnoreCase, Unimportant = IgnoreUnimportant ? new UnimportantText() : null },
+        Options = new ContentOptions
+        {
+            Method = Method,
+            Whitespace = Whitespace,
+            IgnoreCase = IgnoreCase,
+            Unimportant = IgnoreUnimportant ? new UnimportantText() : null,
+            Tidy = TidiesUp ? new TidyOptions(IgnoresOrder) : null,
+        },
         ShowsResult = ShowsResult,
     };
 }

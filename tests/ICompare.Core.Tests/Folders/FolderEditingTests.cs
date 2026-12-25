@@ -1,6 +1,7 @@
 using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Tests.Archives;
+using ICompare.Core.Tidying;
 using static ICompare.Core.Tests.Folders.TestFolders;
 
 namespace ICompare.Core.Tests.Folders;
@@ -243,6 +244,33 @@ public sealed class FolderEditingTests : IDisposable
         }
 
         static string Describe(FolderItem item) => $"{item.Name}: {(item.IsSameText ? "same text" : item.Status == ItemStatus.Same ? "same" : "different")}";
+    }
+
+    [Theory]
+    [InlineData(null, "broken.json: different, order.json: different, page.html: different, same.txt: same text, shop.css: different, words.xml: different")]
+    [InlineData(false, "broken.json: different, order.json: different, page.html: same text, same.txt: same text, shop.css: same text, words.xml: different")]
+    [InlineData(true, "broken.json: different, order.json: same text, page.html: same text, same.txt: same text, shop.css: same text, words.xml: different")]
+    public async Task CanTidyUpContentsFirst(bool? sortsNames, string expected)
+    {
+        foreach (var (name, left, right) in new[]
+        {
+            ("broken.json", "{\"a\":1", "{ \"a\": 1"),
+            ("order.json", "{\"a\":1,\"b\":2}", "{\n  \"b\": 2,\n  \"a\": 1\n}"),
+            ("page.html", "<ul><li>a<li>b</ul>", "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n"),
+            ("same.txt", "a\n", "a\r\n"),
+            ("shop.css", "a{color:#FFF}", "a {\n  color: #fff;\n}\n"),
+            ("words.xml", "<a>one</a>", "<a>\n  two\n</a>"),
+        })
+        {
+            _folders.Write(CompareSide.Left, name, left);
+            _folders.Write(CompareSide.Right, name, right);
+        }
+
+        var session = await _folders.Open();
+        var options = new ContentOptions { Method = ContentMethod.Text, Tidy = sortsNames is null ? null : new TidyOptions(sortsNames.Value) };
+        var summary = await session.CompareContentsAsync(session.Root.Children, options);
+        Assert.Equal(0, summary.Unreadable);
+        Assert.Equal(expected, string.Join(", ", session.Root.Children.Select(item => $"{item.Name}: {(item.IsSameText ? "same text" : "different")}")));
     }
 
     [Fact]

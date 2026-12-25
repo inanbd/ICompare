@@ -4,6 +4,7 @@ using ICompare.Core.Editing;
 using ICompare.Core.Folders;
 using ICompare.Core.Syntax;
 using ICompare.Core.Text;
+using ICompare.Core.Tidying;
 
 namespace ICompare.Core;
 
@@ -40,6 +41,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     private readonly string[] _paths;
     private readonly bool[] _areInArchives;
     private readonly DocumentText?[] _documents;
+    private readonly TidyText?[] _tidied;
     private readonly FileStamp?[] _stamps;
     private readonly TextFormat[] _formats;
     private readonly TextDocument[] _saved;
@@ -52,7 +54,8 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     /// <summary>A file that was opened.</summary>
     /// <param name="Format">The encoding of the file. The text can be in another one.</param>
     /// <param name="Document">Only if it is a Word or PDF file.</param>
-    private sealed record OpenFile(string Path, FileStamp? Stamp, TextSource Text, TextFormat Format, DocumentText? Document = null)
+    /// <param name="Tidied">Only if the text is a tidied up version of the file.</param>
+    private sealed record OpenFile(string Path, FileStamp? Stamp, TextSource Text, TextFormat Format, DocumentText? Document = null, TidyText? Tidied = null)
     {
         public OpenFile(TextSource text)
             : this(text.Path!, (text.Bytes as FileByteSource)?.Stamp, text, text.Format)
@@ -67,6 +70,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         _paths = [left.Path, right.Path];
         _areInArchives = [.. _paths.Select(AnyPath.IsInArchive)];
         _documents = [left.Document, right.Document];
+        _tidied = [left.Tidied, right.Tidied];
         _stamps = [left.Stamp, right.Stamp];
         _formats = [left.Format, right.Format];
         _saved = [state.Left, state.Right];
@@ -174,6 +178,49 @@ public sealed class TextCompareSession : ITextSession, IDisposable
             : true;
     }, cancellationToken);
 
+    /// <summary>True if both sides can be compared without their layout.</summary>
+    public bool CanTidy => !HasDocuments && !IsTidied && BothSides.Any(HasFile) && BothSides.All(side => !HasFile(side) || Tidier.CanTidy(GetLanguage(side), GetTidyPath(side)));
+
+    /// <summary>True if this shows the contents of files in one and the same layout, whatever they really look like.</summary>
+    public bool IsTidied => _tidied.Any(text => text is not null);
+
+    /// <summary>
+    /// Compares the contents of both sides, also what is not saved yet, in one and the same layout. This session stays as
+    /// it is, and must stay open as long as somebody wants to go back to it.
+    /// </summary>
+    /// <exception cref="NotSupportedException">A file cannot be tidied up. The message says why.</exception>
+    public Task<TextCompareSession> TidyAsync(
+        TidyOptions tidyOptions, CompareOptions options, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        TextDocument leftDocument = Left, rightDocument = Right;
+        return Task.Run(async () =>
+        {
+            // One after the other, because large files need a lot of memory.
+            var left = Tidy(CompareSide.Left, leftDocument);
+            progress?.Report(0.4);
+            var right = Tidy(CompareSide.Right, rightDocument);
+            return await CreateAsync(left, right, options, progress.Part(0.8, 1), cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+
+        OpenFile Tidy(CompareSide side, TextDocument document)
+        {
+            var tidied = HasFile(side) ? Tidier.Tidy(GetLanguage(side), GetTidyPath(side), Path.GetFileName(GetPath(side)), document, tidyOptions, cancellationToken) : new TidyText(default, [], []);
+            return new OpenFile(GetPath(side), _stamps[(int)side], TextSource.FromBytes(tidied.Text, TextFormat.Utf8), GetFormat(side), Tidied: tidied);
+        }
+    }
+
+    /// <summary>Where a line of a tidied up text comes from in the file.</summary>
+    public TextPosition GetPlaceInFile(CompareSide side, int line) => _tidied[(int)side]?.GetSource(line) ?? new TextPosition(line, 0);
+
+    /// <summary>The line of a tidied up text that has what is at a place in the file.</summary>
+    public int FindTidiedLine(CompareSide side, TextPosition place) => _tidied[(int)side]?.FindLine(place) ?? place.Line;
+
+    private Language? GetLanguage(CompareSide side) => side == CompareSide.Left ? _languages.Left : _languages.Right;
+
+    /// <summary>The name that tells which rules a side follows. A temporary file follows the ones of the other side.</summary>
+    private string GetTidyPath(CompareSide side) =>
+        Languages.Find(GetPath(side)) is null && GetPath(side == CompareSide.Left ? CompareSide.Right : CompareSide.Left) is var other && Languages.Find(other) is not null ? other : GetPath(side);
+
     private static async Task<TextCompareSession> CreateAsync(
         OpenFile left, OpenFile right, CompareOptions options, IProgress<double>? progress, CancellationToken cancellationToken)
     {
@@ -218,6 +265,7 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     public string? GetObstacle(CompareSide side) =>
         !HasFile(side) ? "There is no file on this side."
         : HasDocuments ? "The text of documents can only be compared, not changed."
+        : IsTidied ? "This is not how the text looks in the file. To change something, go back to the text as it is."
         : _areInArchives[(int)side] ? "Files in archives cannot be changed."
         : null;
 

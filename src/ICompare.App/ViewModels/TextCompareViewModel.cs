@@ -6,6 +6,7 @@ using ICompare.Core.Diff;
 using ICompare.Core.Editing;
 using ICompare.Core.Settings;
 using ICompare.Core.Text;
+using ICompare.Core.Tidying;
 
 namespace ICompare.App.ViewModels;
 
@@ -14,11 +15,23 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
 {
     private static readonly TimeSpan RefineDelay = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>Breaking lines takes too long if there are more.</summary>
+    private const int MaxRowsToBreak = 300_000;
+
+    /// <summary>The files as they are. Something else is shown while they are tidied up, but only these can be changed and saved.</summary>
+    private TextEditor? _files;
+
+    /// <summary>How the files on screen were tidied up. Null if they are shown as they are.</summary>
+    private TidyOptions? _shownTidy;
+
     private CancellationTokenSource? _refining;
     private bool _applyingOptions;
     private UnimportantText _unimportant = settings.Read().Unimportant;
 
+    /// <summary>What is on screen.</summary>
     public TextCompareSession? Session => (TextCompareSession?)Editor?.Session;
+
+    private TextCompareSession? Files => (TextCompareSession?)_files?.Session;
 
     [ObservableProperty]
     public partial bool IgnoreCase { get; set; }
@@ -33,6 +46,22 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
     [ObservableProperty]
     public partial bool IgnoreUnimportant { get; set; } = settings.Read().IgnoresUnimportant;
 
+    /// <summary>True to compare what is in the files, whatever their layout is.</summary>
+    [ObservableProperty]
+    public partial bool TidiesUp { get; set; }
+
+    /// <summary>True if names and the like may be in another order. Only when tidying up.</summary>
+    [ObservableProperty]
+    public partial bool IgnoresOrder { get; set; }
+
+    /// <summary>True if there are rules for tidying up these files.</summary>
+    public bool CanTidy => Files?.CanTidy == true;
+
+    public bool CanIgnoreOrder => CanTidy && TidiesUp;
+
+    /// <summary>True to break lines at the edge of the window. Texts that were tidied up can have whole paragraphs in one line.</summary>
+    public bool BreaksLines => _shownTidy is not null && Session?.Rows.RowCount <= MaxRowsToBreak;
+
     public static IReadOnlyList<KeyValuePair<WhitespaceMode, string>> WhitespaceModes { get; } =
     [
         new(WhitespaceMode.Exact, "Compare whitespace"),
@@ -45,9 +74,9 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
 
     public override bool HasUnsavedChanges => IsLeftModified || IsRightModified;
 
-    public bool IsLeftModified => Session?.IsModified(CompareSide.Left) == true;
+    public bool IsLeftModified => Files?.IsModified(CompareSide.Left) == true;
 
-    public bool IsRightModified => Session?.IsModified(CompareSide.Right) == true;
+    public bool IsRightModified => Files?.IsModified(CompareSide.Right) == true;
 
     public string LeftFormat => DescribeFormat(CompareSide.Left);
 
@@ -76,7 +105,8 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
 
     /// <summary>What to say about files that have no differences.</summary>
     protected virtual string DescribeEqual(TextCompareSession session) =>
-        session.Diff.IsIdentical ? "The files are identical"
+        Files!.Diff.IsIdentical ? "The files are identical"
+        : _shownTidy is not null && session.Diff.IsIdentical ? $"The content is the same, only the layout{(_shownTidy.SortsNames ? " or the order" : "")} is different"
         : HasUnsavedChanges || session.CanUndo ? "No differences left"
         : "Only ignored differences (whitespace, case, line endings or encoding)";
 
@@ -87,7 +117,7 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
             if (Session is null || CurrentRow is not { } row) return "";
             string left = row.LeftLine < 0 ? "–" : $"{row.LeftLine + 1:N0}";
             string right = row.RightLine < 0 ? "–" : $"{row.RightLine + 1:N0}";
-            string lines = $"Line {left} | {right}   Column {Editor!.Selection.Caret.Column + 1:N0}";
+            string lines = $"Line {left} | {right}   Column {Editor!.Selection.Caret.Column + 1:N0}{DescribePlaceInFile()}";
             if (row.Hunk < 0) return lines;
             var diff = Session.Diff;
             string hunk = diff.Hunks[row.Hunk].IsUnimportant ? "Unimportant difference" : $"Difference {diff.CountImportantBefore(row.Hunk) + 1:N0} of {diff.ImportantCount:N0}";
@@ -95,11 +125,28 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         }
     }
 
+    /// <summary>The numbers of the lines on screen say nothing about the file while it is tidied up.</summary>
+    private string DescribePlaceInFile()
+    {
+        if (_shownTidy is null) return "";
+        var place = GetPlaceInFile()!.Value.Place;
+        return $"   In the file: line {place.Line + 1:N0}, column {place.Column + 1:N0}";
+    }
+
+    /// <summary>Where the cursor is in the files as they are. Null if there are none.</summary>
+    private (CompareSide Side, TextPosition Place)? GetPlaceInFile()
+    {
+        if (Session is not { } session) return null;
+        var (side, caret) = (session.Selection.Side, session.Selection.Caret);
+        return (side, _shownTidy is null ? caret : session.GetPlaceInFile(side, caret.Line));
+    }
+
     public override void Dispose()
     {
         base.Dispose();
         _refining?.Cancel();
         Session?.Dispose();
+        Files?.Dispose();
     }
 
     /// <summary>Where to put the cursor after opening the files, if not at the first difference.</summary>
@@ -111,38 +158,72 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         {
             var session = await OpenSessionAsync(left, right, GetOptions(), progress, cancellationToken);
             if (session is null) return;
-            if (cancellationToken.IsCancellationRequested)
+            var options = GetTidyOptions(session);
+            TextCompareSession? tidied;
+            try
+            {
+                tidied = await TidyAsync(session, options, progress, cancellationToken);
+                if (cancellationToken.IsCancellationRequested) tidied?.Dispose();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch
             {
                 session.Dispose();
-                return;
+                throw;
             }
 
-            bool sameFiles = Session is not null
-                && Session.GetPath(CompareSide.Left) == session.GetPath(CompareSide.Left)
-                && Session.GetPath(CompareSide.Right) == session.GetPath(CompareSide.Right);
-            // The editor has to hear about changes first, because the handlers below use its current row.
-            var editor = new TextEditor(session);
-            if (Start is { } start)
-            {
-                editor.GoTo(start.Side, start.Place);
-                Start = null;
-            }
-            else if (sameFiles)
-            {
-                var (side, caret) = (Session!.Selection.Side, Session.Selection.Caret);
-                editor.Select(side, Math.Min(caret.Line, session.GetDocument(side).LineCount - 1), 0, 0);
-            }
-            else if (session.Diff.FindImportant(0, 1) is >= 0 and int first)
-            {
-                editor.GoToRow(session.Rows.GetHunkRow(first));
-            }
+            bool areSameFiles = Files is not null
+                && Files.GetPath(CompareSide.Left) == session.GetPath(CompareSide.Left)
+                && Files.GetPath(CompareSide.Right) == session.GetPath(CompareSide.Right);
+            var place = Start ?? (areSameFiles ? GetPlaceInFile() : null);
+            Start = null;
 
-            session.ShowsOnlyDifferences = ShowOnlyDifferences;
             _refining?.Cancel();
             LeftPath = session.GetPath(CompareSide.Left);
             RightPath = session.GetPath(CompareSide.Right);
-            Show(editor);
+            var (oldFiles, old) = (Files, Session);
+            _files = new TextEditor(session);
+            Show(_files, tidied, options, place, isNew: true);
+            old?.Dispose();
+            oldFiles?.Dispose();
+            OnOpened();
         });
+    }
+
+    /// <summary>Returns null if the files should not or cannot be tidied up.</summary>
+    private async Task<TextCompareSession?> TidyAsync(TextCompareSession files, TidyOptions? options, OperationProgress progress, CancellationToken cancellationToken)
+    {
+        if (options is null) return null;
+        try
+        {
+            return await files.TidyAsync(options, GetOptions(), progress, cancellationToken);
+        }
+        catch (NotSupportedException e)
+        {
+            // Not worth a message box, because the files can still be compared as they are.
+            TidiesUp = false;
+            ShowNotice(e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Shows the files, or a tidied up version of them.</summary>
+    /// <param name="options">How they were tidied up.</param>
+    /// <param name="place">Where to put the cursor, as a place in the files. Null for the first difference.</param>
+    /// <param name="isNew">True if the files were not shown before.</param>
+    private void Show(TextEditor files, TextCompareSession? tidied, TidyOptions? options, (CompareSide Side, TextPosition Place)? place, bool isNew)
+    {
+        // An editor has to hear about changes first, because the handlers of this tab use its current row.
+        var editor = tidied is null ? files : new TextEditor(tidied);
+        var session = tidied ?? (TextCompareSession)files.Session;
+        if (place is var (side, position)) editor.GoTo(side, tidied is null ? position : new TextPosition(tidied.FindTidiedLine(side, position), 0));
+        else if (session.Diff.FindImportant(0, 1) is >= 0 and int first) editor.GoToRow(session.Rows.GetHunkRow(first));
+
+        session.ShowsOnlyDifferences = ShowOnlyDifferences;
+        if (isNew) Follow(files);
+        if (tidied is not null) Follow(editor);
+        _shownTidy = tidied is null ? null : options;
+        Switch(editor);
     }
 
     /// <summary>Opens the files. Returns null if this kind of tab cannot show them.</summary>
@@ -225,15 +306,15 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
     private bool CanSaveRight() => !IsBusy && IsRightModified;
 
     private Task<bool> SaveSideAsync(CompareSide side) => SaveAsync(
-        (format, overwrite, cancellationToken) => Session!.SaveAsync(side, format, overwrite, cancellationToken));
+        (format, overwrite, cancellationToken) => Files!.SaveAsync(side, format, overwrite, cancellationToken));
 
     /// <summary>Offers to save changes. Returns false if the tab must stay open.</summary>
     public override async Task<bool> ConfirmCloseAsync()
     {
         if (!HasUnsavedChanges) return true;
         var names = new List<string>();
-        if (IsLeftModified) names.Add(GetFileName(Session!.GetPath(CompareSide.Left)));
-        if (IsRightModified) names.Add(GetFileName(Session!.GetPath(CompareSide.Right)));
+        if (IsLeftModified) names.Add(GetFileName(Files!.GetPath(CompareSide.Left)));
+        if (IsRightModified) names.Add(GetFileName(Files!.GetPath(CompareSide.Right)));
         return Dialogs.AskToSave($"Save changes to {string.Join(" and ", names)}?") switch
         {
             SaveChoice.Save => await SaveAsync(),
@@ -242,7 +323,7 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         };
     }
 
-    protected override bool IsChangedOnDisk() => Session!.IsChangedOnDisk(CompareSide.Left) || Session.IsChangedOnDisk(CompareSide.Right);
+    protected override bool IsChangedOnDisk() => Files!.IsChangedOnDisk(CompareSide.Left) || Files.IsChangedOnDisk(CompareSide.Right);
 
     protected override void OnShowOnlyDifferencesChanged()
     {
@@ -260,6 +341,14 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         Remember(settings => settings with { IgnoresUnimportant = value });
         ApplyOptions();
     }
+
+    partial void OnTidiesUpChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanIgnoreOrder));
+        ApplyOptions();
+    }
+
+    partial void OnIgnoresOrderChanged(bool value) => ApplyOptions();
 
     /// <summary>Asks what does not count.</summary>
     [RelayCommand]
@@ -297,19 +386,29 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
     protected override void UseOptions(SavedComparison saved)
     {
         base.UseOptions(saved);
+        (TidiesUp, IgnoresOrder) = (saved.Tidy is not null, saved.Tidy?.SortsNames == true);
         if (saved.Text is not { } options) return;
         (IgnoreCase, Whitespace, IgnoreLineEndings) = (options.IgnoreCase, options.Whitespace, options.IgnoreLineEndings);
         _unimportant = options.Unimportant ?? _unimportant;
         if (HasCode) IgnoreUnimportant = options.Unimportant is not null;
     }
 
-    protected override SavedComparison AddOptions(SavedComparison comparison) => base.AddOptions(comparison) with { Text = GetOptions() };
+    protected override SavedComparison AddOptions(SavedComparison comparison) => base.AddOptions(comparison) with
+    {
+        Text = GetOptions(), Tidy = TidiesUp ? new TidyOptions(IgnoresOrder) : null,
+    };
 
     private CompareOptions GetOptions() => new()
     {
         IgnoreCase = IgnoreCase, Whitespace = Whitespace, IgnoreLineEndings = IgnoreLineEndings,
         Unimportant = HasCode && IgnoreUnimportant ? _unimportant : null,
     };
+
+    /// <summary>How to tidy up some files, or null if they should be shown as they are.</summary>
+    private TidyOptions? GetTidyOptions(TextCompareSession files) => TidiesUp && files.CanTidy ? new TidyOptions(IgnoresOrder) : null;
+
+    /// <summary>True if something else is on screen than what the user chose.</summary>
+    private bool IsOutOfDate => Files is { } files && (Session!.Options != GetOptions() || _shownTidy != GetTidyOptions(files));
 
     private async void ApplyOptions()
     {
@@ -318,15 +417,18 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         _applyingOptions = true;
         try
         {
-            while (Session is { } session && session.Options != GetOptions())
+            while (IsOutOfDate)
             {
-                if (!await RunAsync((progress, cancellationToken) => session.SetOptionsAsync(GetOptions(), progress, cancellationToken)))
+                var session = Session!;
+                if (!await RunAsync((progress, cancellationToken) => ApplyOptionsAsync(session, progress, cancellationToken)))
                 {
                     // Cancelled or failed: show the options that are really in effect.
                     IgnoreCase = session.Options.IgnoreCase;
                     Whitespace = session.Options.Whitespace;
                     IgnoreLineEndings = session.Options.IgnoreLineEndings;
                     IgnoreUnimportant = session.Options.Unimportant is not null;
+                    TidiesUp = _shownTidy is not null;
+                    if (_shownTidy is not null) IgnoresOrder = _shownTidy.SortsNames;
                     return;
                 }
             }
@@ -337,10 +439,27 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         }
     }
 
+    private async Task ApplyOptionsAsync(TextCompareSession session, OperationProgress progress, CancellationToken cancellationToken)
+    {
+        var options = GetTidyOptions(Files!);
+        if (_shownTidy == options)
+        {
+            await session.SetOptionsAsync(GetOptions(), progress, cancellationToken);
+            return;
+        }
+
+        // The files stay open, with all changes that are not saved yet, for the way back.
+        var tidied = await TidyAsync(Files!, options, progress, cancellationToken);
+        if (cancellationToken.IsCancellationRequested) tidied?.Dispose();
+        cancellationToken.ThrowIfCancellationRequested();
+        Show(_files!, tidied, options, GetPlaceInFile(), isNew: false);
+        if (session != Files) session.Dispose();
+    }
+
     protected override void OnBusyChanged(bool locksEditor)
     {
         base.OnBusyChanged(locksEditor);
-        if (!IsBusy && Session is not null && Session.Options != GetOptions()) ApplyOptions();
+        if (!IsBusy && IsOutOfDate) ApplyOptions();
     }
 
     protected override void UpdateCommands()
@@ -389,7 +508,7 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
     protected override void OnSessionChanged()
     {
         if (Session is { IsApproximate: true }) RefineAfterPause(Session);
-        foreach (string property in new[] { nameof(IsLeftModified), nameof(IsRightModified), nameof(LeftFormat), nameof(RightFormat) })
+        foreach (string property in new[] { nameof(IsLeftModified), nameof(IsRightModified), nameof(LeftFormat), nameof(RightFormat), nameof(CanTidy), nameof(CanIgnoreOrder), nameof(BreaksLines) })
         {
             OnPropertyChanged(property);
         }
@@ -399,9 +518,9 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
 
     private string DescribeFormat(CompareSide side)
     {
-        if (Session?.HasFile(side) != true) return "";
-        string format = DescribeFormat(Session, side);
-        return Session.GetObstacle(side) is null ? format : $"{format}  read-only";
+        if (Files?.HasFile(side) != true) return "";
+        string format = DescribeFormat(Files, side);
+        return _shownTidy is not null ? $"{format}  tidied up" : Files.GetObstacle(side) is null ? format : $"{format}  read-only";
     }
 
     protected virtual string DescribeFormat(TextCompareSession session, CompareSide side) =>

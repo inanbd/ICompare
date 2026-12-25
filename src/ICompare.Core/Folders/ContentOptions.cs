@@ -1,4 +1,5 @@
 using ICompare.Core.Diff;
+using ICompare.Core.Tidying;
 
 namespace ICompare.Core.Folders;
 
@@ -27,6 +28,9 @@ public sealed record ContentOptions
 
     /// <summary>What does not count. Only for text. Null if everything does.</summary>
     public UnimportantText? Unimportant { get; init; }
+
+    /// <summary>How to tidy up JSON, XML, CSS and HTML files before. Only for text. Null to compare them as they are.</summary>
+    public TidyOptions? Tidy { get; init; }
 }
 
 /// <summary>What came out of comparing the contents of files.</summary>

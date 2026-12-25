@@ -49,7 +49,7 @@ public static class FileCheck
                 XmlCheck.Run(document, problems, cancellationToken);
                 break;
             default:
-                if (Read(document, cancellationToken) is not { } text) break;
+                if (Read(document, MaxBytesAtOnce, cancellationToken) is not { } text) break;
                 if (language.Name == "JavaScript")
                 {
                     // Such code has types in it.
@@ -83,14 +83,14 @@ public static class FileCheck
     }
 
     /// <summary>The whole text, or null if there is too much of it.</summary>
-    private static string? Read(TextDocument document, CancellationToken cancellationToken)
+    internal static string? Read(TextDocument document, long maxBytes, CancellationToken cancellationToken)
     {
         long size = 0;
         foreach (var chunk in Diff.LineChunk.Split(document))
         {
             var lines = chunk.Piece.Source.Lines;
             size += lines.GetBounds(chunk.FirstLine + chunk.Count - 1).End - lines.GetBounds(chunk.FirstLine).Start;
-            if (size > MaxBytesAtOnce) return null;
+            if (size > maxBytes) return null;
         }
 
         using var reader = new DocumentReader(document, cancellationToken);

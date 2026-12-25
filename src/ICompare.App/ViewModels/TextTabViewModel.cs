@@ -68,17 +68,30 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     /// <summary>Shows other files from now on, and closes the ones before.</summary>
     protected void Show(TextEditor editor)
     {
-        ShowColours(null);
-        Problems.Detach();
-        (Editor?.Session as IDisposable)?.Dispose();
+        var old = Editor?.Session as IDisposable;
+        Follow(editor);
+        Switch(editor);
+        old?.Dispose();
+        OnOpened();
+    }
+
+    /// <summary>Listens to an editor. Must be called once, before it is shown.</summary>
+    protected void Follow(TextEditor editor)
+    {
         editor.Moved += (_, _) => OnCursorMoved();
         editor.Refused += (_, reason) => ShowNotice(reason);
         editor.Session.Changed += (_, _) => OnSessionChanged();
+    }
+
+    /// <summary>Shows another editor. The one from before stays open.</summary>
+    protected void Switch(TextEditor editor)
+    {
+        ShowColours(null);
+        Problems.Detach();
         Editor = editor;
         ShowColours(editor);
         Search.Attach(editor);
         if (FindsProblems(Settings.Read())) Problems.Attach(editor);
-        OnOpened();
         OnCursorMoved();
         OnSessionChanged();
     }

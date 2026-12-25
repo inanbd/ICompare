@@ -15,6 +15,7 @@ using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Settings;
+using ICompare.Core.Tidying;
 
 namespace ICompare.App.Tests;
 
@@ -1117,6 +1118,9 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
             try
             {
                 Assert.True(Find<ComboBox>(dialog, box => box.Name == "WhitespaceBox").IsEnabled);
+                question.TidiesUp = true;
+                dialog.UpdateLayout();
+                Assert.True(Find<CheckBox>(dialog, box => box.Name == "OrderBox").IsVisible);
                 WpfFixture.Capture(dialog, $"ask-contents-{theme}");
                 Find<RadioButton>(dialog, button => button.Name == "ChecksumButton").IsChecked = true;
                 Find<CheckBox>(dialog, box => box.Name == "LastTimeBox").IsChecked = true;
@@ -1129,7 +1133,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         }, DispatcherPriority.ApplicationIdle);
         Assert.True(dialog.ShowDialog());
         await clicking;
-        Assert.Equal(new ContentSettings { IsAsked = false, Options = new ContentOptions { Method = ContentMethod.Checksum } }, question.GetChoice());
+        Assert.Equal(new ContentSettings { IsAsked = false, Options = new ContentOptions { Method = ContentMethod.Checksum, Tidy = new TidyOptions() } }, question.GetChoice());
 
         // A folder on one side has nothing to be compared with.
         Assert.False(new ContentsViewModel([Find(tab, "Legacy")], new ContentSettings()).CanAccept);

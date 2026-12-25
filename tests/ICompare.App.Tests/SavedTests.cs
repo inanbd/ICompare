@@ -11,6 +11,7 @@ using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Settings;
+using ICompare.Core.Tidying;
 
 namespace ICompare.App.Tests;
 
@@ -170,6 +171,29 @@ public sealed class SavedTests(WpfFixture wpf) : WindowTests(wpf)
         AnswerWith("Prices, bytes");
         viewModel.SelectedTab.SaveComparisonCommand.Execute(null);
         Assert.Equal([("Prices", "Text", false), ("Prices, bytes", "Hex", true)], Saved.Read().Select(comparison => (comparison.Name, comparison.Comparison.Kind, comparison.Comparison.IsKindChosen)));
+        Assert.Empty(Dialogs.Errors);
+    });
+
+    [Fact]
+    public Task ATidiedUpTextStaysTidiedUp() => ShowAsync(async (_, viewModel) =>
+    {
+        viewModel.Open(Write(@"old\prices.json", """{"b":1,"a":[1,2]}"""), Write(@"new\prices.json", "{\n\t\"a\": [1, 2],\n\t\"b\": 3\n}\n"));
+        await WaitForAsync<TextCompareViewModel>(viewModel);
+        var tab = (TextCompareViewModel)viewModel.SelectedTab!;
+        (tab.TidiesUp, tab.IgnoresOrder) = (true, true);
+        await WpfFixture.WaitUntilAsync(() => tab is { IsBusy: false, SummaryText: "1 difference", Session.IsTidied: true });
+        AnswerWith("Prices");
+        tab.SaveComparisonCommand.Execute(null);
+        Assert.Equal(new TidyOptions(SortsNames: true), Assert.Single(Saved.Read()).Tidy);
+
+        Open(await OpenHomeAsync(viewModel), "Prices");
+        await WaitForAsync<TextCompareViewModel>(viewModel);
+        var again = (TextCompareViewModel)viewModel.SelectedTab!;
+        Assert.NotSame(tab, again);
+        Assert.Equal((true, true, true, "1 difference"), (again.IsSaved, again.Session!.IsTidied, again.IgnoresOrder, again.SummaryText));
+        again.TidiesUp = false;
+        await WpfFixture.WaitUntilAsync(() => tab.Session!.IsTidied && again is { IsBusy: false, Session.IsTidied: false });
+        Assert.False(again.IsSaved);
         Assert.Empty(Dialogs.Errors);
     });
 
