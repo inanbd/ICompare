@@ -131,7 +131,8 @@ internal static class FolderScanner
         FolderItem CreateItem(FolderEntry? l, FolderEntry? r) => Create(folder, l, r, left, right, options, cancellationToken);
     }
 
-    private static List<FolderEntry> ReadEntries(FolderNode folder, FolderSource source, NameFilter filter, CancellationToken cancellationToken)
+    /// <summary>The wanted items in a folder of a side, sorted. If it cannot be read, the folder gets a problem.</summary>
+    internal static List<FolderEntry> ReadEntries(FolderNode folder, FolderSource source, NameFilter filter, CancellationToken cancellationToken)
     {
         if (!folder.Exists(source.Side)) return [];
         try
@@ -209,7 +210,8 @@ internal static class FolderScanner
         }
     }
 
-    private static FolderItem Create(
+    /// <summary>An item with the status that it has without reading any file.</summary>
+    internal static FolderItem Create(
         FolderNode parent, FolderEntry? left, FolderEntry? right, FolderSource leftSource, FolderSource rightSource,
         FolderCompareOptions options, CancellationToken cancellationToken)
     {

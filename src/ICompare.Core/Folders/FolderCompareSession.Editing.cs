@@ -253,7 +253,7 @@ public sealed partial class FolderCompareSession
     private ChangeableFolder GetChangeable(CompareSide side) => GetSource(side) as ChangeableFolder ?? throw new InvalidOperationException("Archives cannot be changed.");
 
     /// <summary>The real place of a folder of a side, with a separator at the end. Null if it is in an archive.</summary>
-    private static string? Locate(FolderSource source, string path) => source switch
+    internal static string? Locate(FolderSource source, string path) => source switch
     {
         DiskFolder => Resolve(source.Path) + (path.Length > source.Path.Length ? path[source.Path.Length..].TrimStart('\\', '/') + Path.DirectorySeparatorChar : ""),
         ServerFolder { Location: var (server, realPath) } => $"{server}{realPath.TrimEnd('/')}{path[source.Path.Length..].TrimEnd('/')}/",

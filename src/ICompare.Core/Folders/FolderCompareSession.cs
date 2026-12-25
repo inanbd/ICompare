@@ -23,7 +23,7 @@ public sealed partial class FolderCompareSession
     private readonly FolderSource _left;
     private readonly FolderSource _right;
 
-    private FolderCompareSession(FolderNode root, FolderSource left, FolderSource right, FolderCompareOptions options)
+    internal FolderCompareSession(FolderNode root, FolderSource left, FolderSource right, FolderCompareOptions options)
     {
         (_left, _right) = (left, right);
         Root = root;
