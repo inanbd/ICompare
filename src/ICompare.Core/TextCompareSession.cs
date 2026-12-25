@@ -275,6 +275,9 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     /// <summary>True if the side has edits that are not saved.</summary>
     public bool IsModified(CompareSide side) => !ReferenceEquals(GetDocument(side), _saved[(int)side]);
 
+    /// <summary>The version of the file that was opened or saved last. Null if there is no file.</summary>
+    public FileStamp? GetStamp(CompareSide side) => _stamps[(int)side];
+
     /// <summary>True if another program changed or deleted the file since it was opened or saved here.</summary>
     public bool IsChangedOnDisk(CompareSide side) => HasFile(side) && FileStamp.Read(_paths[(int)side]) != _stamps[(int)side];
 
@@ -496,6 +499,18 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     {
         if (!_showsOnlyDifferences) return new RowMap(Diff, Left.LineCount);
         return new RowMap(Diff, Left.LineCount, ContextLines, visible is { } selection ? (selection.Side, selection.Caret.Line) : null);
+    }
+
+    /// <summary>The same comparison for another thread, which can go on reading rows while this one is used. There is nothing to dispose.</summary>
+    /// <param name="showsAll">False to leave out what is equal, except for a few lines around each difference.</param>
+    internal TextCompareSession CreateSnapshot(bool showsAll)
+    {
+        var copy = (TextCompareSession)MemberwiseClone();
+        copy.Changed = null;
+        copy._filter = _filter?.Copy();
+        copy._showsOnlyDifferences = !showsAll;
+        copy.Rows = copy.CreateRows(null);
+        return copy;
     }
 
     /// <summary>The state of a step, compared with the options that are in effect now.</summary>

@@ -182,6 +182,14 @@ either; ICompare then remembers the date of everything that it has uploaded itse
 - Undo and redo, find and replace, and all file sizes and encodings as in text comparisons
 - A result with open conflicts can be saved too, with the same conflict markers that Git uses
 
+### Reports
+
+- Save any comparison as a web page (HTML) or as a PDF, or print it: the printer button at the top right, or `Ctrl+P`
+- Only the differences, or everything. Differences are marked with characters too, so they can be seen without colours
+- A report says when it was made, what was ignored, and for each file its size, date and fingerprint (SHA-256), so that
+  anybody can check later which files were compared
+- Both formats are single files that need nothing else. The text of a PDF can be searched and copied
+
 ### Explorer and Git
 
 Both are off until you turn them on in the settings (the gear at the top right), and turning them off undoes
@@ -218,6 +226,8 @@ If you move `ICompare.exe`, turn both on again.
 | Shift+F5 | In folders: look at the selected items again |
 | Left / Right | In folders: close / open a folder |
 | Ctrl+S | Save changed files |
+| Ctrl+Shift+S | Save the comparison with a name |
+| Ctrl+P | Save or print a report |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut, copy, paste (the whole line if nothing is selected) |
 | Ctrl+F / Ctrl+H | Find / replace |

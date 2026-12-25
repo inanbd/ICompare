@@ -295,5 +295,16 @@ public sealed class TableCompareSession : IDisposable
         Rows = CreateRows();
     }
 
+    /// <summary>The same comparison for another thread, which can go on reading rows while this one is used. There is nothing to dispose.</summary>
+    /// <param name="showsAll">False to leave out rows that are equal.</param>
+    internal TableCompareSession CreateSnapshot(bool showsAll)
+    {
+        var copy = (TableCompareSession)MemberwiseClone();
+        (copy.RowsChanged, copy.Moved) = (null, null);
+        copy._normalizers = [.. _tables.Select(table => new CellNormalizer(Options, table.HasDecimalCommas))];
+        copy.Rows = showsAll ? new RowMap(Diff.Hunks, Diff.PairCount) : new RowMap(Diff.Hunks, Diff.PairCount, 0);
+        return copy;
+    }
+
     private RowMap CreateRows() => ShowsOnlyDifferences ? new RowMap(Diff.Hunks, Diff.PairCount, 0, (CompareSide.Left, Pair)) : new RowMap(Diff.Hunks, Diff.PairCount);
 }

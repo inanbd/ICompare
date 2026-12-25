@@ -359,26 +359,26 @@ public sealed class FolderBrowser
     /// <summary>What is in a folder, in the order of the rows.</summary>
     private IReadOnlyList<FolderItem> GetChildren(FolderNode folder)
     {
-        if (_sort is { Column: SortColumn.Name, IsDescending: false }) return folder.Children;
-        if (!_sorted.TryGetValue(folder, out var children)) _sorted[folder] = children = SortItems(folder.Children);
+        if (!_sorted.TryGetValue(folder, out var children)) _sorted[folder] = children = SortItems(folder.Children, _sort);
         return children;
     }
 
-    private FolderItem[] SortItems(IReadOnlyList<FolderItem> items)
+    private static IReadOnlyList<FolderItem> SortItems(IReadOnlyList<FolderItem> items, FolderSort sort)
     {
         // They are sorted by name already, and that also decides between equal sizes or dates.
+        if (sort is { Column: SortColumn.Name, IsDescending: false }) return items;
         var folders = items.Where(item => item is FolderNode);
         var files = items.Where(item => item is not FolderNode);
-        if (_sort.Column == SortColumn.Name) return [.. folders.Reverse(), .. files.Reverse()];
+        if (sort.Column == SortColumn.Name) return [.. folders.Reverse(), .. files.Reverse()];
         return [.. SortByKey(folders), .. SortByKey(files)];
 
-        IEnumerable<FolderItem> SortByKey(IEnumerable<FolderItem> group) => _sort.IsDescending ? group.OrderByDescending(GetKey) : group.OrderBy(GetKey);
+        IEnumerable<FolderItem> SortByKey(IEnumerable<FolderItem> group) => sort.IsDescending ? group.OrderByDescending(GetKey) : group.OrderBy(GetKey);
 
         long GetKey(FolderItem item)
         {
             // Items that are missing on this side go where they would be with the size or date of the other side.
-            var side = item.Exists(_sort.Side) ? _sort.Side : item.Exists(CompareSide.Left) ? CompareSide.Left : CompareSide.Right;
-            return _sort.Column == SortColumn.Size ? item.GetSize(side) : item.GetDetails(side).ModifiedTicks;
+            var side = item.Exists(sort.Side) ? sort.Side : item.Exists(CompareSide.Left) ? CompareSide.Left : CompareSide.Right;
+            return sort.Column == SortColumn.Size ? item.GetSize(side) : item.GetDetails(side).ModifiedTicks;
         }
     }
 
@@ -455,6 +455,30 @@ public sealed class FolderBrowser
             {
                 var child = children[i];
                 if (IsShown(child)) stack.Push(new FolderRow(child, depth));
+            }
+        }
+    }
+
+    /// <summary>The rows there would be if all folders were open.</summary>
+    public static IReadOnlyList<FolderRow> List(FolderCompareSession session, ItemFilter filter, FolderSort sort)
+    {
+        var rows = new List<FolderRow>();
+        var stack = new Stack<FolderRow>();
+        Push(session.Root, 0);
+        while (stack.TryPop(out var row))
+        {
+            rows.Add(row);
+            if (row.Item is FolderNode folder) Push(folder, row.Depth + 1);
+        }
+
+        return rows;
+
+        void Push(FolderNode folder, int depth)
+        {
+            var children = SortItems(folder.Children, sort);
+            for (int i = children.Count - 1; i >= 0; i--)
+            {
+                if (filter.Shows(children[i])) stack.Push(new FolderRow(children[i], depth));
             }
         }
     }

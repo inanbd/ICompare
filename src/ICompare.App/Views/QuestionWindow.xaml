@@ -4,6 +4,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:folders="clr-namespace:ICompare.Core.Folders;assembly=ICompare.Core"
+        xmlns:settings="clr-namespace:ICompare.Core.Settings;assembly=ICompare.Core"
         xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance viewModels:QuestionViewModel}"
@@ -120,6 +121,52 @@
             </StackPanel>
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type viewModels:ReportViewModel}">
+            <StackPanel>
+                <StackPanel.Resources>
+                    <Style x:Key="Hint" TargetType="TextBlock">
+                        <Setter Property="Margin" Value="28,0,0,8" />
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Style>
+                    <Style x:Key="Line" TargetType="Border">
+                        <Setter Property="Height" Value="1" />
+                        <Setter Property="Margin" Value="0,12" />
+                        <Setter Property="Background" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                    </Style>
+                </StackPanel.Resources>
+
+                <RadioButton x:Name="HtmlButton" Content="Web page (HTML)" GroupName="Format" Loaded="OnInputLoaded"
+                             IsChecked="{Binding Format, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:ReportFormat.Html}}" />
+                <TextBlock Text="One file that every browser opens. Long comparisons are easy to scroll through." Style="{StaticResource Hint}" />
+                <RadioButton x:Name="PdfButton" Content="PDF" GroupName="Format"
+                             IsChecked="{Binding Format, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:ReportFormat.Pdf}}" />
+                <TextBlock Text="Pages that look the same everywhere. Good to keep as a proof." Style="{StaticResource Hint}" />
+                <RadioButton x:Name="PrintButton" Content="Print" GroupName="Format"
+                             IsChecked="{Binding Format, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:ReportFormat.Print}}" />
+                <TextBlock Text="You choose the printer in the next step." Style="{StaticResource Hint}" />
+
+                <StackPanel Orientation="Horizontal" Margin="28,0,0,0" Visibility="{Binding HasPages, Converter={StaticResource BoolToVisibility}}">
+                    <ComboBox x:Name="PaperBox" ItemsSource="{x:Static viewModels:ReportViewModel.Papers}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Paper}"
+                              Visibility="{Binding IsPdf, Converter={StaticResource BoolToVisibility}}" Width="110" Margin="0,0,8,0" AutomationProperties.Name="Paper" />
+                    <ComboBox x:Name="OrientationBox" ItemsSource="{x:Static viewModels:ReportViewModel.Orientations}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding IsPortrait}"
+                              Width="130" AutomationProperties.Name="How the paper lies" />
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding HasScope, Mode=OneTime, Converter={StaticResource BoolToVisibility}}">
+                    <Border Style="{StaticResource Line}" />
+                    <RadioButton x:Name="DifferencesButton" GroupName="Scope" IsChecked="{Binding ShowsAll, Converter={StaticResource IsEqual}, ConverterParameter={StaticResource False}}">
+                        <TextBlock Text="{Binding Scope, Mode=OneTime}" TextWrapping="Wrap" />
+                    </RadioButton>
+                    <RadioButton x:Name="AllButton" Content="Everything" GroupName="Scope" IsChecked="{Binding ShowsAll}" />
+                </StackPanel>
+                <StackPanel Visibility="{Binding IsFile, Converter={StaticResource BoolToVisibility}}">
+                    <Border Style="{StaticResource Line}" />
+                    <CheckBox x:Name="OpenBox" Content="Open it afterwards" IsChecked="{Binding OpensAfterwards}" />
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type viewModels:AttributesViewModel}">
             <StackPanel>
                 <ItemsControl ItemsSource="{Binding Choices, Mode=OneTime}" Focusable="False">
@@ -223,7 +270,7 @@
             <TextBlock Text="{Binding Description, Mode=OneTime}" Style="{StaticResource OptionalText}" Margin="0,0,0,12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             <ContentPresenter Content="{Binding}" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
-                <Button x:Name="AcceptButton" Content="{Binding Action, Mode=OneTime}" MinWidth="110" Margin="0,0,8,0" IsDefault="True" IsEnabled="{Binding CanAccept}"
+                <Button x:Name="AcceptButton" Content="{Binding Action}" MinWidth="110" Margin="0,0,8,0" IsDefault="True" IsEnabled="{Binding CanAccept}"
                         Style="{DynamicResource AccentButtonStyle}" Click="OnAccept" />
                 <Button Content="Cancel" MinWidth="110" IsCancel="True" />
             </StackPanel>

@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ICompare.App.Reports;
 using ICompare.Core;
+using ICompare.Core.Reports;
 using ICompare.Core.Tables;
 
 namespace ICompare.App.ViewModels;
@@ -233,6 +235,24 @@ public sealed partial class TableCompareViewModel : RowTabViewModel
         else if (isDone) Recompare();
 
         static bool IsSame(Table old, Table current) => (old.Path, old.Sheet) == (current.Path, current.Sheet);
+    }
+
+    protected override ReportDraft CreateReport(bool showsAll)
+    {
+        var session = Session!;
+        var keys = GetNames(column => column.IsKey);
+        var notes = new List<string> { keys.Length == 0 ? "Rows are matched in order." : $"Rows are matched by {string.Join(", ", keys)}." };
+        if (GetNames(column => column.IsIgnored) is { Length: > 0 } ignored) notes.Add($"Not compared: {string.Join(", ", ignored)}.");
+        if (session.Options.IgnoreCase) notes.Add("Upper and lower case are the same.");
+        if (session.Options.ComparesNumbersByValue) notes.Add("Numbers are the same if their values are.");
+        if (!showsAll) notes.Add("Equal rows are left out.");
+        return CreateDraft("Comparison of two tables", notes, Describe, _ => [ReportTables.Create(session, showsAll)]);
+
+        FileFacts Describe(CompareSide side)
+        {
+            var table = side == CompareSide.Left ? session.Left : session.Right;
+            return new FileFacts(table.Path, table.Stamp, DescribeFormat(side), table.Sheet.Length > 0 ? [$"Sheet “{table.Sheet}”"] : []);
+        }
     }
 
     private void Change(TableOptions options)

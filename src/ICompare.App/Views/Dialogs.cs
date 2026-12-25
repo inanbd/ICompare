@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using ICompare.App.Integration;
+using ICompare.App.Reports;
 using ICompare.App.ViewModels;
 using ICompare.Core.Integration;
 using ICompare.Core.Servers;
@@ -34,6 +35,29 @@ internal sealed class Dialogs : IDialogs
         var dialog = new SaveFileDialog { Title = "Save the merged file as", Filter = "All files|*.*", OverwritePrompt = false };
         if (currentPath is not null && currentPath.IndexOfAny(Path.GetInvalidPathChars()) < 0) dialog.FileName = Path.GetFileName(currentPath);
         return Show(dialog, currentPath);
+    }
+
+    public string? PickReportFile(string name, bool isPdf)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save the report", Filter = isPdf ? "PDF files|*.pdf" : "Web pages|*.html;*.htm", DefaultExt = isPdf ? ".pdf" : ".html", AddExtension = true,
+            FileName = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)),
+        };
+        return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
+    }
+
+    public IReportPrinter? PickPrinter(bool isPortrait)
+    {
+        try
+        {
+            return Printer.Pick(isPortrait);
+        }
+        catch (IOException e)
+        {
+            ShowError(e.Message);
+            return null;
+        }
     }
 
     /// <summary>Starts in the folder of the current path, if there is one.</summary>

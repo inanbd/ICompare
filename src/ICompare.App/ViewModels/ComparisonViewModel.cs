@@ -50,6 +50,8 @@ public interface ITabs
     /// <summary>Lists a comparison on the start page.</summary>
     void Remember(HistoryEntry comparison);
 
+    SettingsFile Settings { get; }
+
     /// <summary>Asks for a name and keeps a comparison on the start page.</summary>
     /// <param name="comparison">Its name is only a suggestion.</param>
     /// <param name="isNew">False if it has been saved with this name before.</param>
@@ -180,11 +182,13 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     {
         get
         {
-            // Other files are something else, even if they come from the saved comparison.
-            string title = Saved is not null && Saved.Comparison.IsSame(CreateHistoryEntry()) ? Saved.Name : GetTitle();
-            return HasUnsavedChanges ? "• " + title : title;
+            string name = GetName();
+            return HasUnsavedChanges ? "• " + name : name;
         }
     }
+
+    /// <summary>Other files are something else, even if they come from the saved comparison.</summary>
+    private string GetName() => Saved is not null && Saved.Comparison.IsSame(CreateHistoryEntry()) ? Saved.Name : GetTitle();
 
     protected IDialogs Dialogs => dialogs;
 
@@ -284,6 +288,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     {
         CompareCommand.NotifyCanExecuteChanged();
         SwapCommand.NotifyCanExecuteChanged();
+        CreateReportCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>Called when a long operation starts or ends.</summary>

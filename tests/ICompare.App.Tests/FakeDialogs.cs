@@ -27,6 +27,15 @@ internal sealed class FakeDialogs : IDialogs
 
     public string? PickSaveFile(string? currentPath) => SaveFile;
 
+    /// <summary>The folder for reports. Without it, the user gives up.</summary>
+    public string? ReportFolder { get; set; }
+
+    public string? PickReportFile(string name, bool isPdf) => ReportFolder is null ? null : System.IO.Path.Combine(ReportFolder, $"{name}.{(isPdf ? "pdf" : "html")}");
+
+    public IReportPrinter? Printer { get; set; }
+
+    public IReportPrinter? PickPrinter(bool isPortrait) => Printer;
+
     public string? PickFolder(string? currentPath, string title) => Folder;
 
     public string? PickArchive(string? currentPath) => Archive;

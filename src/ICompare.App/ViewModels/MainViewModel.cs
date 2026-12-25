@@ -52,6 +52,8 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     /// <summary>Tells about new versions.</summary>
     public UpdateViewModel Update { get; }
 
+    SettingsFile ITabs.Settings => _settings;
+
     public ObservableCollection<ComparisonViewModel> Tabs { get; } = [];
 
     [ObservableProperty]

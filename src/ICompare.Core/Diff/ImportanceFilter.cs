@@ -53,6 +53,9 @@ internal sealed class ImportanceFilter
         }
     }
 
+    /// <summary>One that another thread can use at the same time.</summary>
+    public ImportanceFilter Copy() => new(_options, _left.Copy(), _right.Copy());
+
     /// <summary>The same for edited documents, at once. Lines far away from the edit may be guessed.</summary>
     /// <exception cref="IOException">A file cannot be read.</exception>
     public ImportanceFilter Update(TextDocument left, TextDocument right)

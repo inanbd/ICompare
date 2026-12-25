@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Binary;
+using ICompare.Core.Reports;
 
 namespace ICompare.App.ViewModels;
 
@@ -161,6 +162,14 @@ public sealed partial class HexCompareViewModel : RowTabViewModel
         OnPropertyChanged(nameof(PositionText));
         NextCommand.NotifyCanExecuteChanged();
         PreviousCommand.NotifyCanExecuteChanged();
+    }
+
+    protected override ReportDraft CreateReport(bool showsAll)
+    {
+        var session = Session!;
+        return CreateDraft(
+            "Comparison of two files, byte by byte", showsAll ? [] : ["Equal bytes are left out, except for a few around each difference."],
+            side => new FileFacts(session.GetPath(side), session.GetStamp(side), ""), _ => [ReportTables.Create(session, showsAll)]);
     }
 
     private string DescribeSize(CompareSide side)

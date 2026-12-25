@@ -30,6 +30,9 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, Setting
 
     public override TabKind Kind => TabKind.Merge;
 
+    /// <summary>The result is a file already.</summary>
+    protected override bool CanReport => false;
+
     public override bool IsEmpty => base.IsEmpty && BasePath.Length == 0 && OutputPath.Length == 0;
 
     public override string StartHint =>

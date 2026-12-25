@@ -6,13 +6,7 @@ namespace ICompare.App.ViewModels;
 /// <summary>Words for folder comparisons that are used in more than one place.</summary>
 internal static class FolderTexts
 {
-    public static string FormatSize(long bytes) => bytes switch
-    {
-        < 1024 => $"{bytes:N0} bytes",
-        < 1024 * 1024 => $"{bytes / 1024.0:N1} KB",
-        < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):N1} MB",
-        _ => $"{bytes / (1024.0 * 1024 * 1024):N2} GB",
-    };
+    public static string FormatSize(long bytes) => SizeText.Format(bytes);
 
     /// <summary>Which sizes and dates are compared, in a few words. Empty if all of them are.</summary>
     public static string Describe(DetailFilter filter)

@@ -16,7 +16,7 @@ public abstract class QuestionViewModel(string title, string description, string
     /// <summary>What it is about, for example which file.</summary>
     public string Description => description;
 
-    public string Action => action;
+    public virtual string Action => action;
 
     /// <summary>False as long as something is missing or wrong.</summary>
     public virtual bool CanAccept => true;

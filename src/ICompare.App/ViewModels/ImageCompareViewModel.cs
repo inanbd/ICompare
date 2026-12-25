@@ -2,6 +2,7 @@ using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.App.Imaging;
+using ICompare.App.Reports;
 using ICompare.Core;
 using ICompare.Core.Images;
 using ICompare.Core.Settings;
@@ -240,6 +241,24 @@ public sealed partial class ImageCompareViewModel(IDialogs dialogs, ITabs tabs) 
     private void Previous() => AreaIndex--;
 
     private bool CanGoPrevious() => !IsBusy && AreaIndex > 0;
+
+    protected override string? ReportScope => null;
+
+    protected override ReportDraft CreateReport(bool showsAll)
+    {
+        var (session, differences, highlight) = (Session!, Differences!, Highlight!);
+        var notes = new List<string>();
+        if (session.PageCount > 1) notes.Add($"This is page {session.Page + 1} of {session.PageCount}.");
+        if (differences.Tolerance > 0) notes.Add($"Colours that differ by no more than {differences.Tolerance} of 255 are the same.");
+        return CreateDraft("Comparison of two pictures", notes, Describe, cancellationToken => PictureReport.Create(session, differences, highlight, cancellationToken));
+
+        // The size of the file is mentioned anyway.
+        FileFacts Describe(CompareSide side)
+        {
+            var picture = session.Get(side);
+            return new FileFacts(side == CompareSide.Left ? LeftPath : RightPath, picture.Stamp, string.Join("  ", picture.Format.Split("  ").SkipLast(1)));
+        }
+    }
 
     protected override bool IsChangedOnDisk() => Session!.IsChangedOnDisk();
 

@@ -1,9 +1,11 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ICompare.App.Reports;
 using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Editing;
+using ICompare.Core.Reports;
 using ICompare.Core.Settings;
 using ICompare.Core.Text;
 using ICompare.Core.Tidying;
@@ -397,6 +399,32 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
     {
         Text = GetOptions(), Tidy = TidiesUp ? new TidyOptions(IgnoresOrder) : null,
     };
+
+    protected override ReportDraft CreateReport(bool showsAll)
+    {
+        var (session, files) = (Session!, Files!);
+        var options = session.Options;
+        var ignored = new List<string>();
+        if (options.Whitespace != WhitespaceMode.Exact) ignored.Add(WhitespaceModes.First(mode => mode.Key == options.Whitespace).Value["Ignore ".Length..]);
+        if (options.IgnoreCase) ignored.Add("upper and lower case");
+        if (options.IgnoreLineEndings && HasCode) ignored.Add("line endings");
+        if (options.Unimportant is { } unimportant) ignored.Add(Describe(unimportant));
+
+        var notes = new List<string>();
+        if (ignored.Count > 0) notes.Add($"Not counted as differences: {string.Join(", ", ignored)}.");
+        if (_shownTidy is not null) notes.Add($"The files were tidied up first, so the numbers of the lines are not the ones in the files.{(_shownTidy.SortsNames ? " The order of names does not count." : "")}");
+        if (!showsAll) notes.Add("Equal lines are left out, except for a few around each difference.");
+        return CreateDraft(
+            HasCode ? "Comparison of two text files" : "Comparison of the text of two documents", notes,
+            side => new FileFacts(files.GetPath(side), files.GetStamp(side), DescribeFormat(side), files.IsModified(side) ? ["With changes that are not in the file yet"] : [], files.IsModified(side)),
+            _ => [ReportTables.Create(session, showsAll)]);
+
+        static string Describe(UnimportantText unimportant)
+        {
+            string[] parts = [.. new[] { unimportant.Comments ? "comments" : "", unimportant.BlankLines ? "blank lines" : "", unimportant.Patterns.Length > 0 ? "some patterns" : "" }.Where(part => part.Length > 0)];
+            return parts.Length == 0 ? "nothing else" : string.Join(", ", parts);
+        }
+    }
 
     private CompareOptions GetOptions() => new()
     {

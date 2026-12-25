@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Documents;
 using ICompare.Core.Servers;
 
 namespace ICompare.App.ViewModels;
@@ -9,6 +11,17 @@ public enum SaveChoice
     Cancel,
 }
 
+/// <summary>A printer that the user has chosen.</summary>
+public interface IReportPrinter
+{
+    /// <summary>The paper, in units of 1/96 inch.</summary>
+    Size PageSize { get; }
+
+    /// <summary>Prints on the thread that calls it, which must be made for windows, but does not have to be the one of the app.</summary>
+    /// <exception cref="System.IO.IOException">The printer does not work.</exception>
+    void Print(DocumentPaginator pages, string title);
+}
+
 /// <summary>Everything that opens another window. Replaced by a fake in tests.</summary>
 public interface IDialogs
 {
@@ -16,6 +29,14 @@ public interface IDialogs
 
     /// <summary>Asks where to save a file. The file may exist already.</summary>
     string? PickSaveFile(string? currentPath);
+
+    /// <summary>Asks where to save a report. The user has agreed to replace a file that exists already.</summary>
+    /// <param name="name">The suggested name, without an ending.</param>
+    string? PickReportFile(string name, bool isPdf);
+
+    /// <summary>Asks for a printer and its options.</summary>
+    /// <param name="isPortrait">How the paper lies in the beginning.</param>
+    IReportPrinter? PickPrinter(bool isPortrait);
 
     string? PickFolder(string? currentPath, string title = "Choose a folder to compare");
 

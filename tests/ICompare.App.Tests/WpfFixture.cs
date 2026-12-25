@@ -96,13 +96,26 @@ public sealed class WpfFixture : IDisposable
 
         var bitmap = new RenderTargetBitmap((int)(size.Width * scale), (int)(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(visual);
-        string folder = Environment.GetEnvironmentVariable("ICOMPARE_SCREENSHOTS") ?? Path.Combine(Path.GetTempPath(), "icompare-screenshots");
-        Directory.CreateDirectory(folder);
+        Save(bitmap, name);
+        return bitmap;
+    }
+
+    public static void Save(BitmapSource bitmap, string name)
+    {
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var file = File.Create(Path.Combine(folder, name + ".png"));
+        using var file = File.Create(GetPath(name + ".png"));
         encoder.Save(file);
-        return bitmap;
+    }
+
+    /// <summary>Keeps a file that a test has made next to the pictures.</summary>
+    public static void Keep(string path, string name) => File.Copy(path, GetPath(name), overwrite: true);
+
+    private static string GetPath(string name)
+    {
+        string folder = Environment.GetEnvironmentVariable("ICOMPARE_SCREENSHOTS") ?? Path.Combine(Path.GetTempPath(), "icompare-screenshots");
+        Directory.CreateDirectory(folder);
+        return Path.Combine(folder, name);
     }
 
     public void Dispose()

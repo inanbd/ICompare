@@ -1,5 +1,9 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using ICompare.App.Reports;
+using ICompare.Core;
+using ICompare.Core.Reports;
+using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
@@ -17,6 +21,27 @@ public abstract partial class FileTabViewModel(IDialogs dialogs, ITabs tabs) : C
 
     /// <summary>Where the cursor is.</summary>
     public abstract string PositionText { get; }
+
+    protected override bool CanReport => HasSession;
+
+    /// <summary>Puts together what all reports about files have.</summary>
+    /// <param name="kind">What was compared.</param>
+    /// <param name="describe">Tells about the file on a side.</param>
+    protected ReportDraft CreateDraft(string kind, IEnumerable<string> notes, Func<CompareSide, FileFacts> describe, Func<CancellationToken, IReadOnlyList<ReportPart>> createParts)
+    {
+        var (left, right) = (describe(CompareSide.Left), describe(CompareSide.Right));
+        return new ReportDraft(kind, SummaryText, [.. notes], (side, progress, cancellationToken) => Describe(side == CompareSide.Left ? left : right, progress, cancellationToken), createParts);
+
+        // The descriptions above the files are put together with gaps.
+        static ReportSource Describe(FileFacts file, IProgress<double> progress, CancellationToken cancellationToken) => ReportSources.Create(
+            file.Path, file.Stamp, string.Join(", ", file.Format.Split("  ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)), file.Notes ?? [],
+            !file.IsModified, progress, cancellationToken);
+    }
+
+    /// <param name="Stamp">The version that was opened.</param>
+    /// <param name="Format">What kind of file it is.</param>
+    /// <param name="IsModified">True if something else was compared than what is in the file.</param>
+    protected sealed record FileFacts(string Path, FileStamp? Stamp, string Format, IReadOnlyList<string>? Notes = null, bool IsModified = false);
 
     /// <summary>Notices edits made by other programs. Called when the window becomes active.</summary>
     public override async Task CheckForExternalChangesAsync()

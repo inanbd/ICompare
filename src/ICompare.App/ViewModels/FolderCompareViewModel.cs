@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Folders;
+using ICompare.Core.Reports;
 using ICompare.Core.Servers;
 using ICompare.Core.Settings;
 using ICompare.Core.Text;
@@ -247,6 +248,40 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         var options = Browser?.Session.Options ?? _start.ToCompareOptions();
         return comparison with { Folders = SavedFolderOptions.Create(options with { Mode = Mode, Filter = Filter.Trim(), Details = Details }, Shown, Browser?.Sort ?? _start.Sort) };
     }
+
+    protected override bool CanReport => Browser is not null && !IsComparing;
+
+    protected override string? ReportScope => ShowsDifferences && Shown != ItemFilter.Differences ? $"Only the differences that the list shows ({ShownText})" : base.ReportScope;
+
+    protected override ReportDraft CreateReport(bool showsAll)
+    {
+        var browser = Browser!;
+        var (session, sort, shown) = (browser.Session, browser.Sort, showsAll ? ItemFilter.All : ShowsDifferences ? Shown : ItemFilter.Differences);
+        var notes = new List<string> { $"Compared by: {Modes.First(mode => mode.Key == session.Options.Mode).Value.ToLowerInvariant()}." };
+        if (session.Options.Filter.Length > 0) notes.Add($"Only these names: {session.Options.Filter}");
+        if (!session.Options.Details.IsEmpty) notes.Add($"Only these files: {FolderTexts.Describe(session.Options.Details)}");
+        if (shown == ItemFilter.Differences) notes.Add("What is the same on both sides is left out.");
+        else if (!showsAll) notes.Add($"Only a part of the differences is listed: {ShownText}.");
+
+        // The rows are made right now, because the list can be changed while the report is being written.
+        var table = ReportTables.Create(session, shown, sort);
+        var (left, right) = (Describe(CompareSide.Left), Describe(CompareSide.Right));
+        return new ReportDraft("Comparison of two folders", SummaryText, notes, (side, _, _) => side == CompareSide.Left ? left : right, _ => [table]);
+
+        ReportSource Describe(CompareSide side)
+        {
+            var items = FolderCompareSession.WithContents(session.Root.Children).Where(item => item.Exists(side)).ToLookup(item => item is FolderNode);
+            var details = new List<string>
+            {
+                $"{FolderTexts.Count(items[false].Count(), "file")} and {FolderTexts.Count(items[true].Count(), "folder")}, {FolderTexts.FormatSize(session.Root.GetSize(side))}",
+            };
+            if (session.GetDescription(side) is { Length: > 0 } kind) details.Insert(0, kind);
+            return new ReportSource(session.Root.GetName(side)!, details);
+        }
+    }
+
+    /// <summary>What the list shows if it does not show all differences.</summary>
+    private string ShownText => DifferencesText[(DifferencesText.IndexOf(' ') + 1)..];
 
     /// <summary>Reads the files that have not been compared yet.</summary>
     private Task CompareContentsAsync(FolderBrowser browser) => CompareContentsAsync((progress, cancellationToken) => browser.Session.CompareContentsAsync(progress, cancellationToken));

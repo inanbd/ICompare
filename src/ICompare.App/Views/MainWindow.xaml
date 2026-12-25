@@ -23,6 +23,7 @@
         <KeyBinding Gesture="Ctrl+Y" Command="{Binding SelectedTab.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+S" Command="{Binding SelectedTab.SaveCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+S" Command="{Binding SelectedTab.SaveComparisonCommand}" />
+        <KeyBinding Gesture="Ctrl+P" Command="{Binding SelectedTab.CreateReportCommand}" />
         <KeyBinding Gesture="Ctrl+F" Command="{Binding SelectedTab.Search.OpenCommand}" />
         <KeyBinding Gesture="Ctrl+H" Command="{Binding SelectedTab.Search.OpenReplaceCommand}" />
         <KeyBinding Gesture="Ctrl+G" Command="{Binding SelectedTab.GoToCommand}" />
@@ -48,6 +49,7 @@
                     </Style>
                 </controls:IconButton.Style>
             </controls:IconButton>
+            <controls:IconButton x:Name="ReportButton" DockPanel.Dock="Right" Glyph="&#xE749;" Label="Save or print a report (Ctrl+P)" Command="{Binding SelectedTab.CreateReportCommand}" />
             <ListBox x:Name="TabStrip" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}"
                      Background="Transparent" BorderThickness="0" Padding="0"
                      ScrollViewer.VerticalScrollBarVisibility="Disabled"

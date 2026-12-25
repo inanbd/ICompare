@@ -22,7 +22,7 @@ public sealed class BinaryCompareSession : IDisposable
 
     private readonly ByteSource[] _sources;
     private readonly string[] _paths;
-    private readonly BytePages[] _pages;
+    private BytePages[] _pages;
 
     private BinaryCompareSession(ByteSource left, ByteSource right, ByteDiff diff)
     {
@@ -96,6 +96,9 @@ public sealed class BinaryCompareSession : IDisposable
     public bool HasFile(CompareSide side) => !NoFile.Is(GetPath(side));
 
     public long GetLength(CompareSide side) => _sources[(int)side].Length;
+
+    /// <summary>The version of the file that was opened. Null if there is no file.</summary>
+    public FileStamp? GetStamp(CompareSide side) => (_sources[(int)side] as FileByteSource)?.Stamp;
 
     /// <summary>True if another program changed or deleted the file since it was opened.</summary>
     public bool IsChangedOnDisk(CompareSide side) => _sources[(int)side] is FileByteSource file && FileStamp.Read(file.Path) != file.Stamp;
@@ -249,6 +252,17 @@ public sealed class BinaryCompareSession : IDisposable
     public void Dispose()
     {
         foreach (var source in _sources) source.Dispose();
+    }
+
+    /// <summary>The same comparison for another thread, which can go on reading rows while this one is used. There is nothing to dispose.</summary>
+    /// <param name="showsAll">False to leave out what is equal, except for a few rows around each difference.</param>
+    internal BinaryCompareSession CreateSnapshot(bool showsAll)
+    {
+        var copy = (BinaryCompareSession)MemberwiseClone();
+        (copy.RowsChanged, copy.Moved) = (null, null);
+        copy._pages = [.. _sources.Select(source => new BytePages(source))];
+        copy.Rows = showsAll ? new ByteRows(Layout, DefaultBytesPerRow) : new ByteRows(Layout, DefaultBytesPerRow, ContextRows);
+        return copy;
     }
 
     private ByteRows CreateRows(int bytesPerRow, bool showsOnlyDifferences) =>
