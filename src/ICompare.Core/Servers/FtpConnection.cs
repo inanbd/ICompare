@@ -661,6 +661,7 @@ internal sealed class FtpConnection(ServerAddress address, ServerLogin login, Ce
             return session.Do($"RNTO {to}");
         }, cancellationToken);
         _links.TryRemove(from, out _);
+        dates.MoveFolder(from, to);
         AnyPath.ForgetCopies(Address);
         if (real is { } ticks && Find(to, false, cancellationToken) is { } moved) dates.Remember(to, moved.Details, ticks);
     }

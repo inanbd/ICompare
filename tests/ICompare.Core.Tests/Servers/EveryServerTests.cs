@@ -22,6 +22,8 @@ public sealed class EveryServerTests(ITestOutputHelper output) : IDisposable
     public static TheoryData<string> Kinds { get; } =
     [
         "FTP", "FTP with TLS", "FTP on Unix", "FTP on Windows", "vsftpd", "vsftpd with TLS", "ProFTPD", "ProFTPD with TLS", "ProFTPD with implicit TLS", "Pure-FTPd", "rclone FTP",
+        "rclone WebDAV", "rclone WebDAV with TLS", "Apache", "Apache with TLS", "Apache with Digest", "Nextcloud",
+        "MinIO", "MinIO with TLS", "rclone S3",
     ];
 
     public void Dispose()
@@ -139,7 +141,7 @@ public sealed class EveryServerTests(ITestOutputHelper output) : IDisposable
         _user.Login = request => _user.Requests.Count == 2 ? new ServerLogin(server.Files.Server.User, "wrong") : right(request);
         ServerPool.Connect(server.Files, true, default);
         Assert.Equal(3, _user.Requests.Count);
-        Assert.Contains("does not accept this user name or password", _user.Requests[2].Problem);
+        Assert.Contains(IsStorage(server.Files.Server) ? "The secret key does not belong to this access key" : "does not accept this user name or password", _user.Requests[2].Problem);
         Assert.InRange(_user.Identities.Count, 0, 1);
         ServerPool.Disconnect(server.Files.Server);
         Assert.Throws<SignInException>(() => ServerPool.Connect(server.Files, false, default));
@@ -337,7 +339,7 @@ public sealed class EveryServerTests(ITestOutputHelper output) : IDisposable
         Assert.ThrowsAny<IOException>(() => connection.List(missing, null, default));
         Assert.ThrowsAny<IOException>(() => connection.DeleteFile(missing, default));
         Assert.ThrowsAny<IOException>(() => connection.Move(missing, missing + " 2", default));
-        Assert.ThrowsAny<IOException>(() => Write(connection, missing + "/file", "text"));
+        if (!IsStorage(connection.Address)) Assert.ThrowsAny<IOException>(() => Write(connection, missing + "/file", "text")); // A storage has no real folders.
         Assert.Empty(connection.List(root, null, default));
     }
 
@@ -380,6 +382,8 @@ public sealed class EveryServerTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(length, connection.ReadDetails(temporary, false, default)?.Size);
         connection.Move(temporary, path, default);
     }
+
+    private static bool IsStorage(ServerAddress address) => address.Protocol is ServerProtocol.S3 or ServerProtocol.S3Http;
 
     private static string Read(ServerConnection connection, string path)
     {

@@ -57,6 +57,18 @@ internal sealed class ServerDates(string path)
         }
     }
 
+    /// <summary>Everything in a folder got another path. Nothing else about the files has changed.</summary>
+    public void MoveFolder(string from, string to)
+    {
+        string prefix = from + "/";
+        foreach (var (file, entry) in _entries.Value)
+        {
+            if (!file.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            Remember($"{to}/{file[prefix.Length..]}", new FileDetails(entry.Size, entry.OnServer, FileAttributes.Normal), entry.Real);
+            _entries.Value.TryRemove(file, out _);
+        }
+    }
+
     private static string Format(string file, Entry entry) => string.Create(CultureInfo.InvariantCulture, $"{entry.Size}\t{entry.OnServer}\t{entry.Real}\t{file}\n");
 
     private static ConcurrentDictionary<string, Entry> Load(string path)

@@ -250,7 +250,9 @@ internal sealed class ServerFolder : ChangeableFolder
         Location = (connection.Address with { User = "" }, realPath);
     }
 
-    public override int ParallelCopies => ServerConnection.ParallelCalls;
+    public override int ParallelCopies => _connection.ParallelCalls;
+
+    public override int? ParallelCalls => _connection.ParallelCalls;
 
     public override bool IsRemote => true;
 

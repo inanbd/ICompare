@@ -45,7 +45,7 @@ internal static class FolderScanner
         var filter = new NameFilter(options.Filter);
         var visited = new ConcurrentQueue<FolderNode>();
         int found = 0;
-        var queue = new WorkQueue(left.IsRemote || right.IsRemote ? ServerConnection.ParallelCalls : Workers, cancellationToken);
+        var queue = new WorkQueue(ThreadCount.Get(left, right, Workers), cancellationToken);
         queue.Add(() => Read(root));
         queue.Run();
         Summarize(visited, filter.HasIncludes);

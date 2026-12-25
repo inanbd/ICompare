@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using ICompare.Core.Servers;
 
 namespace ICompare.Core.Tests.Servers;
@@ -15,7 +16,11 @@ namespace ICompare.Core.Tests.Servers;
 internal sealed class ServerUnderTest : IDisposable
 {
     public const string User = "me";
-    public const string Password = "sesame 9 Kiwi";
+
+    /// <summary>The user of a storage. Some want at least three characters.</summary>
+    public const string AccessKey = "test-key";
+
+    public const string Password = "sesame-9-Kiwi";
 
     private readonly Process? _process;
     private readonly IDisposable? _own;
@@ -26,7 +31,7 @@ internal sealed class ServerUnderTest : IDisposable
     private ServerUnderTest(IDisposable own, ServerPath files) => (_own, Files) = (own, files);
 
     /// <summary>An empty folder on the server.</summary>
-    public ServerPath Files { get; }
+    public ServerPath Files { get; private set; }
 
     /// <summary>Where the same folder is on this computer, or null if the server does not notice changes there.</summary>
     public string? OnDisk { get; private init; }
@@ -71,6 +76,15 @@ internal sealed class ServerUnderTest : IDisposable
             "ProFTPD with TLS" => StartProftpd(folder, data, port, ServerProtocol.Ftps),
             "Pure-FTPd" => StartPureFtpd(folder, data, port),
             "rclone FTP" => StartRclone("ftp", folder, data, port, ServerProtocol.Ftp),
+            "rclone WebDAV" => StartRclone("webdav", folder, data, port, ServerProtocol.WebDav),
+            "rclone WebDAV with TLS" => StartRclone("webdav", folder, data, port, ServerProtocol.WebDavs),
+            "Apache" => StartApache(folder, data, port, ServerProtocol.WebDav, "Basic"),
+            "Apache with TLS" => StartApache(folder, data, port, ServerProtocol.WebDavs, "Basic"),
+            "Apache with Digest" => StartApache(folder, data, port, ServerProtocol.WebDav, "Digest"),
+            "Nextcloud" => StartNextcloud(folder, port),
+            "rclone S3" => WithBucket(StartRclone("s3", folder, data, port, ServerProtocol.S3Http)),
+            "MinIO" => StartMinio(folder, data, port, ServerProtocol.S3Http),
+            "MinIO with TLS" => StartMinio(folder, data, port, ServerProtocol.S3),
             "ProFTPD with implicit TLS" => StartProftpd(folder, data, port, ServerProtocol.Ftps, "TLSOptions UseImplicitSSL"),
             _ => throw new ArgumentException(name),
         };
@@ -155,21 +169,96 @@ internal sealed class ServerUnderTest : IDisposable
 
     private static ServerUnderTest? StartRclone(string kind, string folder, string data, int port, ServerProtocol protocol)
     {
-        List<string> arguments = ["serve", kind, data, "--addr", $"127.0.0.1:{port}", "--config", Path.Combine(folder, "rclone.conf"), "--user", User, "--pass", Password, "--vfs-cache-mode", "writes", "--cache-dir", Path.Combine(folder, "cache")];
-        if (kind == "ftp") arguments.AddRange(["--passive-port", "40000-49000"]);
+        List<string> arguments = ["serve", kind, data, "--addr", $"127.0.0.1:{port}", "--config", Path.Combine(folder, "rclone.conf"), "--vfs-cache-mode", "writes", "--cache-dir", Path.Combine(folder, "cache")];
+        arguments.AddRange(kind == "s3" ? ["--auth-key", $"{AccessKey},{Password}"] : ["--user", User, "--pass", Password]);
         if (protocol.IsEncrypted())
         {
             var (certificate, key) = CreateFiles(folder);
             arguments.AddRange(["--cert", certificate, "--key", key]);
         }
 
-        return Launch("rclone", folder, arguments, new ServerPath(new ServerAddress(User, GetHost(protocol), port, protocol), "/"), false, null);
+        return Launch("rclone", folder, arguments, new ServerPath(new ServerAddress(kind == "s3" ? AccessKey : User, GetHost(protocol), port, protocol), "/"), false, null);
     }
 
-    private static ServerUnderTest? Launch(string program, string folder, List<string> arguments, ServerPath files, bool isUnix, string? onDisk)
+    private static ServerUnderTest? StartMinio(string folder, string data, int port, ServerProtocol protocol)
+    {
+        string certificates = Directory.CreateDirectory(Path.Combine(folder, "certificates")).FullName;
+        if (protocol.IsEncrypted())
+        {
+            var (certificate, key) = CreateFiles(folder);
+            File.Move(certificate, Path.Combine(certificates, "public.crt"));
+            File.Move(key, Path.Combine(certificates, "private.key"));
+        }
+
+        return WithBucket(Launch("minio", folder, ["server", data, "--address", $"127.0.0.1:{port}", "--console-address", "127.0.0.1:0", "--certs-dir", certificates],
+            new ServerPath(new ServerAddress(AccessKey, GetHost(protocol), port, protocol), "/"), false, null, ("MINIO_ROOT_USER", AccessKey), ("MINIO_ROOT_PASSWORD", Password), ("CI", "true")));
+    }
+
+    /// <summary>The program does not create buckets itself.</summary>
+    private static ServerUnderTest? WithBucket(ServerUnderTest? server)
+    {
+        if (server is null) return null;
+        var address = server.Files.Server;
+        using var client = new HttpClient(new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator });
+        for (int attempt = 0; ; attempt++)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Put, $"{(address.Protocol.IsEncrypted() ? "https" : "http")}://{address.Host}:{address.Port}/files");
+            new S3Signer(AccessKey, Password).Sign(request, "us-east-1", S3Signer.Empty, DateTime.UtcNow);
+            using var answer = client.Send(request);
+            if (answer.IsSuccessStatusCode)
+            {
+                server.Files = new ServerPath(address, "/files");
+                return server;
+            }
+
+            Assert.True(attempt < 50, answer.ToString());
+            Thread.Sleep(100); // MinIO opens its door before it is ready.
+        }
+    }
+
+    private static ServerUnderTest? StartApache(string folder, string data, int port, ServerProtocol protocol, string authentication)
+    {
+        const string modules = "/usr/lib/apache2/modules";
+        if (Find("apache2") is null || !Directory.Exists(modules)) return null;
+        string users = Path.Combine(folder, "users"), files = Directory.CreateDirectory(Path.Combine(data, "files")).FullName, locks = Directory.CreateDirectory(Path.Combine(folder, "locks")).FullName;
+        string secret = authentication == "Basic" ? Run("openssl", "passwd", "-apr1", Password).Trim() : $"test:{Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes($"{User}:test:{Password}")))}";
+        File.WriteAllText(users, $"{User}:{secret}\n");
+        string[] names = ["mpm_event", "authn_core", "authn_file", "authz_core", "authz_user", "auth_basic", "auth_digest", "dav", "dav_fs", .. protocol.IsEncrypted() ? ["ssl"] : Array.Empty<string>()];
+        List<string> lines =
+        [
+            $"ServerRoot {folder}", $"Listen 127.0.0.1:{port}", "ServerName localhost", $"PidFile {folder}/pid", $"ErrorLog {folder}/log", $"DocumentRoot {data}", $"DavLockDB {locks}/lock", "User nobody", "Group nogroup",
+            .. names.Select(name => $"LoadModule {name}_module {modules}/mod_{name}.so"),
+            $"<Directory {data}>", "Dav On", $"AuthType {authentication}", "AuthName test", $"AuthUserFile {users}", "Require valid-user", "</Directory>",
+        ];
+        if (protocol.IsEncrypted())
+        {
+            var (certificate, key) = CreateFiles(folder);
+            lines.AddRange(["SSLEngine on", $"SSLCertificateFile {certificate}", $"SSLCertificateKeyFile {key}"]);
+        }
+
+        string configuration = Path.Combine(folder, "httpd.conf");
+        File.WriteAllLines(configuration, lines);
+        Run("chown", "-R", "nobody", data, locks);
+        return Launch("apache2", folder, ["-X", "-f", configuration], new ServerPath(new ServerAddress(User, GetHost(protocol), port, protocol), "/files"), false, files);
+    }
+
+    /// <summary>Somebody has to install it first, with a user of the right name and password.</summary>
+    private static ServerUnderTest? StartNextcloud(string folder, int port)
+    {
+        if (Environment.GetEnvironmentVariable("ICOMPARE_TEST_NEXTCLOUD") is not { } home || !Directory.Exists(home)) return null;
+        var server = Launch("php", Path.Combine(home, "nextcloud"), ["-S", $"127.0.0.1:{port}"], new ServerPath(new ServerAddress(User, "127.0.0.1", port, ServerProtocol.WebDav), "/remote.php/webdav/" + Path.GetFileName(folder)), false, null, ("PHP_CLI_SERVER_WORKERS", "8"));
+        using var client = new HttpClient();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{User}:{Password}")));
+        using var answer = client.Send(new HttpRequestMessage(new HttpMethod("MKCOL"), $"http://127.0.0.1:{port}{server!.Files.Path}"));
+        Assert.True(answer.IsSuccessStatusCode, answer.ToString());
+        return server;
+    }
+
+    private static ServerUnderTest? Launch(string program, string folder, List<string> arguments, ServerPath files, bool isUnix, string? onDisk, params (string Name, string Value)[] environment)
     {
         if (Find(program) is not { } path) return null;
         var start = new ProcessStartInfo(path, arguments) { RedirectStandardError = true, RedirectStandardOutput = true, WorkingDirectory = folder };
+        foreach (var (name, value) in environment) start.Environment[name] = value;
         var process = Process.Start(start)!;
         var server = new ServerUnderTest(process, files, isUnix) { OnDisk = onDisk };
         process.OutputDataReceived += server.Read;

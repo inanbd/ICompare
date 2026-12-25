@@ -54,7 +54,7 @@ internal static class FolderCheck
         }
         else
         {
-            int threads = source.IsRemote ? ServerConnection.ParallelCalls : Math.Clamp(Environment.ProcessorCount, 2, 8);
+            int threads = source.ParallelCalls ?? Math.Clamp(Environment.ProcessorCount, 2, 8);
             WorkQueue.ForEach(files, threads, file => Check(file, () => TextSource.OpenAsync(file.GetPath(source.Side), cancellationToken: cancellationToken).GetAwaiter().GetResult()), cancellationToken);
         }
 

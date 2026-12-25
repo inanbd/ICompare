@@ -150,7 +150,7 @@ internal sealed class UndoRunner(
     private void ForEach(IEnumerable<UndoStep> group, Action<UndoStep> undo)
     {
         var list = group.ToList();
-        if (list.Count > 0) WorkQueue.ForEach(list, Math.Min(list.Count, _servers.Count > 0 ? ServerConnection.ParallelCalls : Threads), step => Undo(step, undo), cancellationToken);
+        if (list.Count > 0) WorkQueue.ForEach(list, Math.Min(list.Count, _servers.Count > 0 ? _servers.Values.Min(server => server.ParallelCopies) : Threads), step => Undo(step, undo), cancellationToken);
     }
 
     private void Undo(UndoStep step, Action<UndoStep> undo)

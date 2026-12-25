@@ -46,7 +46,7 @@ public sealed record ServerListing(string Path, string? Parent, IReadOnlyList<Se
 
         // Only the server knows if a link leads to a folder. Links that lead nowhere cannot be chosen.
         var targets = new FileDetails?[items.Length];
-        WorkQueue.ForEach(Enumerable.Range(0, items.Length), ServerConnection.ParallelCalls, i =>
+        WorkQueue.ForEach(Enumerable.Range(0, items.Length), connection.ParallelCalls, i =>
         {
             targets[i] = items[i].Details.IsLink ? TryFollow(ServerPath.Join(folder, items[i].Name)) : items[i].Details;
         }, cancellationToken);

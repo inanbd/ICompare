@@ -12,7 +12,7 @@ internal sealed class SignInException(string message) : IOException(message);
 internal abstract class ServerConnection(ServerAddress address) : IDisposable
 {
     /// <summary>How many threads should use a connection at the same time. Most of the time they wait for answers.</summary>
-    public const int ParallelCalls = 32;
+    public virtual int ParallelCalls => 32;
 
     /// <summary>How long to wait for a server that does not answer.</summary>
     protected static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);

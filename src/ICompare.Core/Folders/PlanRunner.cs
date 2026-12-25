@@ -132,7 +132,7 @@ internal sealed class PlanRunner(
     private static int GetDepth(FolderItem item) => item.Parent is null ? 0 : GetDepth(item.Parent) + 1;
 
     private void InParallel(IEnumerable<FileAction> actions, CompareSide target, Action<FileAction> run) => WorkQueue.ForEach(
-        actions, GetSource(target).IsRemote ? ServerConnection.ParallelCalls : GetTarget(target).ParallelCopies, run, cancellationToken);
+        actions, ThreadCount.Get(GetSource(target), GetTarget(target), GetTarget(target).ParallelCopies), run, cancellationToken);
 
     private static FileDetails GetSourceDetails(FileAction action) => action.Item.GetDetails(Opposite(action.Target));
 

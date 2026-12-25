@@ -35,7 +35,15 @@ public static class ServerPool
         {
             if (Find(address) is { } other) return other;
             var connection = Open(path, asks ? SignIn : null, cancellationToken);
-            lock (Connections) Connections.Insert(0, connection);
+            List<ServerConnection> refused;
+            lock (Connections)
+            {
+                refused = Connections.Where(old => old.IsRefused && old.Address == connection.Address).ToList();
+                Connections.RemoveAll(refused.Contains);
+                Connections.Insert(0, connection);
+            }
+
+            foreach (var old in refused) old.Dispose();
             return connection;
         }
         finally
@@ -62,6 +70,12 @@ public static class ServerPool
         lock (Connections) return Connections.Find(connection => Matches(connection, address) && !connection.IsRefused);
     }
 
+    /// <summary>True if the server has let somebody in, but then wanted to know more.</summary>
+    private static bool WasRefused(ServerAddress address)
+    {
+        lock (Connections) return Connections.Exists(connection => connection.IsRefused && connection.Address == address);
+    }
+
     /// <summary>Without a user, any connection to the server will do.</summary>
     private static bool Matches(ServerConnection connection, ServerAddress address) =>
         connection.Address == address || (address.User.Length == 0 && connection.Address with { User = "" } == address);
@@ -69,15 +83,17 @@ public static class ServerPool
     private static ServerConnection Open(ServerPath path, ISignIn? signIn, CancellationToken cancellationToken)
     {
         var address = path.Server;
-        if (address.User.Length == 0 && FindSaved(address) is { } saved) address = address with { User = saved };
+        string? saved = address.User.Length == 0 ? FindSaved(address) : null;
+        if (saved is not null) address = address with { User = saved };
         var login = address.User.Length == 0 ? null : Book.FindLogin(address.ToString());
         if (login is { Password: "", KeyFile: "" }) login = login with { IsRemembered = false };
         bool isKnown = login is { Password.Length: > 0 } or { KeyFile.Length: > 0 };
         string? problem = null;
 
         // First whatever works without a question. A key can be protected with a passphrase, which is then asked for below.
-        // On this computer there can be keys for SSH, and some web servers let everybody in.
-        bool needsNoLogin = address.User.Length > 0 ? address.Protocol == ServerProtocol.Sftp : address.Protocol is ServerProtocol.WebDav or ServerProtocol.WebDavs;
+        // On this computer there can be keys for SSH, some web servers let everybody in, and others did so the last time.
+        bool needsNoLogin = address.User.Length > 0 ? address.Protocol == ServerProtocol.Sftp
+            : (saved is not null || address.Protocol is ServerProtocol.WebDav or ServerProtocol.WebDavs) && !WasRefused(address);
         if (isKnown || needsNoLogin)
         {
             try
@@ -138,7 +154,8 @@ public static class ServerPool
             // Servers that are open for everybody expect this name, and any password.
             ServerProtocol.Ftp or ServerProtocol.Ftps => new FtpConnection(
                 address, login is null or { User: "" } ? new ServerLogin("anonymous", "anonymous@") : login, certificates, dates) { StartFolder = startFolder },
-            _ => throw new NotSupportedException(),
+            ServerProtocol.WebDav or ServerProtocol.WebDavs => new WebDavConnection(address, login, certificates, dates) { StartFolder = startFolder },
+            _ => new S3Connection(address, login ?? new ServerLogin("", ""), certificates, dates) { StartFolder = startFolder },
         };
     }
 

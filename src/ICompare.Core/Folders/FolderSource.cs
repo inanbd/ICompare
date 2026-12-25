@@ -8,6 +8,17 @@ namespace ICompare.Core.Folders;
 /// <summary>An item as it is in a folder.</summary>
 internal readonly record struct FolderEntry(string Name, FileDetails Details, bool IsFolder, string? Problem);
 
+/// <summary>How many threads should work at the same time.</summary>
+internal static class ThreadCount
+{
+    /// <summary>As many as the slower of two servers likes, or another number if both sides are on this computer.</summary>
+    public static int Get(FolderSource left, FolderSource right, int local) => (left.ParallelCalls, right.ParallelCalls) switch
+    {
+        ({ } one, { } other) => Math.Min(one, other),
+        var (one, other) => one ?? other ?? local,
+    };
+}
+
 /// <summary>One side of a comparison: a folder on disk, on a server or in an archive, or no folder at all.</summary>
 /// <param name="path">The full path, which can lead into an archive.</param>
 internal abstract class FolderSource(CompareSide side, string path, FileDetails details)
@@ -29,6 +40,9 @@ internal abstract class FolderSource(CompareSide side, string path, FileDetails 
 
     /// <summary>True if every step takes a while, and many at the same time are faster.</summary>
     public virtual bool IsRemote => false;
+
+    /// <summary>How many threads should use a server at the same time, or null if this is not on a server.</summary>
+    public virtual int? ParallelCalls => null;
 
     /// <summary>Where Windows finds a file of this side, or null if only this program can read it.</summary>
     public virtual string? GetPathOnDisk(FolderItem file) => null;
@@ -114,6 +128,8 @@ internal sealed class PickedItems : FolderSource
     public override string? ArchiveOnDisk => Source.ArchiveOnDisk;
 
     public override bool IsRemote => Source.IsRemote;
+
+    public override int? ParallelCalls => Source.ParallelCalls;
 
     /// <summary>The item in the comparison that an item here stands for.</summary>
     public FolderItem Find(FolderItem item)
