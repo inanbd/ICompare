@@ -213,8 +213,10 @@ public sealed partial class FolderCompareViewModel
             }
         }
 
+        // What does not count may have been chosen anew since then.
+        var options = choice.Options.Unimportant is null ? choice.Options : choice.Options with { Unimportant = settings.Read().Unimportant };
         ContentSummary? summary = null;
-        bool isDone = await CompareContentsAsync(async (progress, cancellationToken) => summary = await session.CompareContentsAsync(items, choice.Options, progress, cancellationToken));
+        bool isDone = await CompareContentsAsync(async (progress, cancellationToken) => summary = await session.CompareContentsAsync(items, options, progress, cancellationToken));
         if (!isDone || summary is null) return;
         var results = FolderTexts.Describe(summary).ToList();
         ShowNotice(string.Join(", ", results));

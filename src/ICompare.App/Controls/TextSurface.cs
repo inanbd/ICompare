@@ -264,13 +264,13 @@ public abstract class TextSurface : RowSurface
     private bool IsBelowRows(Point position, Rect area) => position.Y - area.Y >= (RowCount - TopRow) * RowHeight;
 
     /// <summary>The colour behind a line, or behind the gap where a document has none. Null for no colour.</summary>
-    private protected abstract Brush? GetBackground(DiffColors colors, in DiffRow row, CompareSide side);
+    private protected abstract Brush? GetBackground(DiffColors colors, DisplayRow row, CompareSide side);
 
     /// <summary>The colour behind characters that differ.</summary>
-    private protected abstract Brush GetHighlight(DiffColors colors, in DiffRow row, CompareSide side);
+    private protected abstract Brush GetHighlight(DiffColors colors, DisplayRow row, CompareSide side);
 
     /// <summary>A sign after the line number, for people who cannot tell the colours apart. Empty for none.</summary>
-    private protected abstract (string Sign, Brush Brush) GetSign(DiffColors colors, in DiffRow row, CompareSide side);
+    private protected abstract (string Sign, Brush Brush) GetSign(DiffColors colors, DisplayRow row, CompareSide side);
 
     /// <summary>Draws what a row has besides its text.</summary>
     private protected abstract void DrawExtras(DrawingContext drawing, DiffColors colors, Band band, in DiffRow row, long index, double y);
@@ -306,7 +306,7 @@ public abstract class TextSurface : RowSurface
                 if (row.Row.Kind == RowKind.Hidden)
                 {
                     var area = new Rect(band.Area.X, y, band.Area.Width, RowHeight);
-                    DrawHiddenRow(drawing, colors, $"{row.Row.HiddenLines:N0} equal lines", area);
+                    DrawHiddenRow(drawing, colors, DescribeHidden(row.Row, index), area);
                     if (editor.Row == index) drawing.DrawRectangle(colors.CurrentRow, null, area);
                     continue;
                 }
@@ -333,11 +333,14 @@ public abstract class TextSurface : RowSurface
         }
     }
 
+    private string DescribeHidden(in DiffRow row, long index) =>
+        $"{row.HiddenLines:N0} {(Session!.Rows.HidesDifferences(index) ? "equal or unimportant" : "equal")} lines";
+
     /// <param name="part">Which part of the lines to draw. The other side can have more of them.</param>
     private void DrawPane(DrawingContext drawing, DiffColors colors, Pane pane, DisplayRow row, int part, bool isCurrent, TextSelection selection, double y)
     {
         var area = new Rect(pane.Text.X, y, pane.Text.Width, RowHeight);
-        if (GetBackground(colors, row.Row, pane.Side) is { } background) drawing.DrawRectangle(background, null, area);
+        if (GetBackground(colors, row, pane.Side) is { } background) drawing.DrawRectangle(background, null, area);
         if (isCurrent) drawing.DrawRectangle(colors.CurrentRow, null, area);
         if (row.GetLine(pane.Side) is not { } line || line.GetParts(_layout!.Width) is var parts && part >= parts.Count) return;
 
@@ -348,13 +351,13 @@ public abstract class TextSurface : RowSurface
         {
             drawing.PushClip(new RectangleGeometry(new Rect(pane.Gutter.X, y, pane.Gutter.Width, RowHeight)));
             drawing.DrawText(numberText, new Point(pane.Gutter.Right - MarkWidth - GutterPadding - numberText.Width, textY));
-            var (sign, brush) = GetSign(colors, row.Row, pane.Side);
+            var (sign, brush) = GetSign(colors, row, pane.Side);
             if (sign.Length > 0) drawing.DrawText(Format(sign, brush), new Point(pane.Gutter.Right - MarkWidth - 2, textY));
             drawing.Pop();
         }
 
         drawing.PushClip(new RectangleGeometry(area));
-        DrawText(drawing, colors, line, parts[part], GetHighlight(colors, row.Row, pane.Side), pane, number, selection, area, textY);
+        DrawText(drawing, colors, line, parts[part], GetHighlight(colors, row, pane.Side), pane, number, selection, area, textY);
         drawing.Pop();
     }
 
@@ -374,6 +377,7 @@ public abstract class TextSurface : RowSurface
         }
 
         var text = visibleStart < visibleEnd ? Format(line.Text[visibleStart..visibleEnd], colors.Text) : null;
+        foreach (var span in line.PaleHighlights) Fill(colors.UnimportantText, span);
         foreach (var span in line.Highlights) Fill(highlight, span);
         foreach (var match in GetMatches(side, number)) Fill(colors.Match, line.ToColumns(new TextSpan(match.Start, match.Length)));
         if (!selection.IsEmpty && selection.Side == side && number >= selection.Start.Line && number <= selection.End.Line)
@@ -699,7 +703,7 @@ public abstract class TextSurface : RowSurface
         {
             if (owner._rows is null || owner.Editor is not { } editor || editor.Row >= editor.Session.Rows.RowCount) return "Comparison";
             var row = owner._rows[editor.Row];
-            return row.Row.Kind == RowKind.Hidden ? $"{row.Row.HiddenLines} equal lines, not shown" : owner.Describe(row);
+            return row.Row.Kind == RowKind.Hidden ? $"{owner.DescribeHidden(row.Row, editor.Row)}, not shown" : owner.Describe(row);
         }
     }
 }

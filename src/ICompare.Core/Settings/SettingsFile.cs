@@ -1,3 +1,4 @@
+using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Servers;
 
@@ -34,6 +35,12 @@ public sealed record UserSettings
     /// <summary>True to show comments, texts and other parts of code in colour.</summary>
     public bool ColoursCode { get; init; } = true;
 
+    /// <summary>What does not count, as long as unimportant differences are ignored.</summary>
+    public UnimportantText Unimportant { get; init; } = new();
+
+    /// <summary>True to ignore unimportant differences in new text comparisons.</summary>
+    public bool IgnoresUnimportant { get; init; }
+
     public ContentSettings Contents { get; init; } = new();
 
     /// <summary>Servers that the user has signed in to. Passwords are kept elsewhere.</summary>
@@ -60,8 +67,10 @@ public sealed class SettingsFile(string path)
     {
         var settings = _file.Read();
         var contents = settings.Contents ?? new ContentSettings();
+        var unimportant = settings.Unimportant ?? new UnimportantText();
         return settings with
         {
+            Unimportant = unimportant with { Patterns = unimportant.Patterns ?? "" },
             Contents = contents with { Options = contents.Options ?? new ContentOptions() },
             Servers = [.. (settings.Servers ?? []).Where(server => server is { Address: not null, User: not null, KeyFile: not null })],
         };

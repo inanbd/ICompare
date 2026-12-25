@@ -41,9 +41,9 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appea
         }
         """.ReplaceLineEndings("\n");
 
-    /// <summary>The names of all languages that can be shown in colour, and what their files are called.</summary>
+    /// <summary>The names of all languages that can be shown in colour, and what their files are called. No line may end inside of a name.</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> CodeLanguages { get; } =
-        [.. Languages.All.OrderBy(language => language.Name, StringComparer.OrdinalIgnoreCase).Select(language => KeyValuePair.Create(language.Name, string.Join("  ", language.Endings)))];
+        [.. Languages.All.OrderBy(language => language.Name, StringComparer.OrdinalIgnoreCase).Select(language => KeyValuePair.Create(language.Name, string.Join("  ", language.Endings).Replace("++", "+\u2060+")))];
 
     [ObservableProperty]
     public partial bool IsInExplorer { get; set; }

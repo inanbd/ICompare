@@ -49,22 +49,19 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
         </html>
         """;
 
-    /// <summary>Counts what is as colourful as text can only be if it is code. The lines must not be marked as different.</summary>
+    /// <summary>Counts the pixels that have exactly one of the colours of code.</summary>
     private static int CountColourful(FrameworkElement element)
     {
+        // Large, because the edges of letters have other colours. With ClearType, even those of black ones are colourful.
+        const int scale = 4;
         element.UpdateLayout();
-        var bitmap = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        var colors = DiffColors.For(element);
+        var expected = Enum.GetValues<TokenKind>().Select(kind => ((SolidColorBrush)colors.GetText(kind)).Color).Select(color => 0xFF << 24 | color.R << 16 | color.G << 8 | color.B).ToHashSet();
+        var bitmap = new RenderTargetBitmap((int)element.ActualWidth * scale, (int)element.ActualHeight * scale, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(element);
-        var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+        var pixels = new int[bitmap.PixelWidth * bitmap.PixelHeight];
         bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
-        int count = 0;
-        for (int i = 0; i < pixels.Length; i += 4)
-        {
-            int max = Math.Max(pixels[i], Math.Max(pixels[i + 1], pixels[i + 2])), min = Math.Min(pixels[i], Math.Min(pixels[i + 1], pixels[i + 2]));
-            if (max - min > 70) count++;
-        }
-
-        return count;
+        return pixels.Count(expected.Contains);
     }
 
     private async Task<TextCompareViewModel> CompareAsync(MainViewModel viewModel, string left, string leftText, string right, string rightText)
@@ -110,7 +107,7 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
         tab = await CompareAsync(viewModel, "a.txt", Code, "b.txt", Code);
         surface = Find<DiffSurface>(window);
         Assert.Null(tab.Syntax!.GetLanguage(CompareSide.Left));
-        Assert.True(CountColourful(surface) < before);
+        Assert.Equal(0, CountColourful(surface));
     });
 
     [Fact]

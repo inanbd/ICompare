@@ -153,14 +153,14 @@ internal sealed class ContentCheck(
         }
     }
 
-    /// <summary>True if a text comparison of the files would not show any difference.</summary>
+    /// <summary>True if a text comparison of the files would not show any difference that counts.</summary>
     private bool IsSameText(FolderItem file)
     {
         string leftPath = file.GetPath(CompareSide.Left), rightPath = file.GetPath(CompareSide.Right);
         if (FileKinds.IsAnyBinary(leftPath, rightPath)) return false;
-        var rules = new CompareOptions { Whitespace = chosen!.Whitespace, IgnoreCase = chosen.IgnoreCase };
+        var rules = new CompareOptions { Whitespace = chosen!.Whitespace, IgnoreCase = chosen.IgnoreCase, Unimportant = chosen.Unimportant };
         using var session = TextCompareSession.OpenAsync(leftPath, rightPath, rules, null, cancellationToken).GetAwaiter().GetResult();
-        return session.Diff.Hunks.IsEmpty;
+        return session.Diff.ImportantCount == 0;
     }
 
     private static bool IsReadError(Exception e) => e is IOException or UnauthorizedAccessException or NotSupportedException;

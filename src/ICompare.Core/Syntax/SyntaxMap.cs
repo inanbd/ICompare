@@ -163,6 +163,14 @@ public sealed class SyntaxMap
         return tokens[line - _lines[part]];
     }
 
+    /// <summary>The last remembered line at or before another one.</summary>
+    internal (int Line, int State) FindRemembered(int line)
+    {
+        int part = Array.BinarySearch(_lines, line);
+        if (part < 0) part = ~part - 1;
+        return (_lines[part], _states[part]);
+    }
+
     /// <summary>What each line starts with, for tests.</summary>
     internal IEnumerable<int> GetStates()
     {
@@ -175,7 +183,8 @@ public sealed class SyntaxMap
         }
     }
 
-    private static int Scan(TextDocument document, Language language, int line, int state, TokenList? tokens)
+    /// <param name="tokens">Gets what is in the line. Null if only the state of the next line is needed.</param>
+    internal static int Scan(TextDocument document, Language language, int line, int state, TokenList? tokens)
     {
         int next = language.Scan(document.GetLineText(line, DisplayRows.MaxLineBytes), state, tokens);
 
@@ -248,5 +257,35 @@ public sealed class SyntaxMap
         }
 
         public void Dispose() => _readers.Dispose();
+    }
+}
+
+/// <summary>
+/// Looks at single lines of a map, best in ascending order. It keeps almost nothing, and there can be one for every
+/// thread.
+/// </summary>
+internal sealed class SyntaxReader(SyntaxMap map)
+{
+    private readonly TokenList _tokens = new();
+    private int _line = -1;
+    private int _state;
+
+    /// <summary>What a line starts with. For the line after the last one, what the document ends with.</summary>
+    /// <exception cref="IOException">The file cannot be read.</exception>
+    public int GetState(int line)
+    {
+        var (first, state) = map.FindRemembered(line);
+        if (_line < first || _line > line) (_line, _state) = (first, state);
+        for (; _line < line; _line++) _state = SyntaxMap.Scan(map.Document, map.Language, _line, _state, null);
+        return _state;
+    }
+
+    /// <summary>What is in a line.</summary>
+    /// <exception cref="IOException">The file cannot be read.</exception>
+    public SyntaxToken[] GetTokens(int line)
+    {
+        _state = SyntaxMap.Scan(map.Document, map.Language, line, GetState(line), _tokens);
+        _line = line + 1;
+        return _tokens.Take();
     }
 }

@@ -13,13 +13,11 @@ namespace ICompare.App.ViewModels;
 /// <summary>What the tabs that show text have in common: a cursor, the clipboard, searching and saving.</summary>
 public abstract partial class TextTabViewModel : RowTabViewModel
 {
-    private readonly SettingsFile _settings;
-
     protected TextTabViewModel(IDialogs dialogs, ITabs tabs, SettingsFile settings)
         : base(dialogs, tabs)
     {
         Search = new SearchViewModel(ShowNotice, operation => RunAsync(operation));
-        _settings = settings;
+        Settings = settings;
         settings.Changed += OnSettingsChanged;
     }
 
@@ -30,6 +28,8 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     public partial TextEditor? Editor { get; private set; }
 
     public SearchViewModel Search { get; }
+
+    protected SettingsFile Settings { get; }
 
     /// <summary>What to show in colour. Null if the user does not want it, or if there is no code.</summary>
     [ObservableProperty]
@@ -55,7 +55,7 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     public override void Dispose()
     {
         base.Dispose();
-        _settings.Changed -= OnSettingsChanged;
+        Settings.Changed -= OnSettingsChanged;
         Syntax?.Dispose();
         Search.Dispose();
         GC.SuppressFinalize(this);
@@ -77,15 +77,18 @@ public abstract partial class TextTabViewModel : RowTabViewModel
         OnSessionChanged();
     }
 
-    private void OnSettingsChanged(object? sender, EventArgs e)
+    private void OnSettingsChanged(object? sender, EventArgs e) => OnSettingsChanged(Settings.Read());
+
+    /// <summary>Called when the user changed a setting, here or somewhere else.</summary>
+    protected virtual void OnSettingsChanged(UserSettings settings)
     {
-        if (_settings.Read().ColoursCode != Syntax is not null) ShowColours(Editor);
+        if (settings.ColoursCode != Syntax is not null) ShowColours(Editor);
     }
 
     private void ShowColours(TextEditor? editor)
     {
         var old = Syntax;
-        Syntax = editor is not null && HasCode && _settings.Read().ColoursCode ? new SyntaxHighlighter(editor.Session) : null;
+        Syntax = editor is not null && HasCode && Settings.Read().ColoursCode ? new SyntaxHighlighter(editor.Session) : null;
         old?.Dispose();
     }
 
@@ -142,8 +145,7 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     {
         if (Editor?.Session is not { } session || session.Rows[row].Kind != RowKind.Hidden) return;
 
-        // The row before is an equal line, so every side has it.
-        int line = row == 0 ? 0 : session.Rows[row - 1].LeftLine + 1;
+        int line = session.Rows.GetHiddenLine(CompareSide.Left, row);
         ShowOnlyDifferences = false;
         SelectedRow = session.Rows.GetRow(CompareSide.Left, line);
     }

@@ -58,17 +58,10 @@ public sealed class DiffMap : FrameworkElement
         drawing.DrawRectangle(colors.Gutter, null, new Rect(RenderSize));
         if (Source is not { } rows || ActualHeight < 1) return;
 
-        // Work per pixel and not per difference, because there can be millions of them.
+        // Differences that count must not be covered by those that do not.
         double scale = Scale;
-        int drawn = -1;
-        for (double y = 0; y < ActualHeight;)
-        {
-            int hunk = rows.FindHunkAfter((long)Math.Floor(y / scale) - 1);
-            if (hunk < 0) break;
-            if (hunk == drawn && ++hunk == rows.HunkCount) break;
-            drawn = hunk;
-            y = Draw(hunk, y);
-        }
+        if (rows.HasUnimportant) DrawFrom(hunk => hunk);
+        DrawFrom(rows.FindImportant);
 
         // Conflicts matter most, so other changes must not hide them.
         double end = 0;
@@ -81,6 +74,20 @@ public sealed class DiffMap : FrameworkElement
         double viewHeight = Math.Max(4, Math.Min(ViewportRows, rows.RowCount) * scale);
         drawing.DrawRectangle(colors.CurrentRow, new Pen(colors.Accent, 1),
             new Rect(0.5, Math.Min(viewTop, ActualHeight - viewHeight) + 0.5, Math.Max(0, ActualWidth - 1), Math.Max(0, viewHeight - 1)));
+
+        // Works per pixel and not per difference, because there can be millions of them.
+        void DrawFrom(Func<int, int> find)
+        {
+            int drawn = -1;
+            for (double y = 0; y < ActualHeight;)
+            {
+                int hunk = find(rows.FindHunkAfter((long)Math.Floor(y / scale) - 1));
+                if (hunk >= 0 && hunk == drawn) hunk = hunk + 1 < rows.HunkCount ? find(hunk + 1) : -1;
+                if (hunk < 0) break;
+                drawn = hunk;
+                y = Draw(hunk, y);
+            }
+        }
 
         // Returns where the mark ends.
         double Draw(int hunk, double minimum)

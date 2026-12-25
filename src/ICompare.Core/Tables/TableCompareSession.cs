@@ -295,5 +295,5 @@ public sealed class TableCompareSession : IDisposable
         Rows = CreateRows();
     }
 
-    private RowMap CreateRows() => ShowsOnlyDifferences ? new RowMap(Diff.Hunks, Diff.PairCount, 0, Pair) : new RowMap(Diff.Hunks, Diff.PairCount);
+    private RowMap CreateRows() => ShowsOnlyDifferences ? new RowMap(Diff.Hunks, Diff.PairCount, 0, (CompareSide.Left, Pair)) : new RowMap(Diff.Hunks, Diff.PairCount);
 }

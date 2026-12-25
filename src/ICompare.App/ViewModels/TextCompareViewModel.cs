@@ -16,6 +16,7 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
 
     private CancellationTokenSource? _refining;
     private bool _applyingOptions;
+    private UnimportantText _unimportant = settings.Read().Unimportant;
 
     public TextCompareSession? Session => (TextCompareSession?)Editor?.Session;
 
@@ -27,6 +28,10 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
 
     [ObservableProperty]
     public partial WhitespaceMode Whitespace { get; set; }
+
+    /// <summary>True to show differences in comments and the like in a pale colour, and to skip them.</summary>
+    [ObservableProperty]
+    public partial bool IgnoreUnimportant { get; set; } = settings.Read().IgnoresUnimportant;
 
     public static IReadOnlyList<KeyValuePair<WhitespaceMode, string>> WhitespaceModes { get; } =
     [
@@ -55,9 +60,17 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
             if (Session is null) return "";
             if (!Session.HasFile(CompareSide.Left)) return "The file exists only on the right";
             if (!Session.HasFile(CompareSide.Right)) return "The file exists only on the left";
-            int count = Session.Diff.Hunks.Length;
-            if (count > 0) return count == 1 ? "1 difference" : $"{count:N0} differences";
-            return DescribeEqual(Session);
+            int count = Session.Diff.ImportantCount, unimportant = Session.Diff.UnimportantCount;
+            string text = count == 1 ? "1 difference" : $"{count:N0} differences";
+            return (count, unimportant) switch
+            {
+                (0, 0) => DescribeEqual(Session),
+                (0, 1) => "Only 1 unimportant difference",
+                (0, _) => $"Only {unimportant:N0} unimportant differences",
+                (_, 0) => text,
+                (_, 1) => $"{text} and 1 unimportant one",
+                _ => $"{text} and {unimportant:N0} unimportant ones",
+            };
         }
     }
 
@@ -75,7 +88,10 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
             string left = row.LeftLine < 0 ? "–" : $"{row.LeftLine + 1:N0}";
             string right = row.RightLine < 0 ? "–" : $"{row.RightLine + 1:N0}";
             string lines = $"Line {left} | {right}   Column {Editor!.Selection.Caret.Column + 1:N0}";
-            return row.Hunk < 0 ? lines : $"Difference {row.Hunk + 1:N0} of {Session.Diff.Hunks.Length:N0}   {lines}";
+            if (row.Hunk < 0) return lines;
+            var diff = Session.Diff;
+            string hunk = diff.Hunks[row.Hunk].IsUnimportant ? "Unimportant difference" : $"Difference {diff.CountImportantBefore(row.Hunk) + 1:N0} of {diff.ImportantCount:N0}";
+            return $"{hunk}   {lines}";
         }
     }
 
@@ -108,9 +124,9 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
                 var (side, caret) = (Session!.Selection.Side, Session.Selection.Caret);
                 editor.Select(side, Math.Min(caret.Line, session.GetDocument(side).LineCount - 1), 0, 0);
             }
-            else if (session.Diff.Hunks.Length > 0)
+            else if (session.Diff.FindImportant(0, 1) is >= 0 and int first)
             {
-                editor.GoToRow(session.Rows.GetHunkRow(0));
+                editor.GoToRow(session.Rows.GetHunkRow(first));
             }
 
             session.ShowsOnlyDifferences = ShowOnlyDifferences;
@@ -127,14 +143,19 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         await TextCompareSession.OpenAsync(left, right, options, progress, cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
-    private void Next() => SelectedRow = Session!.Rows.GetHunkRow(Session.Rows.FindHunkAfter(SelectedRow));
+    private void Next() => SelectedRow = Session!.Rows.GetHunkRow(FindNext(Session));
 
-    private bool CanGoNext() => !IsBusy && Session is not null && Session.Rows.FindHunkAfter(SelectedRow) >= 0;
+    private bool CanGoNext() => !IsBusy && Session is not null && FindNext(Session) >= 0;
+
+    /// <summary>The next difference that counts, or -1.</summary>
+    private int FindNext(TextCompareSession session) => session.Diff.FindImportant(session.Rows.FindHunkAfter(SelectedRow), 1);
 
     [RelayCommand(CanExecute = nameof(CanGoPrevious))]
-    private void Previous() => SelectedRow = Session!.Rows.GetHunkRow(Session.Rows.FindHunkBefore(SelectedRow));
+    private void Previous() => SelectedRow = Session!.Rows.GetHunkRow(FindPrevious(Session));
 
-    private bool CanGoPrevious() => !IsBusy && Session is not null && Session.Rows.FindHunkBefore(SelectedRow) >= 0;
+    private bool CanGoPrevious() => !IsBusy && Session is not null && FindPrevious(Session) >= 0;
+
+    private int FindPrevious(TextCompareSession session) => session.Diff.FindImportant(session.Rows.FindHunkBefore(SelectedRow), -1);
 
     /// <param name="hunk">The difference to copy, or null for the one with the cursor.</param>
     [RelayCommand(CanExecute = nameof(CanCopyToLeft))]
@@ -155,7 +176,8 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         Session.CopyHunk(hunk, target);
 
         // Move on to the next difference, so that repeating the command works through the file.
-        SelectedRow = hunk < Session.Diff.Hunks.Length ? Session.Rows.GetHunkRow(hunk) : Math.Min(row, Session.Rows.RowCount - 1);
+        int next = Session.Diff.FindImportant(hunk, 1);
+        SelectedRow = next >= 0 ? Session.Rows.GetHunkRow(next) : Math.Min(row, Session.Rows.RowCount - 1);
     }
 
     [RelayCommand(CanExecute = nameof(CanCopyAllToLeft))]
@@ -164,9 +186,9 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
     [RelayCommand(CanExecute = nameof(CanCopyAllToRight))]
     private void CopyAllToRight() => Session!.CopyAllHunks(CompareSide.Right);
 
-    private bool CanCopyAllToLeft() => CanChange(CompareSide.Left) && Session?.Diff.Hunks.Length > 0;
+    private bool CanCopyAllToLeft() => CanChange(CompareSide.Left) && Session?.Diff.ImportantCount > 0;
 
-    private bool CanCopyAllToRight() => CanChange(CompareSide.Right) && Session?.Diff.Hunks.Length > 0;
+    private bool CanCopyAllToRight() => CanChange(CompareSide.Right) && Session?.Diff.ImportantCount > 0;
 
     [RelayCommand(CanExecute = nameof(CanUndo))]
     private Task UndoAsync() => RunAsync((_, cancellationToken) => Session!.UndoAsync(cancellationToken));
@@ -225,8 +247,48 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
 
     partial void OnWhitespaceChanged(WhitespaceMode value) => ApplyOptions();
 
-    private CompareOptions GetOptions() =>
-        new() { IgnoreCase = IgnoreCase, Whitespace = Whitespace, IgnoreLineEndings = IgnoreLineEndings };
+    partial void OnIgnoreUnimportantChanged(bool value)
+    {
+        Remember(settings => settings with { IgnoresUnimportant = value });
+        ApplyOptions();
+    }
+
+    /// <summary>Asks what does not count.</summary>
+    [RelayCommand]
+    private void DefineUnimportant()
+    {
+        var question = new UnimportantViewModel(_unimportant);
+        if (!Dialogs.Ask(question)) return;
+        _unimportant = question.GetChoice();
+        Remember(settings => settings with { Unimportant = _unimportant });
+        IgnoreUnimportant = true;
+        ApplyOptions();
+    }
+
+    private void Remember(Func<UserSettings, UserSettings> change)
+    {
+        try
+        {
+            Settings.Change(change);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShowNotice($"This will not be remembered. {e.Message}");
+        }
+    }
+
+    protected override void OnSettingsChanged(UserSettings settings)
+    {
+        base.OnSettingsChanged(settings);
+        _unimportant = settings.Unimportant;
+        ApplyOptions();
+    }
+
+    private CompareOptions GetOptions() => new()
+    {
+        IgnoreCase = IgnoreCase, Whitespace = Whitespace, IgnoreLineEndings = IgnoreLineEndings,
+        Unimportant = HasCode && IgnoreUnimportant ? _unimportant : null,
+    };
 
     private async void ApplyOptions()
     {
@@ -243,6 +305,7 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
                     IgnoreCase = session.Options.IgnoreCase;
                     Whitespace = session.Options.Whitespace;
                     IgnoreLineEndings = session.Options.IgnoreLineEndings;
+                    IgnoreUnimportant = session.Options.Unimportant is not null;
                     return;
                 }
             }

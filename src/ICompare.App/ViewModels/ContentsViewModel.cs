@@ -24,6 +24,7 @@ public sealed partial class ContentsViewModel : QuestionViewModel
         Method = last.Options.Method;
         Whitespace = last.Options.Whitespace;
         IgnoreCase = last.Options.IgnoreCase;
+        IgnoreUnimportant = last.Options.Unimportant is not null;
         ShowsResult = last.ShowsResult;
 
         SideSummary Summarize(CompareSide side)
@@ -57,6 +58,10 @@ public sealed partial class ContentsViewModel : QuestionViewModel
     [ObservableProperty]
     public partial bool IgnoreCase { get; set; }
 
+    /// <summary>True if differences in comments and the like do not count.</summary>
+    [ObservableProperty]
+    public partial bool IgnoreUnimportant { get; set; }
+
     [ObservableProperty]
     public partial bool ShowsResult { get; set; }
 
@@ -69,7 +74,7 @@ public sealed partial class ContentsViewModel : QuestionViewModel
     public ContentSettings GetChoice() => new()
     {
         IsAsked = !IsLastTime,
-        Options = new ContentOptions { Method = Method, Whitespace = Whitespace, IgnoreCase = IgnoreCase },
+        Options = new ContentOptions { Method = Method, Whitespace = Whitespace, IgnoreCase = IgnoreCase, Unimportant = IgnoreUnimportant ? new UnimportantText() : null },
         ShowsResult = ShowsResult,
     };
 }

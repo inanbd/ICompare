@@ -38,6 +38,8 @@ comparisons, settings and the undo history stay as they are. You can turn this o
 - Find and replace, one match at a time or all at once with a single undo; regular expressions can use parts of the match (`$1`)
 - Show only the differences, with a few equal lines around each
 - Ignore case, whitespace or line endings
+- Ignore unimportant differences: comments in code, blank lines, and whatever your own regular expressions find. They stay
+  visible in a pale blue, but they are not counted, and you do not stop at them. Code that somebody commented out still counts
 - UTF-8, UTF-16, UTF-32 and Windows-1252, detected automatically and kept when saving
 - Safe saving: files are swapped in only once fully written, and changes made by other programs are noticed
 

@@ -35,8 +35,10 @@ public static class TextComparer
     /// <paramref name="newCount"/> lines, by comparing only the surroundings of the edit again. The result is
     /// correct, but a full comparison may find a more compact one.
     /// </summary>
+    /// <param name="filter">Tells which of the new differences count. Null if all of them do.</param>
     internal static TextDiff Update(
-        TextDiff diff, TextDocument left, TextDocument right, CompareSide side, int start, int oldCount, int newCount, CompareOptions options)
+        TextDiff diff, TextDocument left, TextDocument right, CompareSide side, int start, int oldCount, int newCount, CompareOptions options,
+        ImportanceFilter? filter = null)
     {
         // Work with "edited" and "other" line numbers, so that both sides share one implementation.
         bool isLeft = side == CompareSide.Left;
@@ -91,6 +93,7 @@ public static class TextComparer
                     LeftStart = middle[i].LeftStart + (isLeft ? editedStart : otherStart),
                     RightStart = middle[i].RightStart + (isLeft ? otherStart : editedStart),
                 };
+                if (filter?.IsUnimportant(middle[i]) == true) middle[i] = middle[i] with { IsUnimportant = true };
             }
         }
 

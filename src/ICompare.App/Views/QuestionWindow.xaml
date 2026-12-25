@@ -18,6 +18,21 @@
             <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Line" Loaded="OnInputLoaded" />
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type viewModels:UnimportantViewModel}">
+            <StackPanel>
+                <CheckBox Content="Comments in code" IsChecked="{Binding Comments}" Loaded="OnInputLoaded" />
+                <CheckBox Content="Blank lines" IsChecked="{Binding BlankLines}" />
+                <TextBlock x:Name="PatternsText" Text="Everything that one of these regular expressions finds" Margin="0,14,0,6" />
+                <TextBox x:Name="PatternsBox" Text="{Binding Patterns, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="96" FontFamily="Consolas"
+                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         AutomationProperties.LabeledBy="{Binding ElementName=PatternsText}" />
+                <TextBlock Text="{Binding Mistake}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                <TextBlock Text="One in each line. For example, \d{4}-\d\d-\d\d finds dates like 2026-01-31." TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type viewModels:DateViewModel}">
             <StackPanel>
                 <RadioButton Content="Now" GroupName="Date" Loaded="OnInputLoaded" IsChecked="{Binding Choice, Converter={StaticResource IsEqual}, ConverterParameter={x:Static viewModels:DateChoice.Now}}" />
@@ -109,10 +124,14 @@
                 <RadioButton x:Name="TextButton" Content="By rules, as text" GroupName="Method"
                              IsChecked="{Binding Method, Converter={StaticResource IsEqual}, ConverterParameter={x:Static folders:ContentMethod.Text}}" />
                 <TextBlock Text="Other line endings or another encoding are no difference. Files that are not text are compared byte by byte." Style="{StaticResource Hint}" />
-                <StackPanel Orientation="Horizontal" Margin="28,0,0,0" IsEnabled="{Binding IsChecked, ElementName=TextButton}">
-                    <ComboBox x:Name="WhitespaceBox" ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}" SelectedValuePath="Key" DisplayMemberPath="Value"
-                              SelectedValue="{Binding Whitespace}" MinWidth="220" Margin="0,0,16,0" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
-                    <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" VerticalAlignment="Center" />
+                <StackPanel Margin="28,0,0,0" IsEnabled="{Binding IsChecked, ElementName=TextButton}">
+                    <StackPanel Orientation="Horizontal">
+                        <ComboBox x:Name="WhitespaceBox" ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                                  SelectedValue="{Binding Whitespace}" MinWidth="220" Margin="0,0,16,0" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
+                        <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <CheckBox x:Name="UnimportantBox" Content="Ignore unimportant differences, like comments" IsChecked="{Binding IgnoreUnimportant}" Margin="0,4,0,0"
+                              ToolTip="You choose what is unimportant with the gear wheel in a text comparison" />
                 </StackPanel>
                 <Border Style="{StaticResource Line}" />
 

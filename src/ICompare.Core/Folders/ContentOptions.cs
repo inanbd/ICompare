@@ -24,6 +24,9 @@ public sealed record ContentOptions
 
     /// <summary>Only for text.</summary>
     public bool IgnoreCase { get; init; }
+
+    /// <summary>What does not count. Only for text. Null if everything does.</summary>
+    public UnimportantText? Unimportant { get; init; }
 }
 
 /// <summary>What came out of comparing the contents of files.</summary>

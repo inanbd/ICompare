@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 
 namespace ICompare.App.ViewModels;
@@ -46,6 +47,31 @@ public sealed partial class LineViewModel(string description, int line) : Questi
     public int? Line => int.TryParse(Text, NumberStyles.Integer | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out int number) && number > 0 ? number : null;
 
     public override bool CanAccept => Line is not null;
+}
+
+/// <summary>Asks which differences do not count.</summary>
+public sealed partial class UnimportantViewModel(UnimportantText current) : QuestionViewModel(
+    "Ignore unimportant differences", "They are still shown, in a pale colour. But they are not counted, and you do not stop at them.", "Ignore")
+{
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAccept))]
+    public partial bool Comments { get; set; } = current.Comments;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAccept))]
+    public partial bool BlankLines { get; set; } = current.BlankLines;
+
+    /// <summary>Regular expressions, one in each line.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAccept), nameof(Mistake))]
+    public partial string Patterns { get; set; } = current.Patterns;
+
+    /// <summary>What is wrong with the expressions, or null.</summary>
+    public string? Mistake => GetChoice().FindMistake();
+
+    public override bool CanAccept => Mistake is null && (Comments || BlankLines || !string.IsNullOrWhiteSpace(Patterns));
+
+    public UnimportantText GetChoice() => new() { Comments = Comments, BlankLines = BlankLines, Patterns = Patterns };
 }
 
 public enum DateChoice

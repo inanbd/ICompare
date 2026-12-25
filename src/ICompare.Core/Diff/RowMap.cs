@@ -7,7 +7,7 @@ public enum RowKind : byte
     LeftOnly,
     RightOnly,
 
-    /// <summary>Stands for equal lines that are not shown.</summary>
+    /// <summary>Stands for lines that are not shown, because they are equal or their differences do not count.</summary>
     Hidden,
 }
 
@@ -66,6 +66,7 @@ internal enum SideSet : byte
 public sealed class RowMap
 {
     /// <param name="First">The first line of the run on each side, or the next one on sides without a line.</param>
+    /// <param name="Hunk">The difference that the rows belong to. For a hidden row, one that it stands for.</param>
     private readonly record struct Run(long FirstRow, LineNumbers First, SideSet Sides, int Lines, RowKind Kind, int Hunk)
     {
         public int RowCount => Kind == RowKind.Hidden ? 1 : Lines;
@@ -79,27 +80,44 @@ public sealed class RowMap
     private readonly List<Run> _runs = [];
     private readonly long[] _hunkRows;
 
-    /// <param name="context">Show only this many equal lines around each difference, or all lines if null.</param>
-    /// <param name="visibleLeftLine">An equal line that must be shown anyway, by its number on the left side.</param>
-    public RowMap(TextDiff diff, int leftLineCount, int? context = null, int? visibleLeftLine = null)
+    /// <summary>The last difference that does not count and has a row of its own.</summary>
+    private int _lastShown = -1;
+
+    /// <param name="context">Show only differences that count, with this many lines around each, or all lines if null.</param>
+    /// <param name="visible">A line that must be shown anyway.</param>
+    public RowMap(TextDiff diff, int leftLineCount, int? context = null, (CompareSide Side, int Line)? visible = null)
     {
         _hunkRows = new long[diff.Hunks.Length];
+
+        // Rows since the last difference that counts. Some of them may have to be hidden.
+        var between = new List<Run>();
         var next = new LineNumbers();
+        bool followsHunk = false;
         for (int i = 0; i < diff.Hunks.Length; i++)
         {
             var hunk = diff.Hunks[i];
-            AddEqual(next, SideSet.Both, hunk.LeftStart - next.Left, i > 0, true, context, visibleLeftLine - next.Left);
-            StartHunk(i);
+            bool canHide = hunk.IsUnimportant && context is not null;
+            between.Add(new Run(0, next, SideSet.Both, hunk.LeftStart - next.Left, RowKind.Equal, -1));
+            if (!canHide)
+            {
+                AddBetween(between, followsHunk, true, context, visible);
+                between.Clear();
+                StartHunk(i);
+                followsHunk = true;
+            }
+
             foreach (var (kind, left, right, lines) in Arrange(hunk, diff.Alignments[i]))
             {
                 var sides = kind switch { RowKind.LeftOnly => SideSet.Left, RowKind.RightOnly => SideSet.Right, _ => SideSet.Both };
-                Add(kind, new LineNumbers(left, right), sides, lines, i);
+                if (canHide) between.Add(new Run(0, new LineNumbers(left, right), sides, lines, kind, i));
+                else Add(kind, new LineNumbers(left, right), sides, lines, i);
             }
 
             next = new LineNumbers(hunk.LeftEnd, hunk.RightEnd);
         }
 
-        AddEqual(next, SideSet.Both, leftLineCount - next.Left, diff.Hunks.Length > 0, false, context, visibleLeftLine - next.Left);
+        between.Add(new Run(0, next, SideSet.Both, leftLineCount - next.Left, RowKind.Equal, -1));
+        AddBetween(between, followsHunk, false, context, visible);
     }
 
     /// <summary>An empty map, to be filled from top to bottom.</summary>
@@ -128,11 +146,11 @@ public sealed class RowMap
     /// <summary>The first row of a hunk.</summary>
     public long GetHunkRow(int hunk) => _hunkRows[hunk];
 
-    /// <summary>The number of rows a hunk takes up.</summary>
+    /// <summary>The number of rows a hunk takes up. None if it is hidden.</summary>
     public long GetHunkRowCount(int hunk)
     {
         int run = FindRun(_hunkRows[hunk]);
-        while (run < _runs.Count && _runs[run].Hunk == hunk) run++;
+        while (run < _runs.Count && _runs[run].Hunk == hunk && _runs[run].Kind != RowKind.Hidden) run++;
         return (run < _runs.Count ? _runs[run].FirstRow : RowCount) - _hunkRows[hunk];
     }
 
@@ -152,6 +170,12 @@ public sealed class RowMap
         var run = _runs[FindRun(side, line)];
         return run.Kind == RowKind.Hidden ? run.FirstRow : run.FirstRow + line - run.First[side];
     }
+
+    /// <summary>True if a hidden row stands for differences that do not count, and not only for equal lines.</summary>
+    public bool HidesDifferences(long row) => _runs[FindRun(row)] is { Kind: RowKind.Hidden, Hunk: >= 0 };
+
+    /// <summary>The first line that a hidden row stands for, or the next one if there is none on that side.</summary>
+    public int GetHiddenLine(CompareSide side, long row) => _runs[FindRun(row)].First[side];
 
     /// <summary>True if any of the lines from <paramref name="first"/> to <paramref name="last"/> is hidden.</summary>
     public bool IsAnyHidden(CompareSide side, int first, int last)
@@ -179,10 +203,18 @@ public sealed class RowMap
         return direction > 0 ? _runs[run].FirstRow : _runs[run].EndRow - 1;
     }
 
+    /// <summary>The first hunk at or after a row. Several that are hidden can be in the same one.</summary>
     private int LowerBound(long row)
     {
-        int index = Array.BinarySearch(_hunkRows, row);
-        return index >= 0 ? index : ~index;
+        int low = 0, high = _hunkRows.Length;
+        while (low < high)
+        {
+            int middle = (low + high) >>> 1;
+            if (_hunkRows[middle] < row) low = middle + 1;
+            else high = middle;
+        }
+
+        return low;
     }
 
     private int FindRun(long row) => FindLastRun(run => run.FirstRow <= row);
@@ -231,35 +263,93 @@ public sealed class RowMap
 
     /// <summary>Adds lines that are the same on all of the given sides.</summary>
     /// <param name="context">Show only this many of them next to a hunk, or all if null.</param>
-    /// <param name="visible">Position of a line that must be shown in any case, counted from the first one.</param>
-    internal void AddEqual(LineNumbers first, SideSet sides, int count, bool followsHunk, bool precedesHunk, int? context, int? visible)
+    /// <param name="visible">A line that must be shown in any case.</param>
+    internal void AddEqual(
+        LineNumbers first, SideSet sides, int count, bool followsHunk, bool precedesHunk, int? context, (CompareSide Side, int Line)? visible) =>
+        AddBetween([new Run(0, first, sides, count, RowKind.Equal, -1)], followsHunk, precedesHunk, context, visible);
+
+    /// <summary>Adds the rows between two differences that count.</summary>
+    private void AddBetween(List<Run> runs, bool followsHunk, bool precedesHunk, int? context, (CompareSide Side, int Line)? visible)
     {
+        long count = runs.Sum(run => (long)run.Lines);
         if (context is not { } margin)
         {
-            Add(RowKind.Equal, first, sides, count, -1);
+            foreach (var run in runs) Add(run.Kind, run.First, run.Sides, run.Lines, run.Hunk);
             return;
         }
 
-        int position = 0;
+        // The place that has been reached: a run, a line in it, and the number of rows before.
+        int current = 0, offset = 0;
+        long position = 0;
         if (followsHunk) Show(0, margin);
-        if (visible is { } line && line >= 0 && line < count) Show(line - margin, line + margin + 1);
+        if (FindVisible() is { } row) Show(row - margin, row + margin + 1);
         if (precedesHunk) Show(count - margin, count);
         HideUntil(count);
 
-        void Show(int from, int to)
+        long? FindVisible()
         {
-            HideUntil(Math.Clamp(from, position, count));
-            to = Math.Clamp(to, position, count);
-            Add(RowKind.Equal, first.Skip(sides, position), sides, to - position, -1);
-            position = to;
+            if (visible is not { } line) return null;
+            long before = 0;
+            foreach (var run in runs)
+            {
+                int index = line.Line - run.First[line.Side];
+                if (run.HasLinesOn(line.Side) && index >= 0 && index < run.Lines) return before + index;
+                before += run.Lines;
+            }
+
+            return null;
         }
 
-        void HideUntil(int end)
+        void Show(long from, long to)
+        {
+            HideUntil(Math.Clamp(from, position, count));
+            GoOnTo(Math.Clamp(to, position, count), (run, start, lines) =>
+            {
+                if (run.Hunk >= 0 && run.Hunk != _lastShown)
+                {
+                    StartHunk(run.Hunk);
+                    _lastShown = run.Hunk;
+                }
+
+                Add(run.Kind, run.First.Skip(run.Sides, start), run.Sides, lines, run.Hunk);
+            });
+        }
+
+        void HideUntil(long end)
         {
             // Hiding a single line would not save any space.
-            if (end - position > 1) Add(RowKind.Hidden, first.Skip(sides, position), SideSet.None, end - position, -1);
-            else Add(RowKind.Equal, first.Skip(sides, position), sides, end - position, -1);
-            position = end;
+            if (end - position <= 1)
+            {
+                if (end > position) Show(position, end);
+                return;
+            }
+
+            LineNumbers? first = null;
+            int hunk = -1;
+            int hidden = (int)Math.Min(int.MaxValue, end - position);
+            GoOnTo(end, (run, start, _) =>
+            {
+                first ??= run.First.Skip(run.Sides, start);
+                if (run.Hunk < 0) return;
+                hunk = run.Hunk;
+                if (hunk != _lastShown) StartHunk(hunk);
+            });
+            Add(RowKind.Hidden, first!.Value, SideSet.None, hidden, hunk);
+        }
+
+        void GoOnTo(long end, Action<Run, int, int> use)
+        {
+            while (position < end)
+            {
+                var run = runs[current];
+                int lines = (int)Math.Min(run.Lines - offset, end - position);
+                if (lines > 0) use(run, offset, lines);
+                position += lines;
+                offset += lines;
+                if (offset < run.Lines) continue;
+                current++;
+                offset = 0;
+            }
         }
     }
 

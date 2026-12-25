@@ -110,7 +110,7 @@ public abstract class RowSurface : FrameworkElement
     /// <summary>The row that must be visible after moving with the keyboard.</summary>
     protected abstract long CurrentRow { get; }
 
-    protected double RowHeight { get; private set; }
+    protected internal double RowHeight { get; private set; }
 
     protected double CharWidth { get; private set; }
 

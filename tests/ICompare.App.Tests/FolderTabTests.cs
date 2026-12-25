@@ -12,6 +12,7 @@ using ICompare.App.Controls;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
+using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Settings;
 
@@ -1077,6 +1078,28 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Null(asked);
         Assert.Equal(2, Dialogs.Messages.Count);
         Assert.Equal(new ContentSettings { IsAsked = false, ShowsResult = true, Options = new ContentOptions { Method = ContentMethod.Text } }, Settings.Read().Contents);
+        AssertNoErrors();
+    });
+
+    [Fact]
+    public Task CanIgnoreCommentsInContents() => WithProject(async (window, _, tab) =>
+    {
+        WriteSide(CompareSide.Left, "docs/one.cs", "// The first one\na();\n");
+        WriteSide(CompareSide.Right, "docs/one.cs", "// Another\na();\n");
+        WriteSide(CompareSide.Left, "docs/two.cs", "b(1); // TODO\n");
+        WriteSide(CompareSide.Right, "docs/two.cs", "b(2);\n");
+        await tab.CompareCommand.ExecuteAsync(null);
+        Click(Find<FolderSurface>(window), tab, "docs", CompareSide.Left);
+        Dialogs.Answer = question => (((ContentsViewModel)question).Method, ((ContentsViewModel)question).IgnoreUnimportant) = (ContentMethod.Text, true);
+        await tab.CompareSelectionCommand.ExecuteAsync(null);
+        Assert.Equal((ItemStatus.Same, true), (Find(tab, "one.cs").Status, Find(tab, "one.cs").IsSameText));
+        Assert.Equal(ItemStatus.Different, Find(tab, "two.cs").Status);
+
+        // What is unimportant can change later, and that counts the next time.
+        Settings.Change(settings => settings with { Unimportant = new UnimportantText { Comments = false } });
+        Dialogs.Answer = question => Assert.True(((ContentsViewModel)question).IgnoreUnimportant);
+        await tab.CompareSelectionCommand.ExecuteAsync(null);
+        Assert.Equal(ItemStatus.Different, Find(tab, "one.cs").Status);
         AssertNoErrors();
     });
 

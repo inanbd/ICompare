@@ -34,8 +34,11 @@
                 <ComboBox ItemsSource="{x:Static viewModels:TextCompareViewModel.WhitespaceModes}"
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Whitespace}"
                           MinWidth="180" Margin="0,2,8,2" VerticalAlignment="Center" AutomationProperties.Name="Whitespace" />
-                <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" Margin="0,0,12,0" VerticalAlignment="Center" />
-                <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <CheckBox Content="Ignore case" IsChecked="{Binding IgnoreCase}" MinWidth="0" Margin="0,0,16,0" VerticalAlignment="Center" />
+                <CheckBox Content="Ignore line endings" IsChecked="{Binding IgnoreLineEndings}" MinWidth="0" Margin="0,0,16,0" VerticalAlignment="Center" />
+                <CheckBox x:Name="UnimportantBox" Content="Ignore unimportant" IsChecked="{Binding IgnoreUnimportant}" MinWidth="0" VerticalAlignment="Center"
+                          ToolTip="Show differences in comments and the like in a pale colour, and skip them" />
+                <controls:IconButton x:Name="UnimportantButton" Glyph="&#xE713;" Label="Choose what is unimportant" Margin="2,0,12,0" Command="{Binding DefineUnimportantCommand}" />
                 <views:RowFilter />
             </StackPanel>
         </WrapPanel>

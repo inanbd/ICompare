@@ -35,6 +35,9 @@ public sealed class DiffColors
         Selection = Brush(0xAD, 0xD6, 0xFF),
         CurrentRow = Brush(0x00, 0x5F, 0xB8, 0x12),
         Match = Brush(0xD9, 0xC2, 0xFF),
+        Unimportant = Brush(0xE1, 0xEE, 0xFB),
+        UnimportantText = Brush(0xBC, 0xDA, 0xF5),
+        UnimportantMark = Brush(0x5B, 0x8D, 0xBE),
         Tokens = CreateTokens(comment: 0x2F6130, keyword: 0x0033B8, text: 0x941B1B, number: 0x0A5546, name: 0x7A1F6B, attribute: 0x734600, directive: 0x56467F),
     };
 
@@ -59,6 +62,9 @@ public sealed class DiffColors
         Selection = Brush(0x26, 0x4F, 0x78),
         CurrentRow = Brush(0x60, 0xCD, 0xFF, 0x14),
         Match = Brush(0x5F, 0x45, 0x94),
+        Unimportant = Brush(0x1F, 0x2F, 0x40),
+        UnimportantText = Brush(0x2F, 0x4F, 0x6E),
+        UnimportantMark = Brush(0x6F, 0x9C, 0xC8),
         Tokens = CreateTokens(comment: 0x97D197, keyword: 0x9CCBFF, text: 0xF5BDA0, number: 0xCBE5C0, name: 0xF0B6E8, attribute: 0xEDD59A, directive: 0xCFC1F8),
     };
 
@@ -87,6 +93,13 @@ public sealed class DiffColors
 
     /// <summary>Marks text that was searched for.</summary>
     public required Brush Match { get; init; }
+
+    /// <summary>Behind lines that differ in nothing that counts.</summary>
+    public required Brush Unimportant { get; init; }
+
+    /// <summary>Behind characters that differ, but do not count.</summary>
+    public required Brush UnimportantText { get; init; }
+    public required Brush UnimportantMark { get; init; }
 
     /// <summary>The colours of code. All of them can be read on every background that text can have.</summary>
     private FrozenDictionary<TokenKind, Brush> Tokens { get; init; } = null!;

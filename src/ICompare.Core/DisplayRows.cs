@@ -17,7 +17,9 @@ public sealed class DisplayLine
     /// <param name="highlights">Ranges of <paramref name="text"/> that differ from the other side.</param>
     /// <param name="isCut">True if the line goes on after <paramref name="text"/>.</param>
     /// <param name="hasCells">True if tabs separate the cells of a table.</param>
-    public DisplayLine(string text, IReadOnlyList<TextSpan> highlights, bool isCut = false, bool hasCells = false)
+    /// <param name="paleHighlights">Ranges that differ, but do not count.</param>
+    public DisplayLine(
+        string text, IReadOnlyList<TextSpan> highlights, bool isCut = false, bool hasCells = false, IReadOnlyList<TextSpan>? paleHighlights = null)
     {
         Length = text.Length;
         IsUniform = true;
@@ -48,6 +50,7 @@ public sealed class DisplayLine
         if (isCut) output.Append(" …");
         Text = output.ToString();
         Highlights = highlights.Select(ToColumns).ToArray();
+        PaleHighlights = paleHighlights?.Select(ToColumns).ToArray() ?? [];
     }
 
     /// <summary>What to draw. Positions in it are called columns.</summary>
@@ -58,6 +61,9 @@ public sealed class DisplayLine
 
     /// <summary>Ranges of <see cref="Text"/> that differ from the other side.</summary>
     public IReadOnlyList<TextSpan> Highlights { get; }
+
+    /// <summary>Ranges of <see cref="Text"/> that differ from the other side, but do not count.</summary>
+    public IReadOnlyList<TextSpan> PaleHighlights { get; }
 
     /// <summary>True if every character is one cell wide in a monospaced font.</summary>
     public bool IsUniform { get; }
@@ -151,7 +157,9 @@ public sealed class DisplayLine
 }
 
 /// <summary>One row of the side-by-side view. A side is null where it has no line.</summary>
-public sealed record DisplayRow(DiffRow Row, DisplayLine? Left, DisplayLine? Right, DisplayLine? Base = null, DisplayLine? Result = null)
+/// <param name="IsUnimportant">True if the row differs only in something that does not count.</param>
+public sealed record DisplayRow(
+    DiffRow Row, DisplayLine? Left, DisplayLine? Right, DisplayLine? Base = null, DisplayLine? Result = null, bool IsUnimportant = false)
 {
     public DisplayLine? GetLine(CompareSide side) => side switch
     {
@@ -204,8 +212,18 @@ public sealed class DisplayRows(ITextSession session)
             var right = GetText(CompareSide.Right);
             var middle = GetText(CompareSide.Base);
             var (leftSpans, baseSpans, rightSpans) = session.FindHighlights(row, left.Text, middle.Text, right.Text);
+            bool isUnimportant = session.IsUnimportant(row);
             return new DisplayRow(
-                row, Prepare(left, leftSpans), Prepare(right, rightSpans), Prepare(middle, baseSpans), Prepare(GetText(CompareSide.Result), []));
+                row, Prepare(left, leftSpans, CompareSide.Left), Prepare(right, rightSpans, CompareSide.Right), Prepare(middle, baseSpans, CompareSide.Base),
+                Prepare(GetText(CompareSide.Result), [], CompareSide.Result), isUnimportant);
+
+            DisplayLine? Prepare((string? Text, bool IsCut) line, IReadOnlyList<TextSpan> spans, CompareSide side)
+            {
+                if (line.Text is null) return null;
+                var pale = spans.Count == 0 ? [] : isUnimportant ? spans : session.FindUnimportant(row, side, line.Text);
+                if (pale.Count > 0) (spans, pale) = Divide(spans, pale);
+                return new DisplayLine(line.Text, spans, line.IsCut, session.HasCells, pale);
+            }
         }
         catch (IOException e)
         {
@@ -223,8 +241,27 @@ public sealed class DisplayRows(ITextSession session)
             var document = session.GetDocument(side);
             return (document.GetLineText(line, MaxLineBytes), document.GetLineLength(line) > MaxLineBytes);
         }
+    }
 
-        DisplayLine? Prepare((string? Text, bool IsCut) line, IReadOnlyList<TextSpan> spans) =>
-            line.Text is null ? null : new DisplayLine(line.Text, spans, line.IsCut, session.HasCells);
+    /// <summary>Divides spans into what is outside of others, and what is in them. All must be in ascending order.</summary>
+    private static (IReadOnlyList<TextSpan> Outside, IReadOnlyList<TextSpan> Inside) Divide(IReadOnlyList<TextSpan> spans, IReadOnlyList<TextSpan> others)
+    {
+        List<TextSpan> outside = [], inside = [];
+        foreach (var span in spans)
+        {
+            int position = span.Start;
+            foreach (var other in others)
+            {
+                int start = Math.Max(position, other.Start), end = Math.Min(span.End, other.End);
+                if (start >= end) continue;
+                if (start > position) outside.Add(new TextSpan(position, start - position));
+                inside.Add(new TextSpan(start, end - start));
+                position = end;
+            }
+
+            if (position < span.End) outside.Add(new TextSpan(position, span.End - position));
+        }
+
+        return (outside, inside);
     }
 }

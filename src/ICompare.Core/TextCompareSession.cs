@@ -2,6 +2,7 @@ using ICompare.Core.Diff;
 using ICompare.Core.Documents;
 using ICompare.Core.Editing;
 using ICompare.Core.Folders;
+using ICompare.Core.Syntax;
 using ICompare.Core.Text;
 
 namespace ICompare.Core;
@@ -30,6 +31,9 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     /// <param name="HasDiff">False if the differences were dropped to save memory and have to be found again.</param>
     private sealed record Step(State State, TextSelection Selection, bool HasDiff = true);
 
+    /// <param name="Filter">Tells which differences count, or null if all of them do.</param>
+    private sealed record Compared(State State, ImportanceFilter? Filter);
+
     private readonly List<Step> _undo = [];
     private readonly List<Step> _redo = [];
     private readonly TextSource[] _sources;
@@ -39,7 +43,9 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     private readonly FileStamp?[] _stamps;
     private readonly TextFormat[] _formats;
     private readonly TextDocument[] _saved;
+    private readonly (Language? Left, Language? Right) _languages;
     private State _state;
+    private ImportanceFilter? _filter;
     private (EditKind Kind, CompareSide Side, TextPosition Caret)? _lastEdit;
     private bool _showsOnlyDifferences;
 
@@ -54,8 +60,9 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         }
     }
 
-    private TextCompareSession(OpenFile left, OpenFile right, State state)
+    private TextCompareSession(OpenFile left, OpenFile right, (Language? Left, Language? Right) languages, Compared compared)
     {
+        var state = compared.State;
         _sources = [left.Text, right.Text];
         _paths = [left.Path, right.Path];
         _areInArchives = [.. _paths.Select(AnyPath.IsInArchive)];
@@ -63,7 +70,9 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         _stamps = [left.Stamp, right.Stamp];
         _formats = [left.Format, right.Format];
         _saved = [state.Left, state.Right];
+        _languages = languages;
         _state = state;
+        _filter = compared.Filter;
         Rows = CreateRows(null);
     }
 
@@ -171,8 +180,16 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         // A file without any line break has no ending of its own, so it follows the other file.
         var leftDocument = new TextDocument(left.Text, Known(right.Text.Lines.DominantEnding));
         var rightDocument = new TextDocument(right.Text, Known(left.Text.Lines.DominantEnding));
-        var state = await CompareAsync(leftDocument, rightDocument, options, progress, cancellationToken).ConfigureAwait(false);
-        return new TextCompareSession(left, right, state);
+        var languages = left.Document is null && right.Document is null ? FindLanguages() : default;
+        var compared = await CompareAsync(null, null, leftDocument, rightDocument, options, languages, progress, cancellationToken).ConfigureAwait(false);
+        return new TextCompareSession(left, right, languages, compared);
+
+        // The other file helps if the name of one says nothing, such as that of a temporary file.
+        (Language? Left, Language? Right) FindLanguages()
+        {
+            Language? leftLanguage = Language.Find(left.Path, leftDocument), rightLanguage = Language.Find(right.Path, rightDocument);
+            return (leftLanguage ?? rightLanguage, rightLanguage ?? leftLanguage);
+        }
 
         static LineEnding Known(LineEnding ending) => ending == LineEnding.None ? LineEnding.CrLf : ending;
     }
@@ -225,19 +242,20 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         Apply(left, right, Diff.Resolve(index, toRight));
     }
 
-    /// <summary>Copies every difference to the given side.</summary>
+    /// <summary>Copies every difference that counts to the given side.</summary>
     public void CopyAllHunks(CompareSide target)
     {
         ThrowIfReadOnly(target);
-        if (Diff.Hunks.IsEmpty) return;
+        if (Diff.ImportantCount == 0) return;
         bool adopt = Options.IgnoreLineEndings;
+        var hunks = Diff.Hunks.Where(hunk => !hunk.IsUnimportant);
         var left = target == CompareSide.Right
             ? Left
-            : Left.ReplaceLines(Diff.Hunks.Select(h => new LineEdit(h.LeftStart, h.LeftCount, Right, h.RightStart, h.RightCount)), adopt);
+            : Left.ReplaceLines(hunks.Select(h => new LineEdit(h.LeftStart, h.LeftCount, Right, h.RightStart, h.RightCount)), adopt);
         var right = target == CompareSide.Left
             ? Right
-            : Right.ReplaceLines(Diff.Hunks.Select(h => new LineEdit(h.RightStart, h.RightCount, Left, h.LeftStart, h.LeftCount)), adopt);
-        Apply(left, right, new TextDiff([], [], isIdentical: false));
+            : Right.ReplaceLines(hunks.Select(h => new LineEdit(h.RightStart, h.RightCount, Left, h.LeftStart, h.LeftCount)), adopt);
+        Apply(left, right, Diff.ResolveImportant(toRight: target == CompareSide.Right));
     }
 
     public void ReplaceText(TextSelection range, string text, EditKind kind = EditKind.Other)
@@ -249,14 +267,15 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         var edited = GetDocument(range.Side).ReplaceText(start, end, text, out int lineCount, out var caret);
         var left = range.Side == CompareSide.Left ? edited : Left;
         var right = range.Side == CompareSide.Right ? edited : Right;
-        var diff = TextComparer.Update(Diff, left, right, range.Side, start.Line, end.Line - start.Line + 1, lineCount, Options);
+        var filter = _filter?.Update(left, right);
+        var diff = TextComparer.Update(Diff, left, right, range.Side, start.Line, end.Line - start.Line + 1, lineCount, Options, filter);
 
         bool continues = kind != EditKind.Other && _redo.Count == 0 && _undo.Count > 0 && _lastEdit is { } last
             && last.Kind == kind && last.Side == range.Side && (last.Caret == start || last.Caret == end);
         if (!continues) PushUndo(Selection);
         Selection = new TextSelection(range.Side, caret);
         _lastEdit = (kind, range.Side, caret);
-        SetState(new State(left, right, diff, Options, IsApproximate: true));
+        SetState(new Compared(new State(left, right, diff, Options, IsApproximate: true), filter));
     }
 
     public async Task<ReplaceResult> ReplaceAllAsync(
@@ -269,10 +288,10 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         if (replaced.Lines.Count == 0) return replaced.Result;
 
         var (left, right) = side == CompareSide.Left ? (replaced.Document, Right) : (Left, replaced.Document);
-        var state = await CompareAsync(left, right, Options, progress.Part(0.5, 1), cancellationToken);
+        var compared = await CompareAsync(null, _filter, left, right, Options, _languages, progress.Part(0.5, 1), cancellationToken);
         if (!ReferenceEquals(before, _state)) throw new InvalidOperationException("The text was changed meanwhile.");
         PushUndo(Selection);
-        SetState(state);
+        SetState(compared);
         return replaced.Result;
     }
 
@@ -282,20 +301,20 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     {
         if (!CanUndo) return;
         var step = _undo[^1];
-        var state = await LoadAsync(step, cancellationToken);
+        var compared = await LoadAsync(step, cancellationToken);
         Push(_redo, new Step(_state, Selection));
         _undo.RemoveAt(_undo.Count - 1);
-        Restore(state, step.Selection);
+        Restore(compared, step.Selection);
     }
 
     public async Task RedoAsync(CancellationToken cancellationToken = default)
     {
         if (!CanRedo) return;
         var step = _redo[^1];
-        var state = await LoadAsync(step, cancellationToken);
+        var compared = await LoadAsync(step, cancellationToken);
         Push(_undo, new Step(_state, Selection));
         _redo.RemoveAt(_redo.Count - 1);
-        Restore(state, step.Selection);
+        Restore(compared, step.Selection);
     }
 
     /// <summary>Compares again with different options, keeping edits and undo history.</summary>
@@ -305,9 +324,9 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         while (true)
         {
             var (left, right) = (Left, Right);
-            var state = await CompareAsync(left, right, options, progress, cancellationToken);
+            var compared = await CompareAsync(_state, _filter, left, right, options, _languages, progress, cancellationToken);
             if (!ReferenceEquals(left, Left) || !ReferenceEquals(right, Right)) continue; // Edited meanwhile.
-            SetState(state);
+            SetState(compared);
             return;
         }
     }
@@ -320,11 +339,11 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     {
         var current = _state;
         if (!current.IsApproximate) return;
-        var refined = await CompareAsync(current.Left, current.Right, current.Options, null, cancellationToken);
+        var refined = await CompareAsync(null, _filter, current.Left, current.Right, current.Options, _languages, null, cancellationToken);
         if (!ReferenceEquals(current, _state) || cancellationToken.IsCancellationRequested) return;
 
-        bool isSame = refined.Diff.Hunks.AsSpan().SequenceEqual(current.Diff.Hunks.AsSpan());
-        if (isSame) _state = current with { IsApproximate = false };
+        bool isSame = _filter?.IsComplete != false && refined.State.Diff.Hunks.AsSpan().SequenceEqual(current.Diff.Hunks.AsSpan());
+        if (isSame) (_state, _filter) = (current with { IsApproximate = false }, refined.Filter);
         else SetState(refined);
     }
 
@@ -366,6 +385,11 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         return (leftSpans, [], rightSpans);
     }
 
+    public bool IsUnimportant(in DiffRow row) => row.Hunk >= 0 && _filter?.IsUnimportant(row, Diff.Hunks[row.Hunk]) == true;
+
+    public IReadOnlyList<TextSpan> FindUnimportant(in DiffRow row, CompareSide side, string text) =>
+        row.Hunk >= 0 && _filter is not null ? _filter.FindUnimportant(side, row.GetLine(side), text, Diff.Hunks[row.Hunk]) : [];
+
     public void Dispose()
     {
         foreach (var source in _sources) source.Dispose();
@@ -379,7 +403,9 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     private void Apply(TextDocument left, TextDocument right, TextDiff diff)
     {
         PushUndo(Selection);
-        SetState(new State(left, right, diff, Options, _state.IsApproximate));
+
+        // With other comments before them, differences may count that did not, and the other way round.
+        SetState(new Compared(new State(left, right, diff, Options, _state.IsApproximate || _filter is not null), _filter?.Update(left, right)));
     }
 
     private void PushUndo(TextSelection selection)
@@ -402,16 +428,16 @@ public sealed class TextCompareSession : ITextSession, IDisposable
         }
     }
 
-    private void Restore(State state, TextSelection selection)
+    private void Restore(Compared compared, TextSelection selection)
     {
         _lastEdit = null;
         Selection = selection;
-        SetState(state);
+        SetState(compared);
     }
 
-    private void SetState(State state)
+    private void SetState(Compared compared)
     {
-        _state = state;
+        (_state, _filter) = compared;
         Selection = Selection.ClampTo(GetDocument(Selection.Side));
         Rows = CreateRows(Selection);
         Changed?.Invoke(this, EventArgs.Empty);
@@ -421,38 +447,29 @@ public sealed class TextCompareSession : ITextSession, IDisposable
     private RowMap CreateRows(TextSelection? visible)
     {
         if (!_showsOnlyDifferences) return new RowMap(Diff, Left.LineCount);
-        int? line = visible is { } selection ? ToLeftLine(selection.Side, selection.Caret.Line) : null;
-        return new RowMap(Diff, Left.LineCount, ContextLines, line);
-    }
-
-    /// <summary>The left line that equals the given line, or null if the line is part of a difference.</summary>
-    private int? ToLeftLine(CompareSide side, int line)
-    {
-        if (side == CompareSide.Left) return line;
-        int low = 0, high = Diff.Hunks.Length;
-        while (low < high)
-        {
-            int middle = (low + high) >>> 1;
-            if (Diff.Hunks[middle].RightStart <= line) low = middle + 1;
-            else high = middle;
-        }
-
-        if (low == 0) return line;
-        var previous = Diff.Hunks[low - 1];
-        return line < previous.RightEnd ? null : line - previous.RightEnd + previous.LeftEnd;
+        return new RowMap(Diff, Left.LineCount, ContextLines, visible is { } selection ? (selection.Side, selection.Caret.Line) : null);
     }
 
     /// <summary>The state of a step, compared with the options that are in effect now.</summary>
-    private Task<State> LoadAsync(Step step, CancellationToken cancellationToken) =>
-        step.HasDiff && step.State.Options == Options
-            ? Task.FromResult(step.State)
-            : CompareAsync(step.State.Left, step.State.Right, Options, null, cancellationToken);
+    private Task<Compared> LoadAsync(Step step, CancellationToken cancellationToken) =>
+        CompareAsync(step.HasDiff ? step.State : null, _filter, step.State.Left, step.State.Right, Options, _languages, null, cancellationToken);
 
-    private static Task<State> CompareAsync(
-        TextDocument left, TextDocument right, CompareOptions options, IProgress<double>? progress, CancellationToken cancellationToken) =>
-        Task.Run(() =>
+    /// <param name="known">An earlier result for the same documents, perhaps with other options.</param>
+    /// <param name="filter">The last one, perhaps for other versions of the documents.</param>
+    private static Task<Compared> CompareAsync(
+        State? known, ImportanceFilter? filter, TextDocument left, TextDocument right, CompareOptions options, (Language? Left, Language? Right) languages,
+        IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        // Often only what counts has changed, and that is found out much faster.
+        bool isKnown = known is not null && known.Options with { Unimportant = null } == options with { Unimportant = null };
+        if (isKnown && known!.Options == options && options.Unimportant is null) return Task.FromResult(new Compared(known, null));
+        return Task.Run(() =>
         {
-            var diff = TextComparer.Compare(left, right, options, progress, cancellationToken);
-            return new State(left, right, diff, options, IsApproximate: false);
+            bool filters = options.Unimportant is not null;
+            var diff = isKnown ? known!.Diff : TextComparer.Compare(left, right, options, filters ? progress.Part(0, 0.8) : progress, cancellationToken);
+            var next = filters ? ImportanceFilter.Create(left, right, options, languages, filter, cancellationToken) : null;
+            if (!isKnown || known!.Options != options) diff = next?.Classify(diff, cancellationToken) ?? diff.WithImportance(null);
+            return new Compared(new State(left, right, diff, options, IsApproximate: isKnown && known!.IsApproximate), next);
         }, cancellationToken);
+    }
 }

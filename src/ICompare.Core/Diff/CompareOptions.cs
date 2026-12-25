@@ -26,6 +26,9 @@ public sealed record CompareOptions
 
     public bool IgnoreLineEndings { get; init; } = true;
 
+    /// <summary>What does not count. Differences in it are still found. Null if every difference counts.</summary>
+    public UnimportantText? Unimportant { get; init; }
+
     /// <summary>True if line text must match character for character.</summary>
     internal bool ComparesTextExactly => !IgnoreCase && Whitespace == WhitespaceMode.Exact;
 }

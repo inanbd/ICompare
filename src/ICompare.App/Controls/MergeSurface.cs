@@ -101,28 +101,28 @@ public sealed class MergeSurface : TextSurface
     /// <summary>True if the colours of a hunk apply to this side.</summary>
     private static bool IsInvolved(MergeHunk hunk, CompareSide side) => hunk.IsOpen || side == CompareSide.Result || hunk.IsTaken(side);
 
-    private protected override Brush? GetBackground(DiffColors colors, in DiffRow row, CompareSide side)
+    private protected override Brush? GetBackground(DiffColors colors, DisplayRow row, CompareSide side)
     {
-        var hunk = GetHunk(row);
-        bool isGap = row.GetLine(side) < 0;
+        var hunk = GetHunk(row.Row);
+        bool isGap = row.Row.GetLine(side) < 0;
 
         // A conflict without lines in the result must be visible there too.
         if (hunk is null || !IsInvolved(hunk, side) || (isGap && !(hunk.IsOpen && side == CompareSide.Result))) return isGap ? colors.Gap : null;
         return colors.GetMergeColors(hunk.State).Line;
     }
 
-    private protected override Brush GetHighlight(DiffColors colors, in DiffRow row, CompareSide side) =>
-        GetHunk(row) is { } hunk && IsInvolved(hunk, side) ? colors.GetMergeColors(hunk.State).Text : colors.Gap;
+    private protected override Brush GetHighlight(DiffColors colors, DisplayRow row, CompareSide side) =>
+        GetHunk(row.Row) is { } hunk && IsInvolved(hunk, side) ? colors.GetMergeColors(hunk.State).Text : colors.Gap;
 
-    private protected override (string Sign, Brush Brush) GetSign(DiffColors colors, in DiffRow row, CompareSide side)
+    private protected override (string Sign, Brush Brush) GetSign(DiffColors colors, DisplayRow row, CompareSide side)
     {
-        if (GetHunk(row) is not { } hunk || !IsInvolved(hunk, side)) return ("", colors.Text);
+        if (GetHunk(row.Row) is not { } hunk || !IsInvolved(hunk, side)) return ("", colors.Text);
         string sign = hunk.IsOpen ? "!" : side != CompareSide.Result ? "≠" : (hunk.Kind, hunk.Choice) switch
         {
             // The result says where each line comes from.
             (MergeKind.Both, MergeChoice.Left) => "=",
             (_, MergeChoice.Edited) => "*",
-            _ => hunk.GetOrigin(row.ResultLine - Merge.GetResultRange(row.Hunk).Start) switch
+            _ => hunk.GetOrigin(row.Row.ResultLine - Merge.GetResultRange(row.Row.Hunk).Start) switch
             {
                 CompareSide.Left => "L",
                 CompareSide.Right => "R",

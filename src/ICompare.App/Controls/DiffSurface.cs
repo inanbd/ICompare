@@ -42,9 +42,10 @@ public sealed class DiffSurface : TextSurface
         ];
     }
 
-    private protected override Brush? GetBackground(DiffColors colors, in DiffRow row, CompareSide side) => row.GetLine(side) < 0
+    private protected override Brush? GetBackground(DiffColors colors, DisplayRow row, CompareSide side) => row.Row.GetLine(side) < 0
         ? colors.Gap
-        : row.Kind switch
+        : row.IsUnimportant ? colors.Unimportant
+        : row.Row.Kind switch
         {
             RowKind.Changed => colors.Changed,
             RowKind.LeftOnly => colors.LeftOnly,
@@ -52,15 +53,15 @@ public sealed class DiffSurface : TextSurface
             _ => null,
         };
 
-    private protected override Brush GetHighlight(DiffColors colors, in DiffRow row, CompareSide side) => colors.ChangedText;
+    private protected override Brush GetHighlight(DiffColors colors, DisplayRow row, CompareSide side) => colors.ChangedText;
 
-    private protected override (string Sign, Brush Brush) GetSign(DiffColors colors, in DiffRow row, CompareSide side) => (row.Kind switch
+    private protected override (string Sign, Brush Brush) GetSign(DiffColors colors, DisplayRow row, CompareSide side) => (row.Row.Kind switch
     {
         RowKind.Equal => "",
         RowKind.LeftOnly => "−",
         RowKind.RightOnly => "+",
         _ => "≠",
-    }, colors.GetMark(row.Kind));
+    }, row.IsUnimportant ? colors.UnimportantMark : colors.GetMark(row.Row.Kind));
 
     private protected override void DrawExtras(DrawingContext drawing, DiffColors colors, Band band, in DiffRow row, long index, double y)
     {
@@ -81,7 +82,7 @@ public sealed class DiffSurface : TextSurface
         return true;
     }
 
-    protected override string Describe(DisplayRow row) => row.Row.Kind switch
+    protected override string Describe(DisplayRow row) => (row.IsUnimportant ? "Unimportant. " : "") + row.Row.Kind switch
     {
         RowKind.Equal => $"Equal: {row.Left!.Text}",
         RowKind.LeftOnly => $"Left only: {row.Left!.Text}",

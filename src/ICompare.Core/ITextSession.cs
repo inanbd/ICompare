@@ -65,4 +65,12 @@ public interface ITextSession
     /// <summary>Which characters to highlight in the lines of a row. A text is null if the side has no line there.</summary>
     (IReadOnlyList<TextSpan> Left, IReadOnlyList<TextSpan> Base, IReadOnlyList<TextSpan> Right) FindHighlights(
         in DiffRow row, string? left, string? middle, string? right);
+
+    /// <summary>True if a row differs only in something that does not count.</summary>
+    /// <exception cref="IOException">A file cannot be read.</exception>
+    bool IsUnimportant(in DiffRow row) => false;
+
+    /// <summary>Which characters in a line of a row do not count, in ascending order.</summary>
+    /// <exception cref="IOException">A file cannot be read.</exception>
+    IReadOnlyList<TextSpan> FindUnimportant(in DiffRow row, CompareSide side, string text) => [];
 }

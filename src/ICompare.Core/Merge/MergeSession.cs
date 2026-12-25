@@ -622,18 +622,18 @@ public sealed class MergeSession : ITextSession, IDisposable
     private RowMap CreateRows(TextSelection visible)
     {
         int? context = ShowsOnlyDifferences ? ContextLines : null;
-        int? line = ShowsOnlyDifferences ? ToBaseLine(visible.Side, visible.Caret.Line) : null;
+        var visibleLine = (visible.Side, visible.Caret.Line);
         var rows = new RowMap(Hunks.Length);
         var next = new LineNumbers();
         for (int i = 0; i < Hunks.Length; i++)
         {
             var hunk = Hunks[i];
-            rows.AddEqual(next, SideSet.All, hunk.Base.Start - next.Base, i > 0, true, context, line - next.Base);
+            rows.AddEqual(next, SideSet.All, hunk.Base.Start - next.Base, i > 0, true, context, visibleLine);
             rows.StartHunk(i);
             next = AddRows(rows, i, hunk);
         }
 
-        rows.AddEqual(next, SideSet.All, Base.LineCount - next.Base, Hunks.Length > 0, false, context, line - next.Base);
+        rows.AddEqual(next, SideSet.All, Base.LineCount - next.Base, Hunks.Length > 0, false, context, visibleLine);
         return rows;
     }
 
@@ -655,23 +655,5 @@ public sealed class MergeSession : ITextSession, IDisposable
         var end = new LineNumbers(hunk.Left.End, hunk.Right.End, hunk.Base.End, result);
         rows.Add(RowKind.Changed, end, SideSet.Result, rest, index);
         return end with { Result = result + rest };
-    }
-
-    /// <summary>The line of the base that equals the given line, or null if the line is part of a hunk.</summary>
-    private int? ToBaseLine(CompareSide side, int line)
-    {
-        int low = 0, high = Hunks.Length;
-        while (low < high)
-        {
-            int middle = (low + high) >>> 1;
-            if (GetRange(middle).Start <= line) low = middle + 1;
-            else high = middle;
-        }
-
-        if (low == 0) return line;
-        int end = GetRange(low - 1).End;
-        return line < end ? null : line - end + Hunks[low - 1].Base.End;
-
-        LineRange GetRange(int hunk) => side == CompareSide.Result ? GetResultRange(hunk) : Hunks[hunk].GetRange(side);
     }
 }

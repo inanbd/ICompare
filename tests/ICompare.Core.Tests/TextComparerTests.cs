@@ -200,7 +200,7 @@ public class TextComparerTests
         var all = new RowMap(diff, left.LineCount);
         int asked = left.LineCount / 2;
         long askedRow = all.GetRow(CompareSide.Left, asked);
-        var filtered = new RowMap(diff, left.LineCount, context, asked);
+        var filtered = new RowMap(diff, left.LineCount, context, (CompareSide.Left, asked));
 
         var isShown = new bool[all.RowCount];
         for (long row = 0; row < all.RowCount; row++)
