@@ -96,7 +96,7 @@ public static class WindowsShare
         while (true)
         {
             if (ServerPool.SignIn is not { } signIn) throw Explain(error, server, share);
-            login = signIn.GetLogin(new SignInRequest(server, login, AllowsKeys: false, problem)) ?? throw new OperationCanceledException();
+            login = signIn.GetLogin(new SignInRequest(server, login, null, problem)) ?? throw new OperationCanceledException();
             error = AddConnection(server, share, path, login);
             if (error == 0)
             {

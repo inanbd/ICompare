@@ -264,6 +264,9 @@ internal sealed class ServerFolder : ChangeableFolder
             ? new ServerFolder(side, connection, path, connection.GetRealPath(path, cancellationToken), details)
             : null;
 
+    /// <summary>Everything on a server, to do something with files whose paths are known.</summary>
+    public static ServerFolder OpenRoot(ServerConnection connection) => new(CompareSide.Left, connection, "/", "/", default);
+
     public override IEnumerable<FolderEntry> List(FolderNode folder, NameFilter filter, CancellationToken cancellationToken) =>
         _connection.List(OnServer(folder), filter, cancellationToken);
 
@@ -293,14 +296,14 @@ internal sealed class ServerFolder : ChangeableFolder
         return details.Attributes.HasFlag(FileAttributes.Directory) ? details : throw InTheWay(details);
     }
 
-    public override string GetTemporaryPath(string path) => ServerConnection.GetTemporaryPath(path);
+    public override string GetTemporaryPath(string path) => path[.._prefix] + _connection.GetTemporaryPath(OnServer(path));
 
     public override void Write(
         FolderSource source, FolderItem file, Stream? contents, string path, string? replaced, Action<long> copied, CancellationToken cancellationToken)
     {
         using var opened = contents is null ? source.Open(file, cancellationToken) : null;
-        var modified = file.GetDetails(source.Side).ModifiedUtc;
-        _connection.Create(OnServer(path), contents ?? opened!, replaced is null ? null : OnServer(replaced), modified, copied, cancellationToken);
+        var details = file.GetDetails(source.Side);
+        _connection.Create(OnServer(path), contents ?? opened!, details.Size, replaced is null ? null : OnServer(replaced), details.ModifiedUtc, copied, cancellationToken);
     }
 
     // Once it has begun, this must not be interrupted, because then nobody would know which file is there.
@@ -317,7 +320,8 @@ internal sealed class ServerFolder : ChangeableFolder
     public override void Import(string file, long modifiedTicks, string path, string? replaced, Action<long> copied, CancellationToken cancellationToken)
     {
         using var contents = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, FileOptions.SequentialScan);
-        _connection.Create(OnServer(path), contents, replaced is null ? null : OnServer(replaced), new DateTime(modifiedTicks, DateTimeKind.Utc), copied, cancellationToken);
+        var modified = new DateTime(modifiedTicks, DateTimeKind.Utc);
+        _connection.Create(OnServer(path), contents, contents.Length, replaced is null ? null : OnServer(replaced), modified, copied, cancellationToken);
     }
 
     public override int? ReadMode(string path, CancellationToken cancellationToken) => _connection.ReadMode(OnServer(path), cancellationToken);

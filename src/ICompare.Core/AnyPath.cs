@@ -174,13 +174,13 @@ public static class AnyPath
     /// <exception cref="IOException">There is no connection.</exception>
     internal static void ConnectTo(string path, CancellationToken cancellationToken)
     {
-        if (ServerPath.Is(path)) ServerPool.Connect(ServerPath.Parse(path).Server, true, cancellationToken);
+        if (ServerPath.Is(path)) ServerPool.Connect(ServerPath.Parse(path), true, cancellationToken);
         else if (WindowsShare.Is(path)) WindowsShare.Connect(path);
     }
 
     private static FileDetails? Describe(ServerPath path, bool asks, CancellationToken cancellationToken)
     {
-        var connection = ServerPool.Connect(path.Server, asks, cancellationToken);
+        var connection = ServerPool.Connect(path, asks, cancellationToken);
         return connection.ReadDetails(connection.Resolve(path.Path, cancellationToken), true, cancellationToken);
     }
 
@@ -272,7 +272,7 @@ public static class AnyPath
     /// <summary>Downloads a file, or takes the copy that is here already if the server still has the same version.</summary>
     private static (SafeFileHandle Handle, TemporaryCopy Copy) GetCopy(ServerPath path, CancellationToken cancellationToken)
     {
-        var connection = ServerPool.Connect(path.Server, true, cancellationToken);
+        var connection = ServerPool.Connect(path, true, cancellationToken);
         string onServer = connection.Resolve(path.Path, cancellationToken);
         var details = connection.ReadDetails(onServer, true, cancellationToken) ?? throw new FileNotFoundException($"'{path}' does not exist.");
         if (details.IsFolder()) throw new IOException($"'{path}' is a folder.");

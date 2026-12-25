@@ -14,13 +14,24 @@ public sealed record ServerLogin(string User, string Password, string KeyFile = 
 /// <summary>What the user is asked before signing in.</summary>
 /// <param name="Server">The name of the server.</param>
 /// <param name="Login">What is known already, or what did not work.</param>
-/// <param name="AllowsKeys">False if there is only a password.</param>
+/// <param name="Protocol">What the server speaks, or null for a Windows share.</param>
 /// <param name="Problem">Why the last attempt failed, or null.</param>
-public sealed record SignInRequest(string Server, ServerLogin Login, bool AllowsKeys, string? Problem);
+public sealed record SignInRequest(string Server, ServerLogin Login, ServerProtocol? Protocol, string? Problem)
+{
+    /// <summary>True if the user can sign in with a key file instead of a password.</summary>
+    public bool AllowsKeys => Protocol == ServerProtocol.Sftp;
+
+    /// <summary>True if some of these servers let everybody in, without a name.</summary>
+    public bool AllowsGuests => Protocol is not (null or ServerProtocol.Sftp);
+}
 
 /// <summary>The key by which a server can be told from others that only pretend to be it.</summary>
 /// <param name="HasChanged">True if the server had another key before.</param>
-public sealed record ServerIdentity(string Server, string KeyType, string Fingerprint, bool HasChanged);
+public sealed record ServerIdentity(string Server, string KeyType, string Fingerprint, bool HasChanged)
+{
+    /// <summary>What is wrong with the certificate, or null if the server has only a key.</summary>
+    public string? Certificate { get; init; }
+}
 
 /// <summary>A question that a server asks while the user signs in, for example for a code from a phone.</summary>
 public sealed record ServerQuestion(string Server, string Explanation, string Text, bool IsSecret);

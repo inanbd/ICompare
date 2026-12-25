@@ -64,8 +64,8 @@ public sealed class OpenSshTests : IDisposable
 
         // Replace the file, with the same permissions and a new date.
         contents[5]++;
-        string temporary = ServerConnection.GetTemporaryPath(data + "/large ü.bin");
-        connection.Create(temporary, new MemoryStream(contents), data + "/large ü.bin", TestTree.BaseTime, null, default);
+        string temporary = connection.GetTemporaryPath(data + "/large ü.bin");
+        connection.Create(temporary, new MemoryStream(contents), contents.Length, data + "/large ü.bin", TestTree.BaseTime, null, default);
         Assert.Throws<IOException>(() => connection.Move(temporary, data + "/large ü.bin", default));
         Assert.NotEqual(contents, File.ReadAllBytes(data + "/large ü.bin"));
         connection.Replace(temporary, data + "/large ü.bin", default);

@@ -54,7 +54,7 @@ internal abstract class FolderSource(CompareSide side, string path, FileDetails 
 
     private static FolderSource OpenOnServer(CompareSide side, ServerPath path, CancellationToken cancellationToken)
     {
-        var connection = ServerPool.Connect(path.Server, true, cancellationToken);
+        var connection = ServerPool.Connect(path, true, cancellationToken);
         if (ServerFolder.Open(side, connection, connection.Resolve(path.Path, cancellationToken), cancellationToken) is { } onServer) return onServer;
         return OpenArchive(side, path.ToString(), cancellationToken);
     }

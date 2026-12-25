@@ -17,14 +17,13 @@ public interface IPasswordStore
 /// <summary>A server that the user has signed in to before.</summary>
 /// <param name="Address">sftp://user@host:port or \\server.</param>
 /// <param name="KeyFile">The key that was used, or empty.</param>
-public sealed record SavedServer(string Address, string User, string KeyFile = "");
+/// <param name="Folder">The folder that the user wants to start in, or empty if that is up to the server.</param>
+public sealed record SavedServer(string Address, string User, string KeyFile = "", string Folder = "");
 
 /// <summary>Remembers servers in the settings, and passwords only in a place that is made for them.</summary>
 /// <param name="passwords">Null to remember no passwords.</param>
 public sealed class ServerBook(SettingsFile settings, IPasswordStore? passwords)
 {
-    private const int MaxServers = 20;
-
     /// <summary>False if passwords can only be used until the program ends.</summary>
     public bool CanKeepPasswords => passwords is not null;
 
@@ -33,10 +32,18 @@ public sealed class ServerBook(SettingsFile settings, IPasswordStore? passwords)
 
     internal KnownServers KnownServers { get; } = new(settings.GetPath("known_hosts"));
 
+    internal KnownCertificates KnownCertificates { get; } = new(settings.GetPath("known_certificates"));
+
+    /// <summary>The real dates of files that were uploaded to a server.</summary>
+    internal ServerDates GetDates(ServerAddress server) => ServerDates.For(server, settings.GetPath("server-dates"));
+
+    /// <summary>The folder that the user wants to start in, or empty if there is none.</summary>
+    internal string FindFolder(string address) => Find(address)?.Folder ?? "";
+
     /// <summary>What is known about how to sign in to a server.</summary>
     internal ServerLogin? FindLogin(string address)
     {
-        if (Servers.FirstOrDefault(server => IsSame(server.Address, address)) is not { } saved) return null;
+        if (Find(address) is not { } saved) return null;
         string? password = passwords?.Read(saved.Address);
         return new ServerLogin(saved.User, password ?? "", saved.KeyFile, IsRemembered: password is not null);
     }
@@ -61,7 +68,7 @@ public sealed class ServerBook(SettingsFile settings, IPasswordStore? passwords)
     {
         try
         {
-            PutFirst(new SavedServer(address, login.User, login.KeyFile));
+            PutFirst(new SavedServer(address, login.User, login.KeyFile, FindFolder(address)));
             if (login.IsRemembered && login.Password.Length > 0) passwords?.Write(address, login.User, login.Password);
             else passwords?.Delete(address);
         }
@@ -80,7 +87,9 @@ public sealed class ServerBook(SettingsFile settings, IPasswordStore? passwords)
     }
 
     private void PutFirst(SavedServer latest) => settings.Change(
-        current => current with { Servers = [latest, .. current.Servers.Where(server => !IsSame(server.Address, latest.Address)).Take(MaxServers - 1)] });
+        current => current with { Servers = [latest, .. current.Servers.Where(server => !IsSame(server.Address, latest.Address))] });
+
+    private SavedServer? Find(string address) => Servers.FirstOrDefault(server => IsSame(server.Address, address));
 
     private static bool IsSame(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 }

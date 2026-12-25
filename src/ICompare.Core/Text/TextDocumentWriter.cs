@@ -59,7 +59,7 @@ public static class TextDocumentWriter
     /// <summary>Writes the whole file here before it is sent, so that problems with the text show up before the server has anything.</summary>
     private static void SaveOnServer(TextDocument document, ServerPath path, TextFormat? format, CancellationToken cancellationToken)
     {
-        var connection = ServerPool.Connect(path.Server, true, cancellationToken);
+        var connection = ServerPool.Connect(path, true, cancellationToken);
         string target = connection.Resolve(path.Path, cancellationToken);
         bool exists = connection.ReadDetails(target, false, cancellationToken) is not null;
 
@@ -71,11 +71,11 @@ public static class TextDocumentWriter
         contents.Position = 0;
         if (!document.IsIntact) throw new SourceChangedException(Outdated);
 
-        string temporary = ServerConnection.GetTemporaryPath(target);
+        string temporary = connection.GetTemporaryPath(target);
         try
         {
             using var transfer = Transfer.StartUpload(target, contents.Length);
-            connection.Create(temporary, contents, exists ? target : null, null, transfer.Add, cancellationToken);
+            connection.Create(temporary, contents, contents.Length, exists ? target : null, null, transfer.Add, cancellationToken);
             if (connection.ReadDetails(temporary, false, cancellationToken)?.Size != contents.Length) throw new IOException($"'{path}' was not saved completely.");
             if (exists) connection.Replace(temporary, target, cancellationToken);
             else connection.Move(temporary, target, cancellationToken);

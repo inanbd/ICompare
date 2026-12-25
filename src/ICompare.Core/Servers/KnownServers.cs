@@ -16,7 +16,7 @@ internal sealed class KnownServers(string path)
     /// <exception cref="IOException">The key cannot be saved.</exception>
     public void Trust(ServerAddress server, PublicKey key)
     {
-        string name = server.Port == ServerAddress.UsualPort ? server.Host : $"[{server.Host}]:{server.Port}";
+        string name = server.Port == server.Protocol.GetUsualPort() ? server.Host : $"[{server.Host}]:{server.Port}";
         lock (Gate)
         {
             string[] lines = File.Exists(path) ? File.ReadAllLines(path) : [];

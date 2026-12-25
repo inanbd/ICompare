@@ -126,10 +126,8 @@ internal sealed class UndoRunner(
     private void Connect(string path)
     {
         if (!ServerPath.Is(path)) return;
-        var server = ServerPath.Parse(path).Server;
-        if (_servers.ContainsKey(server)) return;
-        _servers[server] = ServerFolder.Open(CompareSide.Left, ServerPool.Connect(server, true, cancellationToken), "/", cancellationToken)
-            ?? throw new IOException($"The files on {server.DisplayName} cannot be reached.");
+        var place = ServerPath.Parse(path);
+        if (!_servers.ContainsKey(place.Server)) _servers[place.Server] = ServerFolder.OpenRoot(ServerPool.Connect(place, true, cancellationToken));
     }
 
     /// <summary>Connects to a server that is only needed to save space.</summary>

@@ -32,7 +32,7 @@ public sealed record ServerListing(string Path, string? Parent, IReadOnlyList<Se
 
     private static ServerListing Read(ServerPath path, CancellationToken cancellationToken)
     {
-        var connection = ServerPool.Connect(path.Server, true, cancellationToken);
+        var connection = ServerPool.Connect(path, true, cancellationToken);
         string folder = connection.Resolve(path.Path, cancellationToken);
         var details = connection.ReadDetails(folder, true, cancellationToken) ?? throw new FileNotFoundException($"'{path}' does not exist.");
         string? file = null;

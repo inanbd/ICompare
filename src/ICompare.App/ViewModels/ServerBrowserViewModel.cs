@@ -23,7 +23,7 @@ public sealed class KnownServer(SavedServer server)
 
     public bool IsWindows => WindowsShare.Is(server.Address);
 
-    public string Name => IsWindows ? server.Address : server.Address[ServerPath.Prefix.Length..];
+    public string Name => IsWindows ? server.Address : server.Address[ServerProtocol.Sftp.GetPrefix().Length..];
 
     public string Glyph => IsWindows ? "\uE977" : "\uE968";
 
@@ -128,7 +128,7 @@ public sealed partial class ServerBrowserViewModel(string path) : ObservableObje
     {
         string address = Address.Trim().Trim('"');
         bool isComplete = address.Contains("://", StringComparison.Ordinal) || address.StartsWith(@"\\", StringComparison.Ordinal);
-        if (!isComplete) address = Kind == ServerKind.Sftp ? ServerPath.Prefix + address : @"\\" + address.Replace('/', '\\');
+        if (!isComplete) address = Kind == ServerKind.Sftp ? ServerProtocol.Sftp.GetPrefix() + address : @"\\" + address.Replace('/', '\\');
         Show(null);
         return OpenAsync(address);
     }

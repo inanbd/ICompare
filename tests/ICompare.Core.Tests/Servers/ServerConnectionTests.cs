@@ -218,7 +218,7 @@ public sealed class ServerConnectionTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    [InlineData(ServerReadStream.BlockSize)]
+    [InlineData(SftpReadStream.BlockSize)]
     [InlineData(5_000_001)]
     public void Files_are_read_and_written_completely(int size)
     {
@@ -229,7 +229,7 @@ public sealed class ServerConnectionTests : IDisposable
         using (var stream = connection.OpenRead("/data/in", default)) Assert.Equal(contents, ReadAll(stream));
 
         long written = 0;
-        connection.Create("/data/out", new MemoryStream(contents), null, TestTree.BaseTime, count => written += count, default);
+        connection.Create("/data/out", new MemoryStream(contents), contents.Length, null, TestTree.BaseTime, count => written += count, default);
         Assert.Equal(contents, _server.Files.Find("/data/out", false)!.Contents);
         Assert.Equal(size, written);
         Assert.Equal(TestTree.BaseTime.Ticks, connection.ReadDetails("/data/out", false, default)!.Value.ModifiedTicks);
@@ -245,7 +245,7 @@ public sealed class ServerConnectionTests : IDisposable
         _server.Delay = TimeSpan.FromMilliseconds(50);
         var watch = Stopwatch.StartNew();
         using (var stream = connection.OpenRead("/in", default)) Assert.Equal(contents, ReadAll(stream));
-        connection.Create("/out", new MemoryStream(contents), null, null, null, default);
+        connection.Create("/out", new MemoryStream(contents), contents.Length, null, null, null, default);
         Assert.Equal(contents, _server.Files.Find("/out", false)!.Contents);
 
         // One request after the other would take more than a minute.
@@ -278,9 +278,9 @@ public sealed class ServerConnectionTests : IDisposable
         _server.OffersSwap = offersSwap;
         _server.Files.Write("/data/a", "old", mode: 0x1FF);
         var connection = Connect();
-        string temporary = ServerConnection.GetTemporaryPath("/data/a");
+        string temporary = connection.GetTemporaryPath("/data/a");
         Assert.StartsWith("/data/.icompare-", temporary);
-        connection.Create(temporary, new MemoryStream("new"u8.ToArray()), "/data/a", TestTree.BaseTime, null, default);
+        connection.Create(temporary, new MemoryStream("new"u8.ToArray()), 3, "/data/a", TestTree.BaseTime, null, default);
         connection.Replace(temporary, "/data/a", default);
         Assert.Equal([KeyValuePair.Create("a", ("new", TestTree.BaseTime))], _server.Files.Read("/data"));
         Assert.Equal(TestTree.FileKind | 0x1FF, _server.Files.Find("/data/a", false)!.Mode);

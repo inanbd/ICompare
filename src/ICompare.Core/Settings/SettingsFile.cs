@@ -75,7 +75,7 @@ public sealed class SettingsFile(string path)
         {
             Unimportant = unimportant with { Patterns = unimportant.Patterns ?? "" },
             Contents = contents with { Options = contents.Options ?? new ContentOptions() },
-            Servers = [.. (settings.Servers ?? []).Where(server => server is { Address: not null, User: not null, KeyFile: not null })],
+            Servers = [.. (settings.Servers ?? []).Where(server => server is { Address: not null, User: not null, KeyFile: not null, Folder: not null })],
         };
     }
 

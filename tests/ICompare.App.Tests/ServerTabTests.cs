@@ -321,8 +321,8 @@ public sealed class ServerTabTests : WindowTests
         const string key = "SHA256:hEYDZtCD8JyG7FvU1ZMIzuI6g8pWd+gGMcrG9jhD2Lk";
         Window[] windows =
         [
-            new SignInWindow { DataContext = new SignInViewModel(new SignInRequest("server.example.com", login, true, "The passphrase of the key is wrong."), true) },
-            new SignInWindow { DataContext = new SignInViewModel(new SignInRequest("fileserver", new ServerLogin("", ""), false, null), true) },
+            new SignInWindow { DataContext = new SignInViewModel(new SignInRequest("server.example.com", login, ServerProtocol.Sftp, "The passphrase of the key is wrong."), true) },
+            new SignInWindow { DataContext = new SignInViewModel(new SignInRequest("fileserver", new ServerLogin("", ""), null, null), true) },
             new ServerIdentityWindow { DataContext = new ServerIdentityViewModel(new ServerIdentity("server.example.com", "ssh-ed25519", key, true)) },
             new ServerQuestionWindow(new ServerQuestion("server.example.com", "Two-step verification", "Code from your phone:", false)),
         ];

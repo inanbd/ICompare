@@ -15,12 +15,17 @@ public static class ServerPool
 
     public static ServerBook Book { get; set; } = new(SettingsFile.Default, null);
 
-    /// <summary>Returns a connection to a server, and asks the user to sign in if that is necessary.</summary>
+    /// <inheritdoc cref="Connect(ServerPath, bool, CancellationToken)" />
+    internal static ServerConnection Connect(ServerAddress address, bool asks, CancellationToken cancellationToken) =>
+        Connect(new ServerPath(address, ServerPath.Home), asks, cancellationToken);
+
+    /// <summary>Returns a connection to the server of a path, and asks the user to sign in if that is necessary.</summary>
     /// <param name="asks">False to fail instead of asking.</param>
     /// <exception cref="OperationCanceledException">The user does not want to sign in.</exception>
     /// <exception cref="IOException">There is no connection.</exception>
-    internal static ServerConnection Connect(ServerAddress address, bool asks, CancellationToken cancellationToken)
+    internal static ServerConnection Connect(ServerPath path, bool asks, CancellationToken cancellationToken)
     {
+        var address = path.Server;
         if (Find(address) is { } known) return known;
 
         // Both sides of a comparison often need the same server at the same time. One question is enough for that.
@@ -29,7 +34,7 @@ public static class ServerPool
         try
         {
             if (Find(address) is { } other) return other;
-            var connection = Open(address, asks ? SignIn : null, cancellationToken);
+            var connection = Open(path, asks ? SignIn : null, cancellationToken);
             lock (Connections) Connections.Insert(0, connection);
             return connection;
         }
@@ -54,27 +59,30 @@ public static class ServerPool
 
     private static ServerConnection? Find(ServerAddress address)
     {
-        lock (Connections) return Connections.Find(connection => Matches(connection, address));
+        lock (Connections) return Connections.Find(connection => Matches(connection, address) && !connection.IsRefused);
     }
 
     /// <summary>Without a user, any connection to the server will do.</summary>
     private static bool Matches(ServerConnection connection, ServerAddress address) =>
         connection.Address == address || (address.User.Length == 0 && connection.Address with { User = "" } == address);
 
-    private static ServerConnection Open(ServerAddress address, ISignIn? signIn, CancellationToken cancellationToken)
+    private static ServerConnection Open(ServerPath path, ISignIn? signIn, CancellationToken cancellationToken)
     {
+        var address = path.Server;
         if (address.User.Length == 0 && FindSaved(address) is { } saved) address = address with { User = saved };
         var login = address.User.Length == 0 ? null : Book.FindLogin(address.ToString());
+        if (login is { Password: "", KeyFile: "" }) login = login with { IsRemembered = false };
+        bool isKnown = login is { Password.Length: > 0 } or { KeyFile.Length: > 0 };
         string? problem = null;
 
         // First whatever works without a question. A key can be protected with a passphrase, which is then asked for below.
-        if (address.User.Length > 0)
+        // On this computer there can be keys for SSH, and some web servers let everybody in.
+        bool needsNoLogin = address.User.Length > 0 ? address.Protocol == ServerProtocol.Sftp : address.Protocol is ServerProtocol.WebDav or ServerProtocol.WebDavs;
+        if (isKnown || needsNoLogin)
         {
             try
             {
-                return login is null || login is { Password: "", KeyFile: "" }
-                    ? Try(address, null, signIn, cancellationToken)
-                    : Try(address, login, signIn, cancellationToken);
+                return Try(path with { Server = address }, isKnown ? login : null, signIn, cancellationToken);
             }
             catch (SignInException e)
             {
@@ -87,13 +95,13 @@ public static class ServerPool
         login ??= new ServerLogin(address.User, "");
         while (true)
         {
-            var request = new SignInRequest(address.DisplayName, login, AllowsKeys: true, problem);
+            var request = new SignInRequest(address.DisplayName, login, address.Protocol, problem);
             cancellationToken.ThrowIfCancellationRequested();
             login = signIn.GetLogin(request) ?? throw new OperationCanceledException();
             var server = address with { User = login.User };
             try
             {
-                var connection = Try(server, login, signIn, cancellationToken);
+                var connection = Try(path with { Server = server }, login, signIn, cancellationToken);
                 Book.Remember(server.ToString(), login);
                 return connection;
             }
@@ -104,11 +112,34 @@ public static class ServerPool
         }
     }
 
-    private static ServerConnection Try(ServerAddress address, ServerLogin? login, ISignIn? signIn, CancellationToken cancellationToken)
+    private static ServerConnection Try(ServerPath path, ServerLogin? login, ISignIn? signIn, CancellationToken cancellationToken)
     {
-        var connection = new ServerConnection(address, login, signIn, Book.KnownServers);
-        connection.Connect(cancellationToken);
-        return connection;
+        var address = path.Server;
+        var connection = Create(address, login, signIn, Book.FindFolder(address.ToString()));
+        try
+        {
+            connection.Connect(path.Path, cancellationToken);
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private static ServerConnection Create(ServerAddress address, ServerLogin? login, ISignIn? signIn, string startFolder)
+    {
+        if (address.Protocol == ServerProtocol.Sftp) return new SftpConnection(address, login, signIn, Book.KnownServers) { StartFolder = startFolder };
+        var certificates = new CertificateCheck(address, Book.KnownCertificates, signIn);
+        var dates = Book.GetDates(address);
+        return address.Protocol switch
+        {
+            // Servers that are open for everybody expect this name, and any password.
+            ServerProtocol.Ftp or ServerProtocol.Ftps => new FtpConnection(
+                address, login is null or { User: "" } ? new ServerLogin("anonymous", "anonymous@") : login, certificates, dates) { StartFolder = startFolder },
+            _ => throw new NotSupportedException(),
+        };
     }
 
     /// <summary>The user who signed in to a server the last time.</summary>

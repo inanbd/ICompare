@@ -7,7 +7,7 @@ namespace ICompare.Core.Servers;
 /// Reads a file on a server from start to end. Several parts are requested ahead of time, because every answer takes a
 /// while to arrive, however fast the connection is.
 /// </summary>
-internal sealed class ServerReadStream : Stream
+internal sealed class SftpReadStream : Stream
 {
     /// <summary>Servers answer with at most 32 KB at a time, and a bit of that is not for the contents.</summary>
     internal const int BlockSize = 32_000;
@@ -28,7 +28,7 @@ internal sealed class ServerReadStream : Stream
     private int _window = 4;
     private bool _isDisposed;
 
-    private ServerReadStream(SftpFile file, Func<Exception, Exception> explain, CancellationToken cancellationToken) =>
+    private SftpReadStream(SftpFile file, Func<Exception, Exception> explain, CancellationToken cancellationToken) =>
         (_file, _explain, _cancellationToken) = (file, explain, cancellationToken);
 
     public override bool CanRead => true;
@@ -48,9 +48,9 @@ internal sealed class ServerReadStream : Stream
 
     /// <summary>Takes an open file, and closes it at the end.</summary>
     /// <param name="explain">Makes errors understandable.</param>
-    public static async Task<ServerReadStream> OpenAsync(SftpFile file, Func<Exception, Exception> explain, CancellationToken cancellationToken)
+    public static async Task<SftpReadStream> OpenAsync(SftpFile file, Func<Exception, Exception> explain, CancellationToken cancellationToken)
     {
-        var stream = new ServerReadStream(file, explain, cancellationToken);
+        var stream = new SftpReadStream(file, explain, cancellationToken);
         try
         {
             // Most files are small, so ask for the first block without knowing the length yet.
