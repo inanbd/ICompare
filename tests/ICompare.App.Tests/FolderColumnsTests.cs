@@ -118,6 +118,7 @@ public sealed class FolderColumnsTests(WpfFixture wpf) : WindowTests(wpf)
         await WpfFixture.SettleAsync();
         var menu = button.ContextMenu;
         Assert.True(menu.IsOpen);
+        await Task.Delay(500); // It slides open.
         WpfFixture.Capture(menu, window, "columns-menu-" + theme);
         var lines = Enumerable.Range(0, menu.Items.Count).Select(i => (MenuItem)menu.ItemContainerGenerator.ContainerFromIndex(i)).ToList();
         Assert.Equal("Extension, Size*, Modified*, Created, Attributes, Version*, Product version, Description, Company",
