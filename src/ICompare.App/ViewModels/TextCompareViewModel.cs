@@ -273,8 +273,10 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         ApplyOptions();
     }
 
+    /// <summary>Uses a choice in new comparisons too, but not one that belongs to a saved comparison.</summary>
     private void Remember(Func<UserSettings, UserSettings> change)
     {
+        if (Saved is not null) return;
         try
         {
             Settings.Change(change);
@@ -288,9 +290,20 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
     protected override void OnSettingsChanged(UserSettings settings)
     {
         base.OnSettingsChanged(settings);
-        _unimportant = settings.Unimportant;
+        if (Saved is null) _unimportant = settings.Unimportant;
         ApplyOptions();
     }
+
+    protected override void UseOptions(SavedComparison saved)
+    {
+        base.UseOptions(saved);
+        if (saved.Text is not { } options) return;
+        (IgnoreCase, Whitespace, IgnoreLineEndings) = (options.IgnoreCase, options.Whitespace, options.IgnoreLineEndings);
+        _unimportant = options.Unimportant ?? _unimportant;
+        if (HasCode) IgnoreUnimportant = options.Unimportant is not null;
+    }
+
+    protected override SavedComparison AddOptions(SavedComparison comparison) => base.AddOptions(comparison) with { Text = GetOptions() };
 
     private CompareOptions GetOptions() => new()
     {

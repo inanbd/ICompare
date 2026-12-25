@@ -17,7 +17,7 @@ The files are not signed, so Windows warns when you start them for the first tim
 *Run anyway*.
 
 Once a day, ICompare asks GitHub whether there is a new version, and tells you what is new. Nothing is downloaded or
-changed before you click *Update*; then it replaces itself and starts again. Recent
+changed before you click *Update*; then it replaces itself and starts again. Saved and recent
 comparisons, settings and the undo history stay as they are. You can turn this off in the settings.
 
 ## What works today
@@ -25,6 +25,8 @@ comparisons, settings and the undo history stay as they are. You can turn this o
 ### Start page
 
 - Your last comparisons on the left, sorted by day, with a search; open them again, or change the paths first
+- Comparisons that you need again and again above them: the star at the top of the window saves the current one with a
+  name, its paths and its options, like filters or what to ignore. It stays that way until you save it again
 - Everything that can be compared in the middle, to start with one click
 
 ### Text files

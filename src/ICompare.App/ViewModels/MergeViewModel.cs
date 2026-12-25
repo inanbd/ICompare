@@ -18,7 +18,7 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, Setting
 
     /// <summary>The file that both sides started from. May be empty if there is none.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsEmpty))]
+    [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(Title))]
     public partial string BasePath { get; set; } = "";
 
     /// <summary>Where the result goes. The user is asked for it if it is empty.</summary>

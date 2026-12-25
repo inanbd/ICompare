@@ -22,6 +22,7 @@
         <KeyBinding Gesture="Ctrl+Z" Command="{Binding SelectedTab.UndoCommand}" />
         <KeyBinding Gesture="Ctrl+Y" Command="{Binding SelectedTab.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+S" Command="{Binding SelectedTab.SaveCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+S" Command="{Binding SelectedTab.SaveComparisonCommand}" />
         <KeyBinding Gesture="Ctrl+F" Command="{Binding SelectedTab.Search.OpenCommand}" />
         <KeyBinding Gesture="Ctrl+H" Command="{Binding SelectedTab.Search.OpenReplaceCommand}" />
         <KeyBinding Gesture="Ctrl+G" Command="{Binding SelectedTab.GoToCommand}" />
@@ -34,6 +35,19 @@
         <DockPanel DockPanel.Dock="Top" Margin="8,6,8,0">
             <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE713;" Label="Settings" Command="{Binding ShowSettingsCommand}" />
             <controls:IconButton DockPanel.Dock="Right" Glyph="&#xE710;" Label="New comparison (Ctrl+T)" Command="{Binding AddTabCommand}" />
+            <controls:IconButton x:Name="SaveComparisonButton" DockPanel.Dock="Right" Label="{Binding SelectedTab.SaveLabel, StringFormat='{}{0} (Ctrl+Shift+S)'}" Command="{Binding SelectedTab.SaveComparisonCommand}">
+                <controls:IconButton.Style>
+                    <Style TargetType="controls:IconButton" BasedOn="{StaticResource {x:Type controls:IconButton}}">
+                        <!-- A star, filled as long as there is nothing new to save -->
+                        <Setter Property="Glyph" Value="&#xE734;" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding SelectedTab.IsSaved}" Value="True">
+                                <Setter Property="Glyph" Value="&#xE735;" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </controls:IconButton.Style>
+            </controls:IconButton>
             <ListBox x:Name="TabStrip" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}"
                      Background="Transparent" BorderThickness="0" Padding="0"
                      ScrollViewer.VerticalScrollBarVisibility="Disabled"

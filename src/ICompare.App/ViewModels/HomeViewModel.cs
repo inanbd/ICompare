@@ -32,12 +32,13 @@ public sealed record StartChoice(string Name, string Detail, string Glyph, TabKi
 
 /// <summary>A comparison in the list of the start page.</summary>
 /// <param name="Group">The heading that it is under.</param>
-public sealed record HistoryItem(HistoryEntry Entry, string Group)
+/// <param name="Saved">What the user has saved with a name, or null for what was only opened before.</param>
+public sealed record HistoryItem(HistoryEntry Entry, string Group, SavedComparison? Saved = null)
 {
     // The list can come from another version, with kinds that this one does not know.
     public TabKind Kind { get; } = Enum.TryParse(Entry.Kind, out TabKind kind) && Enum.IsDefined(kind) && kind != TabKind.Home ? kind : TabKind.Text;
 
-    public string Title => ComparisonViewModel.Describe(Kind, Entry.Left, Entry.Right, Entry.Output);
+    public string Title => Saved?.Name ?? ComparisonViewModel.Describe(Kind, Entry.Left, Entry.Right, Entry.Output);
 
     public string Glyph => HomeViewModel.MainChoices.Concat(HomeViewModel.OtherChoices).First(choice => choice.Kind == Kind).Glyph;
 
@@ -45,11 +46,14 @@ public sealed record HistoryItem(HistoryEntry Entry, string Group)
 
     /// <summary>True if the names or paths contain every word of a text.</summary>
     public bool Matches(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
-        new[] { Entry.Left, Entry.Right, Entry.Base, Entry.Output }.Any(path => path.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
+        new[] { Saved?.Name ?? "", Entry.Left, Entry.Right, Entry.Base, Entry.Output }.Any(path => path.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
+
+    /// <summary>True if this is the same line of the list, perhaps with a new date or with other options.</summary>
+    public bool IsSame(HistoryItem other) => Saved is null || other.Saved is null ? Saved == other.Saved && Entry.IsSame(other.Entry) : SavedComparisons.AreEqual(Saved.Name, other.Saved.Name);
 }
 
-/// <summary>The page of a new tab: what was compared before, and all that can be compared.</summary>
-public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History history) : ComparisonViewModel(dialogs, tabs)
+/// <summary>The page of a new tab: what was saved or compared before, and all that can be compared.</summary>
+public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History history, SavedComparisons savedComparisons) : ComparisonViewModel(dialogs, tabs)
 {
     public static IReadOnlyList<StartChoice> MainChoices { get; } =
     [
@@ -69,12 +73,12 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
         new("Server compare", "SFTP, Windows shares", "\uE968", TabKind.Folders, StartStep.PickOnServer),
     ];
 
-    /// <summary>What was compared before, as far as it fits to the search.</summary>
+    /// <summary>What was saved or compared before, as far as it fits to the search.</summary>
     public ObservableCollection<HistoryItem> Items { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelection))]
-    [NotifyCanExecuteChangedFor(nameof(OpenCommand), nameof(EditCommand), nameof(RemoveCommand))]
+    [NotifyPropertyChangedFor(nameof(HasSelection), nameof(HasSavedSelection), nameof(HasRecentSelection))]
+    [NotifyCanExecuteChangedFor(nameof(OpenCommand), nameof(EditCommand), nameof(RemoveCommand), nameof(NameCommand), nameof(RenameCommand))]
     public partial HistoryItem? Selected { get; set; }
 
     [ObservableProperty]
@@ -89,6 +93,11 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
     public override bool HasSession => false;
 
     public bool HasSelection => Selected is not null;
+
+    /// <summary>True if a comparison with a name is selected.</summary>
+    public bool HasSavedSelection => Selected is { Saved: not null };
+
+    public bool HasRecentSelection => Selected is { Saved: null };
 
     /// <summary>Reads the list again, because other windows add to it too.</summary>
     public override Task CheckForExternalChangesAsync()
@@ -162,7 +171,33 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
         if (Tabs.Replace(this, item.Kind, item.Entry.IsKindChosen) is not { } tab) return null;
         (tab.LeftPath, tab.RightPath) = (item.Entry.Left, item.Entry.Right);
         if (tab is MergeViewModel merge) (merge.BasePath, merge.OutputPath) = (item.Entry.Base, item.Entry.Output);
+        if (item.Saved is not null) tab.Use(item.Saved);
         return tab;
+    }
+
+    /// <summary>Gives a comparison of the last days a name, so that it stays.</summary>
+    [RelayCommand(CanExecute = nameof(HasRecentSelection))]
+    private void Name()
+    {
+        if (Tabs.Save(new SavedComparison(Selected!.Title, Selected.Entry), isNew: true) is not { } saved) return;
+        Refresh();
+        Selected = Items.FirstOrDefault(item => item.Saved?.Name == saved.Name) ?? Selected;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSavedSelection))]
+    private void Rename()
+    {
+        string name = Selected!.Saved!.Name;
+        var question = new NameViewModel("Rename", $"Another name for “{name}”", "Rename", name, isFile: false);
+        if (!Dialogs.Ask(question)) return;
+        string newName = question.Name.Trim();
+        if (savedComparisons.Read().Any(other => SavedComparisons.AreEqual(other.Name, newName)) && !SavedComparisons.AreEqual(name, newName))
+        {
+            Dialogs.ShowError($"There is already a comparison with the name “{newName}”.");
+            return;
+        }
+
+        if (Change(() => savedComparisons.Rename(name, newName))) Selected = Items.FirstOrDefault(item => item.Saved?.Name == newName) ?? Selected;
     }
 
     /// <summary>Takes the selected comparison off the list. The files stay as they are.</summary>
@@ -170,14 +205,19 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
     private void Remove()
     {
         int index = Items.IndexOf(Selected!);
-        if (!Change(() => history.Remove(Selected!.Entry)) || Items.Count == 0) return;
+        if (Selected!.Saved is { } saved && !Dialogs.Confirm($"Delete the saved comparison “{saved.Name}”? Your files and folders are not touched.", "Delete")) return;
+        if (!Change(() =>
+        {
+            if (Selected.Saved is null) history.Remove(Selected.Entry);
+            else savedComparisons.Remove(Selected.Saved.Name);
+        }) || Items.Count == 0) return;
         Selected = Items[Math.Clamp(index, 0, Items.Count - 1)];
     }
 
     [RelayCommand]
     private void Clear()
     {
-        if (Dialogs.Confirm("Take all comparisons off this list? Your files and folders are not touched.", "Clear the list")) Change(history.Clear);
+        if (Dialogs.Confirm("Take all recent comparisons off this list? What you have saved with a name stays, and your files and folders are not touched.", "Clear the list")) Change(history.Clear);
     }
 
     private bool Change(Action change)
@@ -199,17 +239,24 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
     private void Refresh()
     {
         var today = DateTime.Now.Date;
-        var all = history.Read();
-        List<HistoryItem> items = [.. all.Select(entry => new HistoryItem(entry, GetGroup(entry, today))).Where(item => item.Matches(SearchText))];
+        var recent = history.Read();
+        List<HistoryItem> saved = [.. savedComparisons.Read().Select(comparison => new HistoryItem(GetLastUse(comparison.Comparison, recent), "Saved", comparison))];
+
+        // What has a name is not listed twice.
+        List<HistoryItem> all = [.. saved, .. recent.Where(entry => !saved.Exists(item => item.Entry.IsSame(entry))).Select(entry => new HistoryItem(entry, GetGroup(entry, today)))];
+        List<HistoryItem> items = [.. all.Where(item => item.Matches(SearchText))];
         EmptyText = items.Count > 0 ? "" : all.Count > 0 ? "Nothing found." : "What you compare will be listed here.";
         if (items.SequenceEqual(Items)) return;
 
         // The latest one is selected in the beginning, so that Enter opens it.
-        var selected = Selected?.Entry;
+        var selected = Selected;
         Items.Clear();
         foreach (var item in items) Items.Add(item);
-        Selected = items.Find(item => selected is not null && item.Entry.IsSame(selected)) ?? items.FirstOrDefault();
+        Selected = items.Find(item => selected is not null && item.IsSame(selected)) ?? items.MaxBy(item => item.Entry.LastUsedUtc);
     }
+
+    private static HistoryEntry GetLastUse(HistoryEntry comparison, IReadOnlyList<HistoryEntry> recent) =>
+        recent.FirstOrDefault(comparison.IsSame) is { } last && last.LastUsedUtc > comparison.LastUsedUtc ? comparison with { LastUsedUtc = last.LastUsedUtc } : comparison;
 
     private static string GetGroup(HistoryEntry entry, DateTime today) => (today - entry.LastUsedUtc.ToLocalTime().Date).Days switch
     {

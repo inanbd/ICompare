@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using ICompare.App.Imaging;
 using ICompare.Core;
 using ICompare.Core.Images;
+using ICompare.Core.Settings;
 
 namespace ICompare.App.ViewModels;
 
@@ -121,6 +122,18 @@ public sealed partial class ImageCompareViewModel(IDialogs dialogs, ITabs tabs) 
         base.Dispose();
         _refresh?.Cancel();
     }
+
+    protected override void UseOptions(SavedComparison saved)
+    {
+        if (saved.Pictures is not { } options) return;
+        Layout = Enum.TryParse(options.Layout, out PictureLayout layout) && Enum.IsDefined(layout) ? layout : default;
+        (Tolerance, HighlightDifferences) = (Math.Clamp(options.Tolerance, 0, 255), options.HighlightsDifferences);
+    }
+
+    protected override SavedComparison AddOptions(SavedComparison comparison) => comparison with
+    {
+        Pictures = new SavedPictureOptions(Layout.ToString(), Tolerance, HighlightDifferences),
+    };
 
     /// <summary>Tells which pixel the mouse is over.</summary>
     public void SetPointer((int X, int Y)? pixel)

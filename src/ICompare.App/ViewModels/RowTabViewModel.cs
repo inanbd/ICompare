@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using ICompare.Core.Settings;
 
 namespace ICompare.App.ViewModels;
 
@@ -13,4 +14,8 @@ public abstract partial class RowTabViewModel(IDialogs dialogs, ITabs tabs) : Fi
     protected abstract void OnShowOnlyDifferencesChanged();
 
     partial void OnShowOnlyDifferencesChanged(bool value) => OnShowOnlyDifferencesChanged();
+
+    protected override void UseOptions(SavedComparison saved) => ShowOnlyDifferences = saved.ShowsOnlyDifferences;
+
+    protected override SavedComparison AddOptions(SavedComparison comparison) => comparison with { ShowsOnlyDifferences = ShowOnlyDifferences };
 }

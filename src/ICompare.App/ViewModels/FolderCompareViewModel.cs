@@ -19,6 +19,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private readonly HashSet<FolderItem> _opened = [];
     private CancellationTokenSource? _comparing;
 
+    // What a saved comparison begins with, until the folders are open.
+    private SavedFolderOptions _start = new();
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSession), nameof(LeftDescription), nameof(RightDescription))]
     public partial FolderBrowser? Browser { get; private set; }
@@ -184,7 +187,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var browser = new FolderBrowser(session) { Filter = Shown, Sort = Browser?.Sort ?? default };
+            var browser = new FolderBrowser(session) { Filter = Shown, Sort = Browser?.Sort ?? _start.Sort };
             isFirst = Browser?.Session.Root.LeftName != session.Root.LeftName || Browser?.Session.Root.RightName != session.Root.RightName;
             if (isFirst) browser.ExpandDifferences(MaxRowsToOpen);
             else browser.Restore(Browser!);
@@ -212,7 +215,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     /// <summary>What the user ignored or aligned stays that way as long as the folders are the same ones.</summary>
     private FolderCompareOptions GetOptions(string left, string right)
     {
-        var options = FolderCompareOptions.Default;
+        var options = Browser is null ? _start.ToCompareOptions() : FolderCompareOptions.Default;
         if (Browser is { Session: { Root: var root, Options: var current } })
         {
             if (IsSame(root.LeftName!, left) && IsSame(root.RightName!, right)) options = current;
@@ -222,6 +225,19 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         return options with { Mode = Mode, Filter = Filter.Trim() };
 
         static bool IsSame(string path, string other) => string.Equals(path, other, StringComparison.OrdinalIgnoreCase);
+    }
+
+    protected override void UseOptions(SavedComparison saved)
+    {
+        if (saved.Folders is not { } options) return;
+        _start = options;
+        (Mode, Filter, Shown) = (options.Mode, options.Filter, options.Shown);
+    }
+
+    protected override SavedComparison AddOptions(SavedComparison comparison)
+    {
+        var options = Browser?.Session.Options ?? _start.ToCompareOptions();
+        return comparison with { Folders = SavedFolderOptions.Create(options with { Mode = Mode, Filter = Filter.Trim() }, Shown, Browser?.Sort ?? _start.Sort) };
     }
 
     /// <summary>Reads the files that have not been compared yet.</summary>

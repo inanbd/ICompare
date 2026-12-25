@@ -85,14 +85,14 @@
             <ColumnDefinition MinWidth="240" />
         </Grid.ColumnDefinitions>
 
-        <!-- What was compared before -->
+        <!-- What was saved or compared before -->
         <DockPanel Margin="8,4,4,8">
-            <TextBlock DockPanel.Dock="Top" Text="Recent comparisons" FontWeight="SemiBold" Margin="8,0,0,6" />
+            <TextBlock DockPanel.Dock="Top" Text="Saved and recent comparisons" FontWeight="SemiBold" Margin="8,0,0,6" />
             <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-                <controls:IconButton DockPanel.Dock="Left" Glyph="&#xE738;" Label="Take the selected comparison off the list (Del)" Command="{Binding RemoveCommand}" Margin="0,0,4,0" />
+                <controls:IconButton DockPanel.Dock="Left" Glyph="&#xE738;" Label="Remove the selected comparison from the list (Del)" Command="{Binding RemoveCommand}" Margin="0,0,4,0" />
                 <Grid>
                     <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AllowDrop="False" VerticalContentAlignment="Center"
-                             AutomationProperties.Name="Search recent comparisons" KeyDown="OnSearchKeyDown" />
+                             AutomationProperties.Name="Search saved and recent comparisons" KeyDown="OnSearchKeyDown" />
                     <TextBlock Text="Search" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorTertiaryBrush}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
@@ -109,7 +109,7 @@
             </DockPanel>
             <Grid>
                 <ListBox x:Name="HistoryList" ItemsSource="{Binding Source={StaticResource GroupedItems}}" SelectedItem="{Binding Selected}" IsSynchronizedWithCurrentItem="False"
-                         AutomationProperties.Name="Recent comparisons" KeyDown="OnListKeyDown" MouseDoubleClick="OnListDoubleClick"
+                         AutomationProperties.Name="Saved and recent comparisons" KeyDown="OnListKeyDown" MouseDoubleClick="OnListDoubleClick"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.GroupStyle>
                         <GroupStyle>
@@ -147,8 +147,12 @@
                             <MenuItem Header="Open" InputGestureText="Enter" FontWeight="SemiBold" Command="{Binding OpenCommand}" />
                             <MenuItem Header="Edit the paths" Command="{Binding EditCommand}" />
                             <Separator />
-                            <MenuItem Header="Take off the list" InputGestureText="Del" Command="{Binding RemoveCommand}" />
-                            <MenuItem Header="Clear the list…" Command="{Binding ClearCommand}" />
+                            <MenuItem Header="Save with a name…" Command="{Binding NameCommand}" Visibility="{Binding HasRecentSelection, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="Take off the list" InputGestureText="Del" Command="{Binding RemoveCommand}" Visibility="{Binding HasRecentSelection, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="Rename…" InputGestureText="F2" Command="{Binding RenameCommand}" Visibility="{Binding HasSavedSelection, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="Delete…" InputGestureText="Del" Command="{Binding RemoveCommand}" Visibility="{Binding HasSavedSelection, Converter={StaticResource BoolToVisibility}}" />
+                            <Separator />
+                            <MenuItem Header="Clear the recent comparisons…" Command="{Binding ClearCommand}" />
                         </ContextMenu>
                     </ListBox.ContextMenu>
                 </ListBox>
@@ -183,6 +187,10 @@
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                         <Button Content="Open" MinWidth="110" Style="{DynamicResource AccentButtonStyle}" Command="{Binding OpenCommand}" />
                         <Button Content="Edit" MinWidth="110" Margin="8,0,0,0" ToolTip="Change the paths before comparing" Command="{Binding EditCommand}" />
+                        <Button x:Name="NameButton" Content="Save…" MinWidth="110" Margin="8,0,0,0" ToolTip="Give this comparison a name, so that it stays in the list" Command="{Binding NameCommand}"
+                                Visibility="{Binding HasRecentSelection, Converter={StaticResource BoolToVisibility}}" />
+                        <Button x:Name="RenameButton" Content="Rename…" MinWidth="110" Margin="8,0,0,0" Command="{Binding RenameCommand}"
+                                Visibility="{Binding HasSavedSelection, Converter={StaticResource BoolToVisibility}}" />
                     </StackPanel>
                 </StackPanel>
             </DockPanel>

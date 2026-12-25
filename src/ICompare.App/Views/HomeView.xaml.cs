@@ -41,8 +41,8 @@ public partial class HomeView : UserControl
     private void OnListKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) e.Handled = Run(ViewModel?.OpenCommand);
-        if (e.Key != Key.Delete) return;
-        e.Handled = Run(ViewModel?.RemoveCommand);
+        if (e.Key is not (Key.Delete or Key.F2)) return;
+        e.Handled = Run(e.Key == Key.F2 ? ViewModel?.RenameCommand : ViewModel?.RemoveCommand);
         Dispatcher.BeginInvoke(HistoryList.FocusSelected, DispatcherPriority.Loaded);
     }
 

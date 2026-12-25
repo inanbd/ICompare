@@ -3,6 +3,17 @@ using System.Text.Json.Serialization;
 
 namespace ICompare.Core.Settings;
 
+internal static class JsonFile
+{
+    /// <summary>How everything is written that people may want to read or change by hand.</summary>
+    public static JsonSerializerOptions Options { get; } = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+}
+
 /// <summary>A small file that several windows can read and change at the same time.</summary>
 internal sealed class JsonFile<T>(string path) where T : class, new()
 {
@@ -11,12 +22,6 @@ internal sealed class JsonFile<T>(string path) where T : class, new()
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(25);
 
     private static readonly Lock Gate = new();
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
-    };
 
     /// <summary>Returns an empty object if there is no file, or if it cannot be read.</summary>
     public T Read()
@@ -33,26 +38,32 @@ internal sealed class JsonFile<T>(string path) where T : class, new()
 
     /// <summary>
     /// Writes what a function makes of the latest content. If the file is there but cannot be read, it stays as it is,
-    /// because everything in it would be lost otherwise.
+    /// because everything in it would be lost otherwise. If it is damaged, a copy of it is kept next to it.
     /// </summary>
     /// <exception cref="IOException">The file cannot be saved.</exception>
     /// <exception cref="UnauthorizedAccessException">The file cannot be saved.</exception>
     public void Change(Func<T, T> change)
     {
-        lock (Gate) Write(change(Load()));
+        lock (Gate) Write(change(Load(keepsDamaged: true)));
     }
 
     /// <summary>Returns an empty object if there is no file, or if it is damaged.</summary>
-    private T Load()
+    private T Load(bool keepsDamaged = false)
     {
         try
         {
             // Another window can put a new file in the place of this one meanwhile.
             using var file = Retry(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-            return JsonSerializer.Deserialize<T>(file, Options) ?? new T();
+            return JsonSerializer.Deserialize<T>(file, JsonFile.Options) ?? new T();
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or JsonException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
+            return new T();
+        }
+        catch (JsonException)
+        {
+            // Mostly somebody has edited it by hand, and does not want to do that again because of one comma.
+            if (keepsDamaged) File.Copy(path, path + ".damaged", overwrite: true);
             return new T();
         }
     }
@@ -82,7 +93,7 @@ internal sealed class JsonFile<T>(string path) where T : class, new()
         {
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
             {
-                JsonSerializer.Serialize(file, content, Options);
+                JsonSerializer.Serialize(file, content, JsonFile.Options);
                 file.Flush(flushToDisk: true); // Or the file could be empty after a power failure.
             }
 

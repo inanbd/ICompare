@@ -19,6 +19,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 $null = New-Item $Screenshots -ItemType Directory -Force
 $answer = "$env:APPDATA\ICompare\updates.json"
 $history = "$env:APPDATA\ICompare\history.json"
+$saved = "$env:APPDATA\ICompare\saved.json"
 $settings = "$env:APPDATA\ICompare\settings.json"
 $gitHub = $null
 
@@ -118,13 +119,16 @@ function Set-UserFiles {
             @{ kind = 'Folders'; left = 'C:\Old\Shop'; right = 'C:\New\Shop'; base = ''; output = ''; isKindChosen = $false; lastUsedUtc = $now },
             @{ kind = 'Text'; left = 'C:\Old\Prices.txt'; right = 'C:\New\Prices.txt'; base = ''; output = ''; isKindChosen = $false; lastUsedUtc = $now })
     })
+    Set-Content $saved (ConvertTo-Json -Depth 4 @{
+        comparisons = @(@{ name = 'Only code'; comparison = @{ kind = 'Folders'; left = 'C:\Old\Web'; right = 'C:\New\Web' }; folders = @{ filter = '*.cs'; ignored = @('bin') } })
+    })
     Set-Content $settings (ConvertTo-Json @{ theme = 'light'; checksForUpdates = $true })
 }
 
 function Test-Update([string] $Name, [string] $Program) {
     Assert ((Get-FileVersion $Program) -eq $oldVersion) "$Name starts with version $oldVersion"
     Set-UserFiles
-    $before = (Get-FileHash $history, $settings).Hash -join ' '
+    $before = (Get-FileHash $history, $saved, $settings).Hash -join ' '
 
     # GitHub answers only 60 questions an hour from one address, which other computers there may have used up.
     for ($attempt = 1; ; $attempt++) {
@@ -149,9 +153,10 @@ function Test-Update([string] $Name, [string] $Program) {
     Save-Screen "$Name-3-updated"
     Assert (-not (Find-Button $second 'Update')) 'it does not offer itself again'
     Assert ((Find-Recent $second 'Shop') -and (Find-Recent $second 'Prices.txt')) 'the recent comparisons are still on the start page'
+    Assert (Find-Recent $second 'Only code') 'and so is a saved comparison'
     $null = $second.CloseMainWindow()
     if (-not $second.WaitForExit(15000)) { throw 'The window did not close.' }
-    Assert (((Get-FileHash $history, $settings).Hash -join ' ') -eq $before) 'recent comparisons and settings are the same as before'
+    Assert (((Get-FileHash $history, $saved, $settings).Hash -join ' ') -eq $before) 'recent and saved comparisons and settings are the same as before'
 }
 
 if ($Tag) {
@@ -187,7 +192,7 @@ try {
         Start-Process "$($case.Folder)\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
         for ($i = 0; $i -lt 40 -and (Test-Path $case.Folder); $i++) { Start-Sleep -Milliseconds 250 }
         Assert (-not (Test-Path $case.Folder)) 'it can be removed'
-        Assert (Test-Path $history) 'the recent comparisons stay for the next time'
+        Assert ((Test-Path $history) -and (Test-Path $saved)) 'the recent and saved comparisons stay for the next time'
     }
 }
 finally {

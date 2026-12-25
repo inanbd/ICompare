@@ -23,6 +23,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     private readonly IDialogs _dialogs;
     private readonly IRecycleBin _recycleBin;
     private readonly History _history;
+    private readonly SavedComparisons _saved;
     private readonly UndoStore _undo;
     private readonly SettingsFile _settings;
 
@@ -35,13 +36,14 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     // The tab that waits for a second item, and since when.
     private (ComparisonViewModel Tab, string Path, long Time)? _added;
 
-    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history, UndoStore undo, SettingsFile settings, UpdateViewModel update)
+    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history, SavedComparisons saved, UndoStore undo, SettingsFile settings, UpdateViewModel update)
     {
         Update = update;
         update.ConfirmClosing = ConfirmCloseAllAsync;
         _dialogs = dialogs;
         _recycleBin = recycleBin;
         _history = history;
+        _saved = saved;
         _undo = undo;
         _settings = settings;
         AddTab();
@@ -142,13 +144,30 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 
     public void Remember(HistoryEntry comparison) => _history.Add(comparison);
 
+    public SavedComparison? Save(SavedComparison comparison, bool isNew)
+    {
+        var question = new SaveComparisonViewModel(comparison.Name, [.. _saved.Read().Select(other => other.Name)], isNew);
+        if (!_dialogs.Ask(question)) return null;
+        var named = comparison with { Name = question.Name.Trim() };
+        try
+        {
+            _saved.Save(named);
+            return named;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _dialogs.ShowError(e.Message);
+            return null;
+        }
+    }
+
     public ComparisonViewModel? Replace(ComparisonViewModel tab, TabKind kind, bool isChosen = false)
     {
         int index = Tabs.IndexOf(tab);
         if (index < 0) return null;
         var other = CreateTab(kind, isChosen);
         other.IsRemembered = tab.IsRemembered;
-        if (kind != TabKind.Home) (other.LeftPath, other.RightPath) = (tab.LeftPath, tab.RightPath);
+        if (kind != TabKind.Home) (other.LeftPath, other.RightPath, other.Saved) = (tab.LeftPath, tab.RightPath, tab.Saved);
         bool wasSelected = SelectedTab == tab;
         if (_openers.TryGetValue(tab, out var opener)) _openers.Add(other, opener);
         Tabs[index] = other;
@@ -163,7 +182,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
 
     private ComparisonViewModel CreateTab(TabKind kind, bool isChosen = false) => kind switch
     {
-        TabKind.Home => new HomeViewModel(_dialogs, this, _history),
+        TabKind.Home => new HomeViewModel(_dialogs, this, _history, _saved),
         TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin, _undo, _settings) { IsKindChosen = isChosen },
         TabKind.Merge => new MergeViewModel(_dialogs, this, _settings),
         TabKind.Hex => new HexCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },

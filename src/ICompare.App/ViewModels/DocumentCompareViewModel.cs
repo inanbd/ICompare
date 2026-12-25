@@ -69,6 +69,14 @@ public sealed partial class DocumentCompareViewModel : TextCompareViewModel
         return document.EmptyPageCount == 0 ? pages : $"{pages}, {document.EmptyPageCount:N0} without text";
     }
 
+    protected override void UseOptions(SavedComparison saved)
+    {
+        base.UseOptions(saved);
+        ComparesNumbers = saved.ComparesNumbers;
+    }
+
+    protected override SavedComparison AddOptions(SavedComparison comparison) => base.AddOptions(comparison) with { ComparesNumbers = ComparesNumbers };
+
     async partial void OnComparesNumbersChanged(bool value)
     {
         // The numbers are part of the text, so the files have to be read again.

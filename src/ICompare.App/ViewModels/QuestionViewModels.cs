@@ -3,6 +3,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ICompare.Core.Diff;
 using ICompare.Core.Folders;
+using ICompare.Core.Settings;
 
 namespace ICompare.App.ViewModels;
 
@@ -34,6 +35,36 @@ public sealed partial class NameViewModel(string title, string description, stri
     public int SelectionLength => isFile && Path.GetFileNameWithoutExtension(_oldName) is { Length: > 0 } start ? start.Length : _oldName.Length;
 
     public override bool CanAccept => Name.Trim().Length > 0 && Name.Trim() != _oldName;
+}
+
+/// <summary>Asks for the name of a comparison that will be on the start page.</summary>
+/// <param name="names">The names of all saved comparisons.</param>
+/// <param name="isNew">True if the name is only a suggestion. Then it is one that is not used yet.</param>
+public sealed partial class SaveComparisonViewModel(string name, IReadOnlyList<string> names, bool isNew) : QuestionViewModel(
+    isNew ? "Save this comparison" : "Save the changes",
+    isNew ? "It will be on the start page with its paths and options, just as they are now. What you change later is only kept if you save it again."
+        : $"“{name}” gets the paths and options that this tab has now. If you choose another name, “{name}” stays as it is.",
+    "Save")
+{
+    private readonly string _ownName = isNew ? "" : name;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAccept), nameof(Warning))]
+    public partial string Name { get; set; } = isNew ? MakeUnique(name, names) : name;
+
+    /// <summary>Tells about another comparison that would be lost.</summary>
+    public string Warning => Names(names, Name) && !SavedComparisons.AreEqual(Name.Trim(), _ownName) ? "There is already a comparison with this name. It will be replaced." : "";
+
+    public override bool CanAccept => Name.Trim().Length > 0;
+
+    private static bool Names(IReadOnlyList<string> names, string name) => names.Any(other => SavedComparisons.AreEqual(other, name.Trim()));
+
+    private static string MakeUnique(string name, IReadOnlyList<string> names)
+    {
+        string unique = name;
+        for (int number = 2; Names(names, unique); number++) unique = $"{name} ({number})";
+        return unique;
+    }
 }
 
 /// <summary>Asks for the number of a line.</summary>

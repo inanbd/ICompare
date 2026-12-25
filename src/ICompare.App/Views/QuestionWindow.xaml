@@ -14,6 +14,14 @@
             <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Name" Loaded="OnInputLoaded" />
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type viewModels:SaveComparisonViewModel}">
+            <StackPanel>
+                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="200" AutomationProperties.Name="Name" Loaded="OnInputLoaded" />
+                <TextBlock Text="{Binding Warning}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type viewModels:LineViewModel}">
             <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Line" Loaded="OnInputLoaded" />
         </DataTemplate>

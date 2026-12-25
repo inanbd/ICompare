@@ -50,6 +50,12 @@ public interface ITabs
     /// <summary>Lists a comparison on the start page.</summary>
     void Remember(HistoryEntry comparison);
 
+    /// <summary>Asks for a name and keeps a comparison on the start page.</summary>
+    /// <param name="comparison">Its name is only a suggestion.</param>
+    /// <param name="isNew">False if it has been saved with this name before.</param>
+    /// <returns>What is saved now, or null if the user does not want to.</returns>
+    SavedComparison? Save(SavedComparison comparison, bool isNew);
+
     /// <summary>Puts a tab of another kind in the place of this one. Keeps the paths.</summary>
     /// <param name="isChosen">True if the user wants this kind, whatever the files contain.</param>
     /// <returns>The new tab, or null if the old one has been closed.</returns>
@@ -68,13 +74,26 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title), nameof(IsEmpty))]
-    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(SwapCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(SwapCommand), nameof(SaveComparisonCommand))]
     public partial string LeftPath { get; set; } = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title), nameof(IsEmpty))]
-    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(SwapCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(SwapCommand), nameof(SaveComparisonCommand))]
     public partial string RightPath { get; set; } = "";
+
+    /// <summary>The saved comparison that this tab shows, as it was when it was opened or saved. Null if there is none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(SaveLabel))]
+    public partial SavedComparison? Saved { get; set; }
+
+    /// <summary>True if there is nothing new to save, neither other paths nor other options.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaveLabel))]
+    public partial bool IsSaved { get; private set; }
+
+    /// <summary>What saving this comparison would do.</summary>
+    public string SaveLabel => Saved is null ? "Save this comparison with a name" : IsSaved ? $"Saved as “{Saved.Name}”" : $"Save the changes to “{Saved.Name}”";
 
     /// <summary>True if this is the visible tab. Set by <see cref="MainViewModel"/>.</summary>
     [ObservableProperty]
@@ -161,7 +180,8 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     {
         get
         {
-            string title = GetTitle();
+            // Other files are something else, even if they come from the saved comparison.
+            string title = Saved is not null && Saved.Comparison.IsSame(CreateHistoryEntry()) ? Saved.Name : GetTitle();
             return HasUnsavedChanges ? "• " + title : title;
         }
     }
@@ -220,10 +240,44 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     {
         base.OnPropertyChanged(e);
 
+        // Nearly everything can be an option. While files are being opened, it is not settled yet what this tab shows.
+        if (Saved is not null && !IsBusy) IsSaved = Saved.IsSame(CreateSaved());
+
         // Every kind of tab announces it when files or folders have been opened. The paths are known by then.
         if (e.PropertyName != nameof(HasSession) || !HasSession || !IsRemembered || NoFile.Is(LeftPath) || NoFile.Is(RightPath)) return;
         tabs.Remember(CreateHistoryEntry() with { LastUsedUtc = DateTime.UtcNow });
     }
+
+    /// <summary>Uses the options of a saved comparison. The paths must be there already.</summary>
+    public void Use(SavedComparison saved)
+    {
+        Saved = saved;
+        UseOptions(saved);
+
+        // What was never chosen, or is not known to the version that saved it, is the same as usual.
+        Saved = CreateSaved() with { Name = saved.Name };
+    }
+
+    /// <summary>Called for a saved comparison that is shown in this tab from now on.</summary>
+    protected virtual void UseOptions(SavedComparison saved)
+    {
+    }
+
+    /// <summary>Adds the options of this tab to a comparison that will be saved.</summary>
+    protected virtual SavedComparison AddOptions(SavedComparison comparison) => comparison;
+
+    private SavedComparison CreateSaved() => AddOptions(new SavedComparison("", CreateHistoryEntry() with { LastUsedUtc = DateTime.UtcNow }));
+
+    /// <summary>Keeps the paths and options on the start page. What the user changes later is only kept when they save again.</summary>
+    [RelayCommand(CanExecute = nameof(CanSaveComparison))]
+    private void SaveComparison()
+    {
+        if (tabs.Save(CreateSaved() with { Name = Saved?.Name ?? GetTitle() }, isNew: Saved is null) is not { } saved) return;
+        Saved = saved;
+        ShowNotice($"Saved as “{saved.Name}”");
+    }
+
+    private bool CanSaveComparison() => LeftPath.Length > 0 && RightPath.Length > 0 && !NoFile.Is(LeftPath) && !NoFile.Is(RightPath);
 
     /// <summary>Checks again which commands are possible.</summary>
     protected virtual void UpdateCommands()
