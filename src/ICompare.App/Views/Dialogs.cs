@@ -9,6 +9,7 @@ using ICompare.App.ViewModels;
 using ICompare.Core.Integration;
 using ICompare.Core.Servers;
 using ICompare.Core.Settings;
+using ICompare.Core.Snapshots;
 using Microsoft.Win32;
 
 namespace ICompare.App.Views;
@@ -27,7 +28,7 @@ internal sealed class Dialogs : IDialogs
     }
 
     public string? PickArchive(string? currentPath) =>
-        Show(new OpenFileDialog { Title = "Choose an archive to compare", Filter = "ZIP and 7z archives|*.zip;*.7z|All files|*.*" }, currentPath);
+        Show(new OpenFileDialog { Title = "Choose an archive or a snapshot to compare", Filter = "Archives and snapshots|*.zip;*.7z;*.icsnap|All files|*.*" }, currentPath);
 
     public string? PickSaveFile(string? currentPath)
     {
@@ -37,11 +38,15 @@ internal sealed class Dialogs : IDialogs
         return Show(dialog, currentPath);
     }
 
-    public string? PickReportFile(string name, bool isPdf)
+    public string? PickReportFile(string name, bool isPdf) => PickNewFile("Save the report", isPdf ? "PDF files|*.pdf" : "Web pages|*.html;*.htm", isPdf ? ".pdf" : ".html", name);
+
+    public string? PickSnapshotFile(string name) => PickNewFile("Save the snapshot", $"Snapshots|*{Snapshot.Extension}", Snapshot.Extension, name);
+
+    private static string? PickNewFile(string title, string filter, string extension, string name)
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Save the report", Filter = isPdf ? "PDF files|*.pdf" : "Web pages|*.html;*.htm", DefaultExt = isPdf ? ".pdf" : ".html", AddExtension = true,
+            Title = title, Filter = filter, DefaultExt = extension, AddExtension = true,
             FileName = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)),
         };
         return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;

@@ -6,6 +6,7 @@ using ICompare.Core;
 using ICompare.Core.Editing;
 using ICompare.Core.Servers;
 using ICompare.Core.Settings;
+using ICompare.Core.Snapshots;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -225,7 +226,18 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         // One file or folder goes to the side it was dropped on.
         if (position < 0.5) LeftPath = paths[0];
         else RightPath = paths[0];
+        AddOriginal(paths[0]);
         if (CompareCommand.CanExecute(null)) CompareCommand.Execute(null);
+    }
+
+    /// <summary>Compares a snapshot with the folder that it was made of, if there is nothing else to compare it with.</summary>
+    /// <param name="path">What was just chosen for one of the sides.</param>
+    protected void AddOriginal(string path)
+    {
+        if (LeftPath.Length > 0 && RightPath.Length > 0) return;
+        string folder = Snapshot.FindFolder(path);
+        if (LeftPath.Length == 0) LeftPath = folder;
+        else RightPath = folder;
     }
 
     /// <summary>Compares two paths of the right kind and shows the result.</summary>
@@ -366,7 +378,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         {
             string file = leftIsFolder ? right : left;
             if (!AnyPath.IsFile(file, cancellationToken) || AnyPath.IsArchive(file, cancellationToken)) return TabKind.Folders;
-            throw new NotSupportedException("Choose two files or two folders, not one of each. Only ZIP and 7z archives can be compared with a folder.");
+            throw new NotSupportedException("Choose two files or two folders, not one of each. Only archives and snapshots can be compared with a folder.");
         }
 
         // Without a file, trying to open it tells what is wrong.

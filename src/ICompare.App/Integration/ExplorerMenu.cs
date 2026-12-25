@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using ICompare.Core;
 using ICompare.Core.Integration;
+using ICompare.Core.Snapshots;
 using Microsoft.Win32;
 
 namespace ICompare.App.Integration;
@@ -25,10 +26,13 @@ public sealed class ExplorerMenu(string executable, string classes = @"Software\
     private const string LeftPathValue = "LeftPath";
     private const int MaxNameLength = 40;
 
+    // What Windows calls the files that belong to this program.
+    private const string SnapshotType = "ICompare.Snapshot";
+
     private static readonly string[] Kinds = [Files, Folders];
 
     /// <summary>Files that can be compared with a folder.</summary>
-    private static readonly string[] Archives = [@"SystemFileAssociations\.zip", @"SystemFileAssociations\.7z"];
+    private static readonly string[] Archives = [@"SystemFileAssociations\.zip", @"SystemFileAssociations\.7z", $@"SystemFileAssociations\{Snapshot.Extension}"];
     private static readonly string[] AllKinds = [.. Kinds, .. Archives];
     private static readonly string[] Verbs = [CompareVerb, CompareToVerb, SelectVerb];
 
@@ -62,7 +66,34 @@ public sealed class ExplorerMenu(string executable, string classes = @"Software\
             Write(kind, SelectVerb, "Select left side to compare", "Single", StartRequest.SelectLeftOption);
         }
 
+        WriteSnapshotType();
         NotifyExplorer();
+    }
+
+    /// <summary>Adds what the menu did not have when the user turned it on.</summary>
+    public void Repair()
+    {
+        if (!IsEnabled) return;
+        using (var key = Registry.CurrentUser.OpenSubKey($@"{classes}\{SnapshotType}\shell\open\command"))
+        {
+            if (key?.GetValue("") as string == OpenCommand) return;
+        }
+
+        WriteSnapshotType();
+        NotifyExplorer();
+    }
+
+    /// <summary>A double click on a snapshot shows what has changed since then.</summary>
+    private void WriteSnapshotType()
+    {
+        using var type = Registry.CurrentUser.CreateSubKey($@"{classes}\{SnapshotType}");
+        type.SetValue("", "Snapshot of a folder");
+        using var icon = type.CreateSubKey("DefaultIcon");
+        icon.SetValue("", $"\"{executable}\"");
+        using var command = type.CreateSubKey(@"shell\open\command");
+        command.SetValue("", OpenCommand);
+        using var extension = Registry.CurrentUser.CreateSubKey($@"{classes}\{Snapshot.Extension}");
+        extension.SetValue("", SnapshotType);
     }
 
     public void Disable()
@@ -72,6 +103,7 @@ public sealed class ExplorerMenu(string executable, string classes = @"Software\
             foreach (string verb in Verbs) Registry.CurrentUser.DeleteSubKeyTree(GetKey(kind, verb), throwOnMissingSubKey: false);
         }
 
+        foreach (string name in new[] { SnapshotType, Snapshot.Extension }) Registry.CurrentUser.DeleteSubKeyTree($@"{classes}\{name}", throwOnMissingSubKey: false);
         DeleteCompareTo();
         NotifyExplorer();
     }
@@ -135,6 +167,8 @@ public sealed class ExplorerMenu(string executable, string classes = @"Software\
         command.SetValue("", GetCommand(option));
         return key;
     }
+
+    private string OpenCommand => $"\"{executable}\" \"%1\"";
 
     private string GetCommand(string option) => $"\"{executable}\" {option} \"%1\"";
 

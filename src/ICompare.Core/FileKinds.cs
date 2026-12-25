@@ -1,6 +1,7 @@
 using ICompare.Core.Archives;
 using ICompare.Core.Documents;
 using ICompare.Core.Images;
+using ICompare.Core.Snapshots;
 using ICompare.Core.Tables;
 using ICompare.Core.Text;
 
@@ -18,7 +19,7 @@ public enum FileKind
     /// <summary>A Word or PDF file.</summary>
     Document,
 
-    /// <summary>A ZIP or 7z file, which can be shown like a folder.</summary>
+    /// <summary>A ZIP or 7z file, or a snapshot, which can be shown like a folder.</summary>
     Archive,
 
     /// <summary>Everything else.</summary>
@@ -76,7 +77,7 @@ public static class FileKinds
             if (ImageFormats.Detect(start) is not null) return FileKind.Image;
             if (Workbook.Is(start, path)) return FileKind.Table;
             if (Document.Detect(start, path) is not null) return FileKind.Document;
-            if (Archive.IsArchive(start)) return FileKind.Archive;
+            if (Archive.IsArchive(start) || Snapshot.Is(start)) return FileKind.Archive;
             if (EncodingDetector.Detect(start).LooksBinary) return FileKind.Binary;
             return Path.GetExtension(path).ToLowerInvariant() is ".csv" or ".tsv" or ".tab" ? FileKind.Table : FileKind.Text;
         }

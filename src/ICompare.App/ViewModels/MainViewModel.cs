@@ -11,6 +11,7 @@ using ICompare.Core.Folders;
 using ICompare.Core.Integration;
 using ICompare.Core.Servers;
 using ICompare.Core.Settings;
+using ICompare.Core.Snapshots;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -90,7 +91,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
             if (request.ReadsContents && SelectedTab is FolderCompareViewModel { IsEmpty: true } folders) folders.Mode = FolderCompareMode.Contents;
 
             // That is how Git asks for it, with copies of files that will be gone soon.
-            Open(request.Left, request.Right, isRemembered: !request.ReadsContents);
+            Open(request.Left, request.Right.Length > 0 ? request.Right : Snapshot.FindFolder(request.Left), isRemembered: !request.ReadsContents);
         }
     }
 

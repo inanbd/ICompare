@@ -124,6 +124,19 @@ try {
     Invoke-Verb "$folder\version 10" 'Compare with*version 9.zip*'
     Close-Window (Wait-Window "version 9.zip${between}version 10", '1 different')
 
+    # A double click on a snapshot compares it with the folder that it was made of.
+    $file = [IO.File]::Create("$folder\before.icsnap")
+    $start = [Text.Encoding]::ASCII.GetBytes("ICompare snapshot`n")
+    $file.Write($start, 0, $start.Length)
+    $writer = [IO.StreamWriter]::new([IO.Compression.GZipStream]::new($file, [IO.Compression.CompressionMode]::Compress))
+    $writer.Write((@{
+        version = 1; folder = "$folder\version 9"; created = '2026-05-01T12:00:00Z'; date = '2026-05-01T12:00:00Z'
+        items = @(@{ name = 'gone.txt'; date = '2026-05-01T12:00:00Z'; size = 5 }, @{ name = 'inside.txt'; date = '2026-05-01T12:00:00Z'; size = 5 })
+    } | ConvertTo-Json -Depth 5))
+    $writer.Dispose()
+    Invoke-Item "$folder\before.icsnap"
+    Close-Window (Wait-Window "before.icsnap${between}version 9", '1 different, 1 only on the left')
+
     Write-Host "`n--- Git"
     Invoke-App '--enable', 'git'
     Get-Content $env:GIT_CONFIG_GLOBAL

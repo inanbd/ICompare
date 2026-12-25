@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core.Automation;
 using ICompare.Core.Settings;
+using ICompare.Core.Snapshots;
 
 namespace ICompare.App.ViewModels;
 
@@ -158,7 +159,7 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
             return;
         }
 
-        (tab.LeftPath, tab.RightPath) = (left, right);
+        (tab.LeftPath, tab.RightPath) = (left, right.Length > 0 ? right : Snapshot.FindFolder(left));
         if (tab.CompareCommand.CanExecute(null)) tab.CompareCommand.Execute(null);
     }
 

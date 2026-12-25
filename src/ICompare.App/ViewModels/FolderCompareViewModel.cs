@@ -7,6 +7,7 @@ using ICompare.Core.Folders;
 using ICompare.Core.Reports;
 using ICompare.Core.Servers;
 using ICompare.Core.Settings;
+using ICompare.Core.Snapshots;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -98,7 +99,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     public override bool HasSession => Browser is not null;
 
-    public override string StartHint => "Choose both sides above, or drop two folders here. ZIP and 7z archives open like folders. The network button finds folders on servers."
+    public override string StartHint => "Choose both sides above, or drop two folders here. ZIP and 7z archives and snapshots open like folders. The network button finds folders on servers."
         + (OffersSynchronizing ? " Then you choose how to synchronise, and see everything that will be copied or deleted before it happens." : "");
 
     /// <summary>True if the user came here to synchronise, and is asked how as soon as the folders are compared.</summary>
@@ -112,7 +113,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     /// <summary>The side with the selected items. What the user does applies to it.</summary>
     public CompareSide ActiveSide => Browser?.Side ?? CompareSide.Left;
 
-    /// <summary>What kind of archive the left side is. Empty if it is a folder.</summary>
+    /// <summary>What kind of archive or snapshot the left side is. Empty if it is a folder.</summary>
     public string LeftDescription => Describe(CompareSide.Left);
 
     public string RightDescription => Describe(CompareSide.Right);
@@ -152,9 +153,16 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private bool HasSelection => !IsBusy && !IsComparing && Browser is { SelectedCount: > 0 };
 
     /// <summary>True if the selected items can be copied to a side, which must not be the one that they are on. Archives can only be read.</summary>
-    private bool CanCopyTo(CompareSide side) => HasSelection && side != ActiveSide && Browser!.Session.CanChange(side);
+    private bool CanCopyTo(CompareSide side) => HasReadableSelection && side != ActiveSide && Browser!.Session.CanChange(side);
 
-    private string Describe(CompareSide side) => Browser?.Session.GetDescription(side) is { Length: > 0 } kind ? $"{kind}, read-only" : "";
+    /// <summary>True if the selected items are more than what a snapshot remembers of them.</summary>
+    private bool HasReadableSelection => HasSelection && Browser!.Session.CanOpen(ActiveSide);
+
+    /// <summary>False if one of the sides is a snapshot.</summary>
+    private bool HasContents => Browser is { Session: var session } && session.CanOpen(CompareSide.Left) && session.CanOpen(CompareSide.Right);
+
+    private string Describe(CompareSide side) =>
+        Browser?.Session is not { } session || session.GetDescription(side) is not { Length: > 0 } kind ? "" : session.CanOpen(side) ? $"{kind}, read-only" : kind;
 
     public override void Dispose()
     {
@@ -174,6 +182,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     {
         base.OnPropertyChanged(e);
         if (e.PropertyName == nameof(IsSelected) && IsSelected) _ = CheckForExternalChangesAsync();
+        if (e.PropertyName is nameof(LeftPath) or nameof(RightPath)) TakeSnapshotCommand.NotifyCanExecuteChanged();
     }
 
     protected override async Task OpenAsync(string left, string right)
@@ -388,9 +397,13 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         {
             Browser.SetExpanded(folder, !Browser.IsExpanded(folder));
         }
-        else
+        else if (HasContents)
         {
             OpenFile(item, null);
+        }
+        else
+        {
+            ShowNotice("A snapshot remembers names, sizes and dates, but not what is in the files");
         }
     }
 
@@ -401,7 +414,26 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         if (Dialogs.PickArchive(GetPathOnDisk(isLeft ? LeftPath : RightPath)) is not { } path) return;
         if (isLeft) LeftPath = path;
         else RightPath = path;
+        AddOriginal(path);
     }
+
+    /// <summary>Writes down how a folder looks now, so that it can be compared later.</summary>
+    [RelayCommand(CanExecute = nameof(CanTakeSnapshot))]
+    private async Task TakeSnapshotAsync(CompareSide side)
+    {
+        string folder = CleanPath(GetPath(side));
+        var question = new SnapshotViewModel(folder, Filter.Trim());
+        if (!Dialogs.Ask(question) || Dialogs.PickSnapshotFile($"{GetFileName(folder)} {DateTime.Today:yyyy-MM-dd}") is not { } file) return;
+        SnapshotResult? result = null;
+        await RunAsync(async (progress, cancellationToken) => result = await Snapshot.CreateAsync(folder, file, question.GetOptions(), progress, cancellationToken));
+        if (result is null) return;
+        Report($"Snapshot of {FolderTexts.Count(result.Files, "file")} saved{(result.Problems.Count > 0 ? ", but not everything could be read" : "")}", result.Problems);
+    }
+
+    private bool CanTakeSnapshot(CompareSide side) =>
+        !IsBusy && CleanPath(GetPath(side)) is { Length: > 0 } path && !NoFile.Is(path) && !path.EndsWith(Snapshot.Extension, StringComparison.OrdinalIgnoreCase);
+
+    private string GetPath(CompareSide side) => side == CompareSide.Left ? LeftPath : RightPath;
 
     [RelayCommand(CanExecute = nameof(CanCopyToLeft))]
     private Task CopyToLeftAsync() => CopyAsync(CompareSide.Left);
@@ -436,18 +468,20 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             : RunPlanAsync($"{title}, only the selected items", "Synchronise", "There is nothing to do.", () => FolderPlan.Synchronize(items, mode));
     }
 
-    private bool CanSynchronize(SyncMode mode) => !IsBusy && !IsComparing && Browser is { Session: var session }
+    private bool CanSynchronize(SyncMode mode) => !IsBusy && !IsComparing && Browser is { Session: var session } && HasContents
         && (mode is SyncMode.UpdateRight or SyncMode.MirrorToRight || session.CanChange(CompareSide.Left))
         && (mode is SyncMode.UpdateLeft or SyncMode.MirrorToLeft || session.CanChange(CompareSide.Right));
 
     /// <summary>Lets the user choose when to synchronise the folders without a window. Afterwards they are on the start page.</summary>
-    [RelayCommand(CanExecute = nameof(CanSaveComparison))]
+    [RelayCommand(CanExecute = nameof(CanAutomate))]
     private void Automate()
     {
         if (Tabs.SaveJob(CreateSaved() with { Name = Saved?.Name ?? GetTitle() }, isNew: Saved is null) is not { Sync: { } job } saved) return;
         Saved = saved;
         ShowNotice($"“{saved.Name}” is on the start page, and synchronises {SyncTexts.Describe(job.Schedule)}");
     }
+
+    private bool CanAutomate() => CanSaveComparison() && (Browser is null || HasContents);
 
     [RelayCommand(CanExecute = nameof(CanShowInExplorer))]
     private void ShowInExplorer() => Dialogs.ShowInExplorer(GetPathOnDisk(GetCurrentPath()!));
@@ -537,7 +571,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         base.UpdateCommands();
         foreach (var command in new IRelayCommand[]
         {
-            NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, SynchronizeCommand, AutomateCommand,
+            NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, SynchronizeCommand, AutomateCommand, TakeSnapshotCommand,
             ShowInExplorerCommand, UndoCommand, RedoCommand, ShowUndoHistoryCommand,
         })
         {

@@ -49,6 +49,7 @@ public partial class App : Application
         Installation.CleanUp();
         _ = Task.Run(UndoStore.Default.RemoveOld);
         _ = Task.Run(jobs.Repair);
+        _ = Task.Run(new ExplorerMenu(Environment.ProcessPath!).Repair);
     }
 
     private async void Receive(WindowChannel channel, MainViewModel viewModel) => await channel.ReceiveAsync(request =>

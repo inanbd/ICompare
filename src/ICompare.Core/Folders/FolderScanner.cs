@@ -26,7 +26,7 @@ internal static class FolderScanner
         FolderNode folder, FolderSource left, FolderSource right, FolderCompareOptions options, IReadOnlySet<FolderItem> renewed, CancellationToken cancellationToken)
     {
         var fresh = new FolderNode(folder.Parent, folder.LeftName, folder.RightName) { Left = folder.Left, Right = folder.Right, IsIgnored = folder.IsIgnored };
-        Visit(fresh, left, right, options, new NameFilter(options.Filter), cancellationToken);
+        Visit(fresh, left, right, options, options.CreateNameFilter(), cancellationToken);
         var known = folder.Children.ToLookup(child => (child is FolderNode, child.LeftName, child.RightName));
         var kept = new HashSet<FolderItem>();
         foreach (var child in fresh.Children)
@@ -42,7 +42,7 @@ internal static class FolderScanner
     private static void Fill(
         FolderNode root, FolderSource left, FolderSource right, FolderCompareOptions options, IProgress<int>? progress, CancellationToken cancellationToken)
     {
-        var filter = new NameFilter(options.Filter);
+        var filter = options.CreateNameFilter();
         var visited = new ConcurrentQueue<FolderNode>();
         int found = 0;
         var queue = new WorkQueue(ThreadCount.Get(left, right, Workers), cancellationToken);

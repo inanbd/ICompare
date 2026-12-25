@@ -1,6 +1,7 @@
 using ICompare.Core.Archives;
 using ICompare.Core.Folders;
 using ICompare.Core.Servers;
+using ICompare.Core.Snapshots;
 using ICompare.Core.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -45,7 +46,7 @@ public static class AnyPath
     /// <summary>True if a path leads to something in an archive. That can be read, but not changed.</summary>
     public static bool IsInArchive(string path) => Split(path, default) is not null;
 
-    /// <summary>The path itself, or the one of the archive that it leads into.</summary>
+    /// <summary>The path itself, or the one of the archive or snapshot that it leads into.</summary>
     public static string GetOuterPath(string path) => Split(path, default)?.Archive ?? path;
 
     /// <summary>True if a path leads to a folder, also in an archive or on a server.</summary>
@@ -56,6 +57,7 @@ public static class AnyPath
         try
         {
             if (GetKind(path, cancellationToken) == Kind.Folder) return true;
+            if (Snapshot.Locate(path, cancellationToken) is { } place) return place.Inside.Length > 0 && Snapshot.Open(place.File, cancellationToken).Find(place.Inside) is not null;
             return Split(path, cancellationToken) is { } inside && Find(inside, cancellationToken).Item.IsFolder;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -85,6 +87,7 @@ public static class AnyPath
     {
         try
         {
+            if (Snapshot.Is(path, cancellationToken)) return true;
             using (var file = OpenFile(path, cancellationToken))
             {
                 if (Archive.IsArchive(file)) return true;
@@ -112,6 +115,10 @@ public static class AnyPath
             var (archive, file) = Find(inside, cancellationToken);
             if (file.IsFolder) throw new IOException($"'{path}' is a folder.");
             return GetCopy(archive, file, cancellationToken).Handle;
+        }
+        catch (NotSupportedException) when (Snapshot.Is(path, cancellationToken))
+        {
+            throw new IOException(Snapshot.NoContents);
         }
         catch (NotSupportedException e)
         {

@@ -49,14 +49,18 @@ public sealed partial class FolderCompareSession
             {
                 var leftSource = FolderSource.Open(CompareSide.Left, left, cancellationToken);
                 var rightSource = FolderSource.Open(CompareSide.Right, right, cancellationToken);
-                var root = FolderScanner.Scan(leftSource, rightSource, options, progress, cancellationToken);
-                return new FolderCompareSession(root, leftSource, rightSource, options);
+                var all = options with { SourceFilters = [.. new[] { leftSource.Filter, rightSource.Filter }.Where(filter => filter.Length > 0)] };
+                var root = FolderScanner.Scan(leftSource, rightSource, all, progress, cancellationToken);
+                return new FolderCompareSession(root, leftSource, rightSource, all);
             },
             cancellationToken);
     }
 
     /// <summary>False if files on a side can only be read, because it is an archive or does not exist.</summary>
     public bool CanChange(CompareSide side) => GetSource(side) is ChangeableFolder;
+
+    /// <summary>False if a side is a snapshot, which has no contents that could be shown or copied.</summary>
+    public bool CanOpen(CompareSide side) => GetSource(side).CanOpen;
 
     /// <summary>Which kind of archive a side is, or "" for a folder.</summary>
     public string GetDescription(CompareSide side) => GetSource(side).Description;
@@ -155,6 +159,8 @@ public sealed partial class FolderCompareSession
         var from = plan.Moved.Count == 0 ? null : GetSource(plan.MovedTo == CompareSide.Left ? CompareSide.Right : CompareSide.Left);
         bool isReadOnly = from is not null && (from is PickedItems picked ? picked.Source : from) is not ChangeableFolder;
         if (isReadOnly || plan.Actions.Any(action => !CanChange(action.Target))) throw new InvalidOperationException("Archives cannot be changed.");
+        if (plan.Actions.Any(action => action.Kind == FileActionKind.Copy && !(action.Target == CompareSide.Left ? _right : _left).CanOpen))
+            throw new InvalidOperationException(Snapshots.Snapshot.NoContents);
         var runner = new PlanRunner(_left, _right, recycleBin, undo, progress, cancellationToken, done);
         var result = await Task.Run(() => runner.Run(plan), CancellationToken.None);
 

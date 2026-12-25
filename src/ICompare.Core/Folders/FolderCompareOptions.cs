@@ -37,7 +37,10 @@ public sealed record FolderCompareOptions
     public DetailFilter Details { get; init; } = DetailFilter.None;
 
     /// <summary>True if only some files are wanted. Folders without any such file are then of no interest.</summary>
-    public bool WantsOnlySomeFiles => !Details.IsEmpty || new NameFilter(Filter).HasIncludes;
+    public bool WantsOnlySomeFiles => !Details.IsEmpty || CreateNameFilter().HasIncludes;
+
+    /// <summary>What the sides themselves are limited to. A snapshot does not know more than what it was made of.</summary>
+    internal ImmutableList<string> SourceFilters { get; init; } = [];
 
     /// <summary>The relative paths of items that the user does not care about.</summary>
     internal ImmutableHashSet<string> Ignored { get; init; } = NoPaths;
@@ -47,6 +50,8 @@ public sealed record FolderCompareOptions
 
     /// <summary>Leaves out what is only on the right, without looking into it.</summary>
     internal bool SkipsRightOnly { get; init; }
+
+    internal NameFilter CreateNameFilter() => new([Filter, .. SourceFilters]);
 
     /// <summary>The same options for folders that have changed their sides.</summary>
     public FolderCompareOptions Swap() => Aligned.IsEmpty ? this : this with

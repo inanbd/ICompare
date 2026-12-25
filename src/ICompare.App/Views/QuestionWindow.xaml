@@ -23,6 +23,20 @@
             </StackPanel>
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type viewModels:SnapshotViewModel}">
+            <StackPanel>
+                <TextBlock Text="Folder" FontWeight="SemiBold" Margin="0,2,0,4" />
+                <TextBlock Text="{Binding Folder, Mode=OneTime}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder, Mode=OneTime}" />
+                <CheckBox x:Name="ContentsBox" Content="Remember a fingerprint of every file" IsChecked="{Binding ReadsContents}" Margin="0,12,0,0" Loaded="OnInputLoaded" />
+                <TextBlock Text="Every file is read once for this. Then you can also find files that were changed without another size or date, and files that only have another date are known to be the same."
+                           TextWrapping="Wrap" FontSize="12" Margin="28,0,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="SnapshotNamesText" Text="Only these names" FontWeight="SemiBold" Margin="0,16,0,6" />
+                <TextBox x:Name="SnapshotNamesBox" Text="{Binding Names, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.LabeledBy="{Binding ElementName=SnapshotNamesText}" />
+                <TextBlock Text="Empty for everything. *.cs;*.xaml takes only these files. -bin;-*.tmp leaves these files and folders out."
+                           TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type viewModels:LineViewModel}">
             <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Line" Loaded="OnInputLoaded" />
         </DataTemplate>

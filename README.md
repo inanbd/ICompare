@@ -147,6 +147,17 @@ Archives are only read. ICompare never changes them, and does not open files tha
 names are readable, it still compares their checksums where the archive has them. Names that Windows does not allow, or
 that lead out of the folder, are never written to disk. To compare the bytes of two archives, choose *Hex* in the toolbar.
 
+### Snapshots of folders
+
+- The camera button next to a path writes down how a folder looks now: the names, sizes and dates of everything in it, and
+  a fingerprint (SHA-256) of every file. The files themselves are not in it, so it stays small
+- Later, open the snapshot like an archive, or with a double click in Explorer if ICompare is in its menu. It is compared
+  with the same folder, and you see what is new, gone or changed since then, also if a file has the same size and date
+- Snapshots also work with archives and with folders on servers, and with each other
+- A name filter limits a snapshot to some files. The comparison then leaves out everything else by itself
+
+Nothing can be copied out of a snapshot, so it does not replace a backup.
+
 ### Servers and cloud storage
 
 - SFTP, FTP, encrypted FTP (FTPS), WebDAV as in Nextcloud and many network drives, S3 storage from Amazon and all others

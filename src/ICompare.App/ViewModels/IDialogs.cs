@@ -34,12 +34,17 @@ public interface IDialogs
     /// <param name="name">The suggested name, without an ending.</param>
     string? PickReportFile(string name, bool isPdf);
 
+    /// <summary>Asks where to save a snapshot. The user has agreed to replace a file that exists already.</summary>
+    /// <param name="name">The suggested name, without an ending.</param>
+    string? PickSnapshotFile(string name);
+
     /// <summary>Asks for a printer and its options.</summary>
     /// <param name="isPortrait">How the paper lies in the beginning.</param>
     IReportPrinter? PickPrinter(bool isPortrait);
 
     string? PickFolder(string? currentPath, string title = "Choose a folder to compare");
 
+    /// <summary>Asks for an archive or a snapshot.</summary>
     string? PickArchive(string? currentPath);
 
     /// <summary>Lets the user choose a file or folder on a server.</summary>

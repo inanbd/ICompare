@@ -55,6 +55,8 @@ internal sealed class ContentCheck(
         {
             if (!HasSameSize(file)) return false;
             if (HasChecksum(left, file) && HasChecksum(right, file)) return file.Left.Checksum == file.Right.Checksum;
+            if (!left.CanOpen) return IsAsRemembered(file, left, right, null, count);
+            if (!right.CanOpen) return IsAsRemembered(file, right, left, null, count);
             if (HasChecksum(left, file)) return IsMatch(file, left, right, count);
             if (HasChecksum(right, file)) return IsMatch(file, right, left, count);
             using var leftStream = left.Open(file, cancellationToken);
@@ -72,6 +74,24 @@ internal sealed class ContentCheck(
     }
 
     private bool IsMatch(FolderItem file, FolderSource known, Stream other, Action<long> count) => GetChecksum(other, count) == file.GetDetails(known.Side).Checksum;
+
+    /// <summary>Compares a file with what is known about it, if one of the sides has no contents.</summary>
+    /// <param name="contents">The file on the other side if it is open already, or null.</param>
+    private bool IsAsRemembered(FolderItem file, FolderSource memory, FolderSource other, Stream? contents, Action<long> count)
+    {
+        // Without its fingerprint, only the date can tell.
+        if (memory.GetHash(file) is not { } hash) return FolderCompareOptions.JudgeDates(file.Left, file.Right) == ItemStatus.Different;
+        if (!other.CanOpen) return other.GetHash(file) is { } otherHash ? hash.AsSpan().SequenceEqual(otherHash) : FolderCompareOptions.JudgeDates(file.Left, file.Right) == ItemStatus.Different;
+        using var opened = contents is null ? other.Open(file, cancellationToken) : null;
+        return hash.AsSpan().SequenceEqual(GetHash(contents ?? opened!, count));
+    }
+
+    private byte[] GetHash(Stream contents, Action<long>? count)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        ContentComparer.ForEachBlock(contents, sha.AppendData, count, cancellationToken);
+        return sha.GetHashAndReset();
+    }
 
     private uint GetChecksum(Stream contents, Action<long>? count)
     {
@@ -101,6 +121,7 @@ internal sealed class ContentCheck(
             else Report(file, count =>
             {
                 if (HasChecksum(other, file)) return IsMatch(file, other, stream, count);
+                if (!other.CanOpen) return IsAsRemembered(file, other, source, stream, count);
                 using var otherStream = other.Open(file, cancellationToken);
                 return ContentComparer.AreEqual(stream, otherStream, count, cancellationToken);
             });
@@ -113,9 +134,7 @@ internal sealed class ContentCheck(
         byte[]? hash = null;
         try
         {
-            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            ContentComparer.ForEachBlock(stream, sha.AppendData, bytes => Interlocked.Add(ref _done, bytes), cancellationToken);
-            hash = sha.GetHashAndReset();
+            hash = GetHash(stream, bytes => Interlocked.Add(ref _done, bytes));
         }
         catch (Exception e) when (IsReadError(e))
         {
@@ -133,7 +152,7 @@ internal sealed class ContentCheck(
         long read = 0;
         try
         {
-            bool isEqual = areEqual(Count), isSameText = !isEqual && chosen?.Method == ContentMethod.Text && IsSameText(file);
+            bool isEqual = areEqual(Count), isSameText = !isEqual && chosen?.Method == ContentMethod.Text && left.CanOpen && right.CanOpen && IsSameText(file);
             report(new Result(file, isEqual || isSameText ? ItemStatus.Same : FolderCompareOptions.JudgeDates(file.Left, file.Right), IsSameText: isSameText));
         }
         catch (Exception e) when (IsReadError(e))

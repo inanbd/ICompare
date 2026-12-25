@@ -66,8 +66,24 @@ public sealed class IntegrationTests : WindowTests, IDisposable
             Assert.Empty(key!.GetSubKeyNames());
         }
 
+        Assert.All(new[] { ".icsnap", "ICompare.Snapshot" }, name => Assert.Null(Read(name)));
         using var archives = Registry.CurrentUser.OpenSubKey($@"{_classes}\SystemFileAssociations");
         Assert.Empty(archives!.GetSubKeyNames());
+    }
+
+    [Fact]
+    public void SnapshotsOpenWithADoubleClick()
+    {
+        _menu.Repair();
+        Assert.Null(Read(".icsnap"));
+
+        _menu.Enable();
+        Assert.Equal(("ICompare.Snapshot", $"\"{Executable}\" \"%1\""), (Read(".icsnap"), Read(@"ICompare.Snapshot\shell\open\command")));
+
+        // The menu can be from a version that did not know snapshots.
+        foreach (string name in new[] { ".icsnap", "ICompare.Snapshot" }) Registry.CurrentUser.DeleteSubKeyTree($@"{_classes}\{name}");
+        _menu.Repair();
+        Assert.Equal(("ICompare.Snapshot", $"\"{Executable}\" \"%1\""), (Read(".icsnap"), Read(@"ICompare.Snapshot\shell\open\command")));
     }
 
     [Fact]

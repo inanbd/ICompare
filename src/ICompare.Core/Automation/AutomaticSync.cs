@@ -113,6 +113,7 @@ public sealed class AutomaticSync(IRecycleBin recycleBin, UndoStore undoStore, S
     private void ThrowIfDangerous(FolderCompareSession session, FolderPlan plan, SyncJob job)
     {
         if (session.Root.Problem is { } problem) throw new RefusedException($"Nothing was done, because a folder could not be read. {problem}");
+        if (!session.CanOpen(CompareSide.Left) || !session.CanOpen(CompareSide.Right)) throw new RefusedException("Nothing was done, because one side is a snapshot, which does not contain the files themselves.");
         foreach (var side in plan.Actions.Select(action => action.Target).Distinct())
         {
             if (!session.CanChange(side)) throw new RefusedException($"Nothing was done, because the {Name(side)} side is an archive. Files in it cannot be changed.");

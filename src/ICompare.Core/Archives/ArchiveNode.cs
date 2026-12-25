@@ -3,7 +3,7 @@ using ICompare.Core.Folders;
 namespace ICompare.Core.Archives;
 
 /// <summary>A file or folder in an archive.</summary>
-internal sealed class ArchiveNode(string name, bool isFolder, FileDetails details)
+internal class ArchiveNode(string name, bool isFolder, FileDetails details)
 {
     public string Name => name;
 

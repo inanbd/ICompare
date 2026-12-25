@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using ICompare.Core.Archives;
 using ICompare.Core.Servers;
+using ICompare.Core.Snapshots;
 using ICompare.Core.Text;
 
 namespace ICompare.Core.Folders;
@@ -44,6 +45,15 @@ internal abstract class FolderSource(CompareSide side, string path, FileDetails 
     /// <summary>How many threads should use a server at the same time, or null if this is not on a server.</summary>
     public virtual int? ParallelCalls => null;
 
+    /// <summary>False if only the names and details of files are known, so that <see cref="Open(FolderItem, CancellationToken)"/> does not work.</summary>
+    public virtual bool CanOpen => true;
+
+    /// <summary>Which names this side knows at all, see <see cref="NameFilter"/>. Empty for all.</summary>
+    public virtual string Filter => "";
+
+    /// <summary>The SHA-256 of a file if it is known without reading the file, or null.</summary>
+    public virtual byte[]? GetHash(FolderItem file) => null;
+
     /// <summary>Where Windows finds a file of this side, or null if only this program can read it.</summary>
     public virtual string? GetPathOnDisk(FolderItem file) => null;
 
@@ -59,8 +69,15 @@ internal abstract class FolderSource(CompareSide side, string path, FileDetails 
         return OpenArchive(side, path, cancellationToken);
     }
 
-    private static ArchiveFolder OpenArchive(CompareSide side, string path, CancellationToken cancellationToken)
+    private static FolderSource OpenArchive(CompareSide side, string path, CancellationToken cancellationToken)
     {
+        if (Snapshot.Locate(path, cancellationToken) is { } place)
+        {
+            var snapshot = Snapshot.Open(place.File, cancellationToken);
+            var root = snapshot.Find(place.Inside) ?? throw new DirectoryNotFoundException($"The folder '{place.Inside}' is not in the snapshot.");
+            return new SnapshotFolder(side, path, snapshot, root);
+        }
+
         if (!AnyPath.IsFile(path, cancellationToken) && !AnyPath.IsFolder(path, cancellationToken)) throw new DirectoryNotFoundException($"The folder '{path}' does not exist.");
         var (archive, folder) = AnyPath.OpenFolder(path, cancellationToken);
         return new ArchiveFolder(side, path, archive, folder);
@@ -130,6 +147,10 @@ internal sealed class PickedItems : FolderSource
     public override bool IsRemote => Source.IsRemote;
 
     public override int? ParallelCalls => Source.ParallelCalls;
+
+    public override bool CanOpen => Source.CanOpen;
+
+    public override byte[]? GetHash(FolderItem file) => Source.GetHash(Find(file));
 
     /// <summary>The item in the comparison that an item here stands for.</summary>
     public FolderItem Find(FolderItem item)

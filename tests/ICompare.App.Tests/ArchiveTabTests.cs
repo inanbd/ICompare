@@ -225,7 +225,7 @@ public sealed class ArchiveTabTests(WpfFixture wpf) : WindowTests(wpf)
 
         (text.LeftPath, text.RightPath) = (Project, Path.Combine(Project, "LICENSE"));
         await text.CompareCommand.ExecuteAsync(null);
-        Assert.Contains("Only ZIP and 7z archives can be compared with a folder", Assert.Single(Dialogs.Errors));
+        Assert.Contains("Only archives and snapshots can be compared with a folder", Assert.Single(Dialogs.Errors));
         Assert.Same(text, viewModel.SelectedTab);
     });
 

@@ -163,16 +163,20 @@
         <views:PathBar DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted">
             <views:PathBar.LeftExtras>
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding LeftDescription}" Style="{StaticResource FormatText}" />
-                    <controls:IconButton Glyph="&#xF012;" Label="Choose a ZIP or 7z archive for the left side"
+                    <TextBlock Text="{Binding LeftDescription}" Style="{StaticResource FormatText}" MaxWidth="340" TextTrimming="CharacterEllipsis" ToolTip="{Binding LeftDescription}" />
+                    <controls:IconButton Glyph="&#xF012;" Label="Choose an archive or a snapshot for the left side"
                                          Command="{Binding BrowseArchiveCommand}" CommandParameter="{x:Static core:CompareSide.Left}" />
+                    <controls:IconButton Glyph="&#xE722;" Label="Save a snapshot of the left folder, to see later what has changed"
+                                         Command="{Binding TakeSnapshotCommand}" CommandParameter="{x:Static core:CompareSide.Left}" />
                 </StackPanel>
             </views:PathBar.LeftExtras>
             <views:PathBar.RightExtras>
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding RightDescription}" Style="{StaticResource FormatText}" />
-                    <controls:IconButton Glyph="&#xF012;" Label="Choose a ZIP or 7z archive for the right side"
+                    <TextBlock Text="{Binding RightDescription}" Style="{StaticResource FormatText}" MaxWidth="340" TextTrimming="CharacterEllipsis" ToolTip="{Binding RightDescription}" />
+                    <controls:IconButton Glyph="&#xF012;" Label="Choose an archive or a snapshot for the right side"
                                          Command="{Binding BrowseArchiveCommand}" CommandParameter="{x:Static core:CompareSide.Right}" />
+                    <controls:IconButton Glyph="&#xE722;" Label="Save a snapshot of the right folder, to see later what has changed"
+                                         Command="{Binding TakeSnapshotCommand}" CommandParameter="{x:Static core:CompareSide.Right}" />
                 </StackPanel>
             </views:PathBar.RightExtras>
         </views:PathBar>

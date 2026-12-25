@@ -32,6 +32,15 @@ internal sealed class FakeDialogs : IDialogs
 
     public string? PickReportFile(string name, bool isPdf) => ReportFolder is null ? null : System.IO.Path.Combine(ReportFolder, $"{name}.{(isPdf ? "pdf" : "html")}");
 
+    /// <summary>The name that was suggested for the last snapshot.</summary>
+    public string? SnapshotName { get; private set; }
+
+    public string? PickSnapshotFile(string name)
+    {
+        SnapshotName = name;
+        return SaveFile;
+    }
+
     public IReportPrinter? Printer { get; set; }
 
     public IReportPrinter? PickPrinter(bool isPortrait) => Printer;

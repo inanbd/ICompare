@@ -91,8 +91,8 @@ public sealed partial class FolderCompareViewModel
 
     private bool IsSingle => SingleItem is not null;
 
-    // There is no way to compare a folder with nothing.
-    private bool CanOpenInNewTab => SingleItem is { } item && (item is not FolderNode || item is { LeftName: not null, RightName: not null });
+    // There is no way to compare a folder with nothing, or a file with what a snapshot remembers of it.
+    private bool CanOpenInNewTab => SingleItem is { } item && (item is not FolderNode ? HasContents : item is { LeftName: not null, RightName: not null });
 
     /// <summary>Compares a pair of folders or files in a tab of its own.</summary>
     [RelayCommand(CanExecute = nameof(CanOpenInNewTab))]
@@ -105,8 +105,10 @@ public sealed partial class FolderCompareViewModel
     private bool IsSingleFile => SingleItem is not (null or FolderNode);
 
     /// <summary>Compares a pair of files in the way that the user wants.</summary>
-    [RelayCommand(CanExecute = nameof(IsSingleFile))]
+    [RelayCommand(CanExecute = nameof(CanOpenWith))]
     private void OpenWith(TabKind kind) => OpenFile(SingleItem!, kind);
+
+    private bool CanOpenWith => IsSingleFile && HasContents;
 
     private void OpenFile(FolderItem file, TabKind? kind)
     {
@@ -130,14 +132,17 @@ public sealed partial class FolderCompareViewModel
     public void ExpectChanges() => _opened.UnionWith(SelectedItems);
 
     /// <summary>Compares the selected item with any other one, which the user clicks next.</summary>
-    [RelayCommand(CanExecute = nameof(IsSingle))]
+    [RelayCommand(CanExecute = nameof(CanCompareTo))]
     private void CompareTo() => Pick($"Click the item to compare '{SingleItem!.GetName(ActiveSide)}' with, on any side", (first, second) =>
     {
         if (first.Item is FolderNode != second.Item is FolderNode) throw new ArgumentException("Choose two files or two folders, not one of each.");
+        if (second.Item is not FolderNode && !Browser!.Session.CanOpen(second.Side)) throw new ArgumentException("There are no files in a snapshot. Choose one on the other side.");
         var (left, right) = first.Side == CompareSide.Right && second.Side == CompareSide.Left ? (second, first) : (first, second);
         Tabs.Open(left.Item.GetPath(left.Side), right.Item.GetPath(right.Side));
         return Task.CompletedTask;
     });
+
+    private bool CanCompareTo => IsSingle && (IsSingleFolder || HasReadableSelection);
 
     /// <summary>Makes a pair of two items with different names, which the user clicks one after the other, or takes it apart again.</summary>
     [RelayCommand(CanExecute = nameof(IsSingle))]
@@ -224,7 +229,7 @@ public sealed partial class FolderCompareViewModel
     }
 
     /// <summary>Finds broken files on the side with the selection.</summary>
-    [RelayCommand(CanExecute = nameof(HasSelection))]
+    [RelayCommand(CanExecute = nameof(HasReadableSelection))]
     private async Task CheckSelectionAsync()
     {
         var (session, items, side) = (Browser!.Session, SelectedItems, ActiveSide);
@@ -257,7 +262,7 @@ public sealed partial class FolderCompareViewModel
 
     private bool CanMoveToOther() => CanChangeSelection() && CanCopyToOther();
 
-    [RelayCommand(CanExecute = nameof(HasSelection))]
+    [RelayCommand(CanExecute = nameof(HasReadableSelection))]
     private Task CopyToFolderAsync() => TransferAsync(isMove: false);
 
     [RelayCommand(CanExecute = nameof(CanChangeSelection))]
