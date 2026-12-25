@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Editing;
+using ICompare.Core.Syntax;
 
 namespace ICompare.App.Controls;
 
@@ -33,6 +34,10 @@ public abstract class TextSurface : RowSurface
     public static readonly DependencyProperty MatchesProperty = DependencyProperty.Register(
         nameof(Matches), typeof(IReadOnlyDictionary<CompareSide, SearchResult>), typeof(TextSurface),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty SyntaxProperty = DependencyProperty.Register(
+        nameof(Syntax), typeof(SyntaxHighlighter), typeof(TextSurface),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnSyntaxChanged));
 
     public static readonly DependencyProperty BreaksLinesProperty = DependencyProperty.Register(
         nameof(BreaksLines), typeof(bool), typeof(TextSurface),
@@ -73,6 +78,13 @@ public abstract class TextSurface : RowSurface
         set => SetValue(MatchesProperty, value);
     }
 
+    /// <summary>What to show in colour. Null for plain text.</summary>
+    public SyntaxHighlighter? Syntax
+    {
+        get => (SyntaxHighlighter?)GetValue(SyntaxProperty);
+        set => SetValue(SyntaxProperty, value);
+    }
+
     /// <summary>Shows long lines in several rows instead of cutting them off. Only for documents, which are not that large.</summary>
     public bool BreaksLines
     {
@@ -92,6 +104,15 @@ public abstract class TextSurface : RowSurface
     protected override int VisualChildrenCount => 1;
 
     protected override Visual GetVisualChild(int index) => _caret;
+
+    private static void OnSyntaxChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
+    {
+        var surface = (TextSurface)element;
+        if (e.OldValue is SyntaxHighlighter old) old.Changed -= surface.OnTokensChanged;
+        if (e.NewValue is SyntaxHighlighter current) current.Changed += surface.OnTokensChanged;
+    }
+
+    private void OnTokensChanged(object? sender, EventArgs e) => InvalidateVisual();
 
     private static void OnEditorChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
     {
@@ -368,7 +389,24 @@ public abstract class TextSurface : RowSurface
             }
         }
 
-        if (text is not null) drawing.DrawText(text, new Point(origin.X + (visibleStart - part.Start) * CharWidth, textY));
+        if (text is not null)
+        {
+            Colour(text);
+            drawing.DrawText(text, new Point(origin.X + (visibleStart - part.Start) * CharWidth, textY));
+        }
+
+        void Colour(FormattedText visible)
+        {
+            if (Syntax is not { } syntax) return;
+            foreach (var token in syntax.GetTokens(side, number))
+            {
+                // A column is never before its character, so there is no need to look at all of a long line.
+                if (token.Start >= visibleEnd) break;
+                var columns = line.ToColumns(new TextSpan(token.Start, token.Length));
+                int from = Math.Max(columns.Start, visibleStart), to = Math.Min(columns.End, visibleEnd);
+                if (from < to) visible.SetForegroundBrush(colors.GetText(token.Kind), from - visibleStart, to - from);
+            }
+        }
 
         void Fill(Brush brush, TextSpan columns)
         {

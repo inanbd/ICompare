@@ -162,8 +162,7 @@ public sealed class MergeSession : ITextSession, IDisposable
         _ => Result,
     };
 
-    /// <summary>The path of one of the inputs.</summary>
-    public string GetPath(CompareSide side) => _paths[(int)side];
+    public string GetPath(CompareSide side) => side == CompareSide.Result ? OutputPath ?? "" : _paths[(int)side];
 
     public string? GetObstacle(CompareSide side) => side == CompareSide.Result ? null : "Only the result below can be edited.";
 

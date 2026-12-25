@@ -1,8 +1,10 @@
+using System.Collections.Frozen;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
 using ICompare.Core.Diff;
 using ICompare.Core.Merge;
+using ICompare.Core.Syntax;
 
 namespace ICompare.App.Controls;
 
@@ -33,6 +35,7 @@ public sealed class DiffColors
         Selection = Brush(0xAD, 0xD6, 0xFF),
         CurrentRow = Brush(0x00, 0x5F, 0xB8, 0x12),
         Match = Brush(0xD9, 0xC2, 0xFF),
+        Tokens = CreateTokens(comment: 0x2F6130, keyword: 0x0033B8, text: 0x941B1B, number: 0x0A5546, name: 0x7A1F6B, attribute: 0x734600, directive: 0x56467F),
     };
 
     private static readonly DiffColors Dark = new()
@@ -56,6 +59,7 @@ public sealed class DiffColors
         Selection = Brush(0x26, 0x4F, 0x78),
         CurrentRow = Brush(0x60, 0xCD, 0xFF, 0x14),
         Match = Brush(0x5F, 0x45, 0x94),
+        Tokens = CreateTokens(comment: 0x97D197, keyword: 0x9CCBFF, text: 0xF5BDA0, number: 0xCBE5C0, name: 0xF0B6E8, attribute: 0xEDD59A, directive: 0xCFC1F8),
     };
 
     public required Brush Background { get; init; }
@@ -84,6 +88,9 @@ public sealed class DiffColors
     /// <summary>Marks text that was searched for.</summary>
     public required Brush Match { get; init; }
 
+    /// <summary>The colours of code. All of them can be read on every background that text can have.</summary>
+    private FrozenDictionary<TokenKind, Brush> Tokens { get; init; } = null!;
+
     /// <summary>Picks the set that suits the element's current theme, judged by its text colour.</summary>
     public static DiffColors For(FrameworkElement element)
     {
@@ -97,6 +104,8 @@ public sealed class DiffColors
         // WPF draws an element again when its text colour changes, and every theme has another one.
         element.SetResourceReference(TextElement.ForegroundProperty, TextBrush);
     }
+
+    public Brush GetText(TokenKind kind) => Tokens[kind];
 
     public Brush GetMark(RowKind kind) => kind switch
     {
@@ -115,6 +124,18 @@ public sealed class DiffColors
         MergeState.Automatic => (RightOnly, RightOnlyText, RightOnlyMark),
         _ => (Changed, ChangedText, ChangedMark),
     };
+
+    private static FrozenDictionary<TokenKind, Brush> CreateTokens(int comment, int keyword, int text, int number, int name, int attribute, int directive) =>
+        new Dictionary<TokenKind, int>
+        {
+            [TokenKind.Comment] = comment,
+            [TokenKind.Keyword] = keyword,
+            [TokenKind.Text] = text,
+            [TokenKind.Number] = number,
+            [TokenKind.Name] = name,
+            [TokenKind.Attribute] = attribute,
+            [TokenKind.Directive] = directive,
+        }.ToFrozenDictionary(pair => pair.Key, Brush (pair) => Brush((byte)(pair.Value >> 16), (byte)(pair.Value >> 8), (byte)pair.Value));
 
     private static SolidColorBrush Brush(byte red, byte green, byte blue, byte alpha = 0xFF)
     {

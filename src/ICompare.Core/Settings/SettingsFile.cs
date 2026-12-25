@@ -31,6 +31,9 @@ public sealed record UserSettings
     /// <summary>True to ask GitHub once a day for a newer version.</summary>
     public bool ChecksForUpdates { get; init; } = true;
 
+    /// <summary>True to show comments, texts and other parts of code in colour.</summary>
+    public bool ColoursCode { get; init; } = true;
+
     public ContentSettings Contents { get; init; } = new();
 
     /// <summary>Servers that the user has signed in to. Passwords are kept elsewhere.</summary>
@@ -41,6 +44,9 @@ public sealed record UserSettings
 public sealed class SettingsFile(string path)
 {
     private readonly JsonFile<UserSettings> _file = new(path);
+
+    /// <summary>Raised after this object changed the settings, on the same thread.</summary>
+    public event EventHandler? Changed;
 
     /// <summary>The file of the current user.</summary>
     public static SettingsFile Default { get; } =
@@ -64,5 +70,9 @@ public sealed class SettingsFile(string path)
     /// <summary>Changes some of the settings and keeps the others.</summary>
     /// <exception cref="IOException">The settings cannot be saved.</exception>
     /// <exception cref="UnauthorizedAccessException">The settings cannot be saved.</exception>
-    public void Change(Func<UserSettings, UserSettings> change) => _file.Change(settings => change(settings));
+    public void Change(Func<UserSettings, UserSettings> change)
+    {
+        _file.Change(change);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 }

@@ -40,6 +40,9 @@ public interface ITextSession
 
     TextDocument GetDocument(CompareSide side);
 
+    /// <summary>Where a document belongs. Empty if nobody said it yet.</summary>
+    string GetPath(CompareSide side);
+
     /// <summary>Why a side cannot be edited, or null if it can.</summary>
     string? GetObstacle(CompareSide side);
 

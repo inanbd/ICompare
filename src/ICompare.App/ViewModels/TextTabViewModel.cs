@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Editing;
+using ICompare.Core.Settings;
+using ICompare.Core.Syntax;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
@@ -11,8 +13,15 @@ namespace ICompare.App.ViewModels;
 /// <summary>What the tabs that show text have in common: a cursor, the clipboard, searching and saving.</summary>
 public abstract partial class TextTabViewModel : RowTabViewModel
 {
-    protected TextTabViewModel(IDialogs dialogs, ITabs tabs)
-        : base(dialogs, tabs) => Search = new SearchViewModel(ShowNotice, operation => RunAsync(operation));
+    private readonly SettingsFile _settings;
+
+    protected TextTabViewModel(IDialogs dialogs, ITabs tabs, SettingsFile settings)
+        : base(dialogs, tabs)
+    {
+        Search = new SearchViewModel(ShowNotice, operation => RunAsync(operation));
+        _settings = settings;
+        settings.Changed += OnSettingsChanged;
+    }
 
     /// <summary>The cursor and everything that edits text. Null until files are open.</summary>
     [ObservableProperty]
@@ -21,6 +30,13 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     public partial TextEditor? Editor { get; private set; }
 
     public SearchViewModel Search { get; }
+
+    /// <summary>What to show in colour. Null if the user does not want it, or if there is no code.</summary>
+    [ObservableProperty]
+    public partial SyntaxHighlighter? Syntax { get; private set; }
+
+    /// <summary>True if the text can be code.</summary>
+    protected virtual bool HasCode => true;
 
     public override bool HasSession => Editor is not null;
 
@@ -39,6 +55,8 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     public override void Dispose()
     {
         base.Dispose();
+        _settings.Changed -= OnSettingsChanged;
+        Syntax?.Dispose();
         Search.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -46,15 +64,29 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     /// <summary>Shows other files from now on, and closes the ones before.</summary>
     protected void Show(TextEditor editor)
     {
+        ShowColours(null);
         (Editor?.Session as IDisposable)?.Dispose();
         editor.Moved += (_, _) => OnCursorMoved();
         editor.Refused += (_, reason) => ShowNotice(reason);
         editor.Session.Changed += (_, _) => OnSessionChanged();
         Editor = editor;
+        ShowColours(editor);
         Search.Attach(editor);
         OnOpened();
         OnCursorMoved();
         OnSessionChanged();
+    }
+
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        if (_settings.Read().ColoursCode != Syntax is not null) ShowColours(Editor);
+    }
+
+    private void ShowColours(TextEditor? editor)
+    {
+        var old = Syntax;
+        Syntax = editor is not null && HasCode && _settings.Read().ColoursCode ? new SyntaxHighlighter(editor.Session) : null;
+        old?.Dispose();
     }
 
     /// <summary>Copies the selection, or the current line if nothing is selected.</summary>

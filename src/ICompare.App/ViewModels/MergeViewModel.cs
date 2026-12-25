@@ -11,7 +11,7 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that merges two versions of a file.</summary>
-public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs) : TextTabViewModel(dialogs, tabs)
+public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, SettingsFile settings) : TextTabViewModel(dialogs, tabs, settings)
 {
     private readonly HashSet<string> _mergedFiles = new(StringComparer.OrdinalIgnoreCase);
     private bool _wasSaved;

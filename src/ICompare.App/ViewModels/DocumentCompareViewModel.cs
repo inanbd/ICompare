@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Documents;
+using ICompare.Core.Settings;
 
 namespace ICompare.App.ViewModels;
 
@@ -13,8 +14,8 @@ public sealed partial class DocumentCompareViewModel : TextCompareViewModel
 {
     private string? _problem;
 
-    public DocumentCompareViewModel(IDialogs dialogs, ITabs tabs)
-        : base(dialogs, tabs)
+    public DocumentCompareViewModel(IDialogs dialogs, ITabs tabs, SettingsFile settings)
+        : base(dialogs, tabs, settings)
     {
         // How wide the gaps between words are says nothing in a document, and PDF files do not even know it.
         Whitespace = WhitespaceMode.IgnoreAmount;
@@ -29,6 +30,8 @@ public sealed partial class DocumentCompareViewModel : TextCompareViewModel
     public partial bool HasNumbersChoice { get; private set; }
 
     public override TabKind Kind => TabKind.Document;
+
+    protected override bool HasCode => false;
 
     protected override async Task OpenAsync(string left, string right)
     {

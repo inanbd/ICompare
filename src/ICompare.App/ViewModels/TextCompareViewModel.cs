@@ -4,12 +4,13 @@ using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
 using ICompare.Core.Diff;
 using ICompare.Core.Editing;
+using ICompare.Core.Settings;
 using ICompare.Core.Text;
 
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that compares two text files.</summary>
-public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs) : TextTabViewModel(dialogs, tabs)
+public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, SettingsFile settings) : TextTabViewModel(dialogs, tabs, settings)
 {
     private static readonly TimeSpan RefineDelay = TimeSpan.FromMilliseconds(500);
 

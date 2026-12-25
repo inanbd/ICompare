@@ -156,12 +156,12 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     {
         TabKind.Home => new HomeViewModel(_dialogs, this, _history),
         TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin, _undo, _settings) { IsKindChosen = isChosen },
-        TabKind.Merge => new MergeViewModel(_dialogs, this),
+        TabKind.Merge => new MergeViewModel(_dialogs, this, _settings),
         TabKind.Hex => new HexCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         TabKind.Image => new ImageCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         TabKind.Table => new TableCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
-        TabKind.Document => new DocumentCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
-        _ => new TextCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
+        TabKind.Document => new DocumentCompareViewModel(_dialogs, this, _settings) { IsKindChosen = isChosen },
+        _ => new TextCompareViewModel(_dialogs, this, _settings) { IsKindChosen = isChosen },
     };
 
     [RelayCommand]

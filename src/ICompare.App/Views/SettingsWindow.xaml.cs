@@ -14,5 +14,8 @@ public partial class SettingsWindow : Window
         };
     }
 
+    /// <summary>Keeps the window as large as the largest tab so far, because one that jumps is hard to use.</summary>
+    private void OnTabsSizeChanged(object sender, SizeChangedEventArgs e) => Tabs.MinHeight = Math.Max(Tabs.MinHeight, e.NewSize.Height);
+
     private void OnShowLicences(object sender, RoutedEventArgs e) => new LicencesWindow { Owner = this }.ShowDialog();
 }

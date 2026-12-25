@@ -3,11 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:controls="clr-namespace:ICompare.App.Controls"
         xmlns:settings="clr-namespace:ICompare.Core.Settings;assembly=ICompare.Core"
         xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance viewModels:SettingsViewModel}"
-        Title="Settings" Width="540" SizeToContent="Height" ResizeMode="NoResize"
+        Title="Settings" Width="580" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Window.Resources>
         <Style x:Key="Explanation" TargetType="TextBlock">
@@ -16,32 +17,67 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
     </Window.Resources>
-    <Border Padding="24,20">
+    <Border Padding="24,12,24,20">
         <StackPanel>
-            <TextBlock Text="Theme" />
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,18">
-                <RadioButton x:Name="LightButton" Content="Light" GroupName="Theme" Margin="0,0,24,0"
-                             IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.Light}}" />
-                <RadioButton x:Name="DarkButton" Content="Dark" GroupName="Theme" Margin="0,0,24,0"
-                             IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.Dark}}" />
-                <RadioButton x:Name="SystemButton" Content="Same as Windows" GroupName="Theme"
-                             IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.System}}" />
-            </StackPanel>
-            <CheckBox x:Name="ExplorerBox" Content="Add ICompare to Explorer's right-click menu" IsChecked="{Binding IsInExplorer}" />
-            <TextBlock Text="{Binding ExplorerText}" Style="{StaticResource Explanation}" />
-            <CheckBox x:Name="GitBox" Content="Use ICompare for “git difftool” and “git mergetool”"
-                      IsChecked="{Binding IsGitTool}" IsEnabled="{Binding CanUseGit}" />
-            <TextBlock Text="{Binding GitText}" Style="{StaticResource Explanation}" />
-            <TextBlock Text="If you move ICompare.exe to another folder, come back here and turn these on again."
-                       TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TabControl x:Name="Tabs" SizeChanged="OnTabsSizeChanged">
+                <TabItem x:Name="GeneralTab" Header="General">
+                    <StackPanel Margin="0,16,0,0">
+                        <TextBlock Text="Theme" />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,18">
+                            <RadioButton x:Name="LightButton" Content="Light" GroupName="Theme" Margin="0,0,24,0"
+                                         IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.Light}}" />
+                            <RadioButton x:Name="DarkButton" Content="Dark" GroupName="Theme" Margin="0,0,24,0"
+                                         IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.Dark}}" />
+                            <RadioButton x:Name="SystemButton" Content="Same as Windows" GroupName="Theme"
+                                         IsChecked="{Binding Theme, Converter={StaticResource IsEqual}, ConverterParameter={x:Static settings:Theme.System}}" />
+                        </StackPanel>
+                        <CheckBox x:Name="ExplorerBox" Content="Add ICompare to Explorer's right-click menu" IsChecked="{Binding IsInExplorer}" />
+                        <TextBlock Text="{Binding ExplorerText}" Style="{StaticResource Explanation}" />
+                        <CheckBox x:Name="GitBox" Content="Use ICompare for “git difftool” and “git mergetool”"
+                                  IsChecked="{Binding IsGitTool}" IsEnabled="{Binding CanUseGit}" />
+                        <TextBlock Text="{Binding GitText}" Style="{StaticResource Explanation}" />
+                        <TextBlock Text="If you move ICompare.exe to another folder, come back here and turn these on again."
+                                   TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
-            <CheckBox x:Name="AskBox" Content="Ask how to compare after “Compare contents”" Margin="0,20,0,0" IsChecked="{Binding AsksHowToCompare}" />
-            <CheckBox x:Name="UpdateBox" Content="Look for a new version once a day" Margin="0,12,0,0" IsChecked="{Binding Update.IsEnabled}" />
-            <TextBlock Text="{Binding Update.VersionText, Mode=OneTime}" Style="{StaticResource Explanation}" Margin="28,2,0,8" />
-            <DockPanel Margin="28,0,0,0">
-                <Button x:Name="CheckButton" DockPanel.Dock="Left" Content="Check now" Command="{Binding Update.CheckNowCommand}" />
-                <TextBlock x:Name="AnswerText" Text="{Binding Update.Answer}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
-            </DockPanel>
+                        <CheckBox x:Name="AskBox" Content="Ask how to compare after “Compare contents”" Margin="0,20,0,0" IsChecked="{Binding AsksHowToCompare}" />
+                        <CheckBox x:Name="UpdateBox" Content="Look for a new version once a day" Margin="0,12,0,0" IsChecked="{Binding Update.IsEnabled}" />
+                        <TextBlock Text="{Binding Update.VersionText, Mode=OneTime}" Style="{StaticResource Explanation}" Margin="28,2,0,8" />
+                        <DockPanel Margin="28,0,0,0">
+                            <Button x:Name="CheckButton" DockPanel.Dock="Left" Content="Check now" Command="{Binding Update.CheckNowCommand}" />
+                            <TextBlock x:Name="AnswerText" Text="{Binding Update.Answer}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                        </DockPanel>
+                    </StackPanel>
+                </TabItem>
+                <TabItem x:Name="CodeTab" Header="Coloured code">
+                    <StackPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="ColoursBox" Content="Show code in colour" IsChecked="{Binding ColoursCode}" />
+                        <TextBlock Style="{StaticResource Explanation}" Margin="28,2,0,12"
+                                   Text="Comments, keywords, texts and numbers get colours of their own when you compare or merge text files. The background still shows what is different." />
+                        <Border BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                            <controls:CodePreview x:Name="Preview" FileName="example.cs" IsColoured="{Binding ColoursCode}" Text="{x:Static viewModels:SettingsViewModel.CodeExample}" />
+                        </Border>
+                        <TextBlock Text="Files with these names are shown in colour" Margin="0,16,0,6" />
+                        <ListBox x:Name="LanguageList" Height="200" ItemsSource="{x:Static viewModels:SettingsViewModel.CodeLanguages}"
+                                 AutomationProperties.Name="Languages" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Key}" />
+                                    <Setter Property="Padding" Value="8,3" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <TextBlock Text="{Binding Key, Mode=OneTime}" Width="140" />
+                                        <TextBlock Text="{Binding Value, Mode=OneTime}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
 
             <DockPanel Margin="0,24,0,0">
                 <Button DockPanel.Dock="Left" Content="Licences" Click="OnShowLicences" />

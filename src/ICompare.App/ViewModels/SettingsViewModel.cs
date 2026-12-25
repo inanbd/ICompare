@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using ICompare.App.Integration;
 using ICompare.Core.Integration;
 using ICompare.Core.Settings;
+using ICompare.Core.Syntax;
 
 namespace ICompare.App.ViewModels;
 
@@ -22,6 +23,27 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appea
     /// <summary>True to ask how to compare the contents of selected files.</summary>
     [ObservableProperty]
     public partial bool AsksHowToCompare { get; set; } = settings.Read().Contents.IsAsked;
+
+    /// <summary>True to show code in colour.</summary>
+    [ObservableProperty]
+    public partial bool ColoursCode { get; set; } = settings.Read().ColoursCode;
+
+    /// <summary>A few lines that have something in every colour.</summary>
+    public static string CodeExample =>
+        """
+        #nullable enable
+        /// Adds up all prices.
+        [Pure]
+        public decimal GetTotal(Order order)
+        {
+            var rate = order.Country == "DE" ? 0.19m : 0; // Taxes
+            return order.Items.Sum(item => item.Price) * (1 + rate);
+        }
+        """.ReplaceLineEndings("\n");
+
+    /// <summary>The names of all languages that can be shown in colour, and what their files are called.</summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> CodeLanguages { get; } =
+        [.. Languages.All.OrderBy(language => language.Name, StringComparer.OrdinalIgnoreCase).Select(language => KeyValuePair.Create(language.Name, string.Join("  ", language.Endings)))];
 
     [ObservableProperty]
     public partial bool IsInExplorer { get; set; }
@@ -58,11 +80,15 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appea
         }
     }
 
-    partial void OnAsksHowToCompareChanged(bool value)
+    partial void OnAsksHowToCompareChanged(bool value) => Change(all => all with { Contents = all.Contents with { IsAsked = value } });
+
+    partial void OnColoursCodeChanged(bool value) => Change(all => all with { ColoursCode = value });
+
+    private void Change(Func<UserSettings, UserSettings> change)
     {
         try
         {
-            settings.Change(all => all with { Contents = all.Contents with { IsAsked = value } });
+            settings.Change(change);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

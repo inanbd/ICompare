@@ -60,7 +60,7 @@
         <views:FindBar x:Name="FindBar" DockPanel.Dock="Top" Margin="8,0,8,6" DataContext="{Binding Search}" />
 
         <ContentControl Style="{StaticResource RowFrame}">
-            <controls:DiffSurface x:Name="Surface" Editor="{Binding Editor}" Matches="{Binding Search.Matches}"
+            <controls:DiffSurface x:Name="Surface" Editor="{Binding Editor}" Syntax="{Binding Syntax}" Matches="{Binding Search.Matches}"
                                   CopyToLeftCommand="{Binding CopyToLeftCommand}" CopyToRightCommand="{Binding CopyToRightCommand}">
                 <controls:DiffSurface.ContextMenu>
                     <ContextMenu>

@@ -31,6 +31,7 @@ comparisons, settings and the undo history stay as they are. You can turn this o
 
 - Compare two text files side by side, with changed characters highlighted
 - Files of 1 GB and more: only an index is kept in memory
+- Code in colour for about 40 languages, also in files of any size; the settings have a tab to turn it off
 - Type in both files (up to 100 MB each); the differences update with every key
 - Copy differences to either side, one at a time or all at once, with undo and redo
 - Search both files at once, with whole words and regular expressions, and go to any line
