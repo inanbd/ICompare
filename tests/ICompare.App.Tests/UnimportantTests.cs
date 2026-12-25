@@ -157,7 +157,7 @@ public sealed class UnimportantTests(WpfFixture wpf) : WindowTests(wpf)
     [Fact]
     public Task RemembersWhatIsUnimportant() => ShowAsync(async (window, viewModel) =>
     {
-        const string Log = "2025-01-31 start\n\nready\n";
+        const string Log = "2025-01-31 start\nsteady\n\nready\n";
         var first = await CompareAsync(viewModel, Log, Log.Replace("2025", "2026").Replace("\n\n", "\n"), "one.log");
         Assert.Equal("2 differences", first.SummaryText);
         Assert.False(first.IgnoreUnimportant);

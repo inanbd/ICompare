@@ -49,10 +49,11 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
         </html>
         """;
 
-    /// <summary>Counts the pixels that have exactly one of the colours of code.</summary>
+    /// <summary>Counts the pixels that have exactly one of the colours of code, and the same colour to their right.</summary>
     private static int CountColourful(FrameworkElement element)
     {
-        // Large, because the edges of letters have other colours. With ClearType, even those of black ones are colourful.
+        // Large, because the edges of letters have other colours. With ClearType, those of black ones are colourful too, but
+        // only one pixel wide.
         const int scale = 4;
         element.UpdateLayout();
         var colors = DiffColors.For(element);
@@ -61,7 +62,7 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
         bitmap.Render(element);
         var pixels = new int[bitmap.PixelWidth * bitmap.PixelHeight];
         bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
-        return pixels.Count(expected.Contains);
+        return Enumerable.Range(0, pixels.Length - 1).Count(i => pixels[i] == pixels[i + 1] && expected.Contains(pixels[i]));
     }
 
     private async Task<TextCompareViewModel> CompareAsync(MainViewModel viewModel, string left, string leftText, string right, string rightText)
