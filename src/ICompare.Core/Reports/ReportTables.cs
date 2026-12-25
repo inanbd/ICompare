@@ -20,6 +20,9 @@ public static class ReportTables
     /// <summary>Columns of a table can have texts of any length.</summary>
     private const int MaxCellLength = 40;
 
+    /// <summary>How many rows are looked at to find out how wide the columns should be.</summary>
+    private const int MeasuredRows = 2000;
+
     private const string Date = "g";
 
     /// <param name="showsAll">False to leave out what is equal, except for a few lines around each difference.</param>
@@ -56,14 +59,22 @@ public static class ReportTables
     public static ReportTable Create(TableCompareSession session, bool showsAll)
     {
         session = session.CreateSnapshot(showsAll);
-        string[] longest = session.GetLongestCells();
         var columns = session.Diff.Columns;
+        int[] lengths = [.. session.GetLongestCells().Select((cell, i) => Math.Max(cell.Length, GetName(columns[i]).Length))];
+        var rows = ReportRows.Create(session.Rows.RowCount, CreateRow, "rows");
+
+        // A changed cell shows both values, so it is longer than each of them.
+        foreach (var row in rows.Take(MeasuredRows).Where(row => !row.IsWide))
+        {
+            for (int i = 0; i < lengths.Length; i++) lengths[i] = Math.Max(lengths[i], row.Cells[i + 3].Text.Length);
+        }
+
         return new ReportTable(
             [
                 new ReportColumn("", 1), new ReportColumn("Left", 5, IsRight: true), new ReportColumn("Right", 5, IsRight: true),
-                .. columns.Select((column, i) => new ReportColumn(GetName(column), Math.Clamp(Math.Max(longest[i].Length, GetName(column).Length), 3, MaxCellLength))),
+                .. columns.Select((column, i) => new ReportColumn(GetName(column), Math.Clamp(lengths[i], 3, MaxCellLength))),
             ],
-            ReportRows.Create(session.Rows.RowCount, CreateRow, "rows"), IsCode: false, HasNames: true, FixedColumns: 3, Legend);
+            rows, IsCode: false, HasNames: true, FixedColumns: 3, Legend);
 
         ReportRow CreateRow(long index)
         {

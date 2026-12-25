@@ -88,6 +88,7 @@ public sealed class ReportTableTests : IDisposable
             "Id,Name,Price\n3,Plum,4.00\n1,Apple,2.50\n2,Pear,\n", "Id,Name,Price,Stock\n1,Apple,2.50,1\n2,Pear,3.10,2\n4,\"Fig\nblue\",5.00,3\n");
         var table = ReportTables.Create(session, showsAll: true);
         Assert.Equal(["", "Left", "Right", "Id", "Name", "Price", "Stock (only right)"], table.Columns.Select(column => column.Name));
+        Assert.Equal("(empty) → 3.10".Length, table.Columns[5].Length); // So that a change fits in one line.
         string[] rows = Show(table);
         Assert.Contains(rows, row => row.StartsWith("|", StringComparison.Ordinal) && row.Contains("|1|Apple|2.50|"));
         Assert.Contains(rows, row => row.StartsWith("≠|", StringComparison.Ordinal) && row.Contains("|2|Pear|[(empty)] → [3.10]|"));

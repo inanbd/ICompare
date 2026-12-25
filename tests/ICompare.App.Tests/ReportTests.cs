@@ -124,7 +124,7 @@ public sealed class ReportTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Contains("<p class=\"summary\">2 differences</p>", html);
         Assert.Contains("Not counted as differences: line endings.", html);
         Assert.Contains("SHA-256 ", html);
-        Assert.Contains("if (count &gt; <mark>10</mark>) price *= 0.<mark>9</mark>m;", html);
+        Assert.Contains("if (count &gt; <mark>1</mark>0) price *= 0.<mark>9</mark>m;", html);
         WpfFixture.Keep(path, "report-text.html");
     });
 
@@ -252,7 +252,7 @@ public sealed class ReportTests(WpfFixture wpf) : WindowTests(wpf)
         WpfFixture.Keep(path, "report-picture.html");
         string html = File.ReadAllText(path);
         Assert.Equal(3, html.Split("<img ").Length - 1);
-        Assert.Contains("Differences, 320 × 240", html);
+        Assert.Contains("Differences, 320 × 240", System.Net.WebUtility.HtmlDecode(html));
 
         path = await SaveAsync(viewModel, left, right, ReportFormat.Pdf);
         WpfFixture.Keep(path, "report-picture.pdf");

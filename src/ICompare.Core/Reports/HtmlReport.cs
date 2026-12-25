@@ -24,9 +24,10 @@ public static class HtmlReport
         .sides p{margin:0}
         .notes{margin:0 0 12px;padding:0 0 0 18px}
         .legend{margin:0 0 8px;color:var(--quiet);white-space:pre-wrap}
-        .scroll{overflow-x:auto;margin:0 0 20px;border:1px solid var(--line)}
-        table{border-collapse:collapse;width:100%}
-        table.fixed{table-layout:fixed}
+        .scroll{overflow-x:auto;width:fit-content;max-width:100%;margin:0 0 20px;border:1px solid var(--line)}
+        .scroll:has(.fixed){width:auto}
+        table{border-collapse:collapse}
+        table.fixed{table-layout:fixed;width:100%}
         td,th{padding:1px 8px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}
         table:not(.fixed) td,table:not(.fixed) th{white-space:pre;overflow-wrap:normal}
         th{padding:5px 8px;font-weight:600;border-bottom:1px solid var(--line);background:var(--note)}
