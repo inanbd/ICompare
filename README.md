@@ -182,6 +182,22 @@ either; ICompare then remembers the date of everything that it has uploaded itse
 - Undo and redo, find and replace, and all file sizes and encodings as in text comparisons
 - A result with open conflicts can be saved too, with the same conflict markers that Git uses
 
+### Automatic synchronising
+
+- *Synchronise automatically…* in the *Synchronise* menu of two folders: a nightly backup, an upload every hour, or on
+  some days of the week. The folders get a name, and are on the start page with their filters and other options
+- It runs without a window, also when ICompare is closed, as long as you are signed in to Windows. If the computer was
+  off at that time, it runs later
+- The start page shows what was done the last time, starts it at any time, and keeps a log of the last 100 times with
+  every file that was copied, replaced or deleted
+- If something went wrong, Windows shows a message that leads to the log
+- From a script, with the name of the comparison: `ICompare.exe --sync "Nightly backup"`
+
+Nobody is there to look at a preview, so it is more careful than usual. It does nothing at all if a folder cannot be read,
+if the side that should be mirrored is empty, or if more files would be deleted or replaced by older ones than you allow.
+The old versions are kept for seven days, and *Undo history* takes back what it has done. For servers, it uses the
+passwords that you have saved.
+
 ### Reports
 
 - Save any comparison as a web page (HTML) or as a PDF, or print it: the printer button at the top right, or `Ctrl+P`
@@ -250,17 +266,20 @@ ICompare.exe left-folder sftp://name@server/folder
 ICompare.exe left-folder s3://bucket/folder
 ICompare.exe --contents left-folder right-folder
 ICompare.exe --merge left.txt base.txt right.txt result.txt
+ICompare.exe --sync "Nightly backup" --preview
 ICompare.exe --enable explorer
 ICompare.exe --disable git
 ```
 
 `--contents` reads all files in the folders instead of relying on size and date. `--merge` ends with code 0 if the
-result was saved without open conflicts, and with 1 otherwise. `--help` lists all options.
+result was saved without open conflicts, and with 1 otherwise. `--sync` ends with 0 if everything is up to date, with 1 if
+some files could not be copied or deleted, and with 2 if nothing was done; with `--preview` it only lists what it would do.
+Windows does not wait for programs that have windows, so write `start /wait ICompare.exe --sync …` at a prompt to see the
+result. In batch files that is not needed. `--help` lists all options.
 
 ## Roadmap
 
 1. Pages of PDF files as pictures, to see what else has changed
-2. Folders in the cloud
 
 ## Building
 

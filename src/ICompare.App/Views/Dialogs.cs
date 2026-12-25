@@ -101,6 +101,7 @@ internal sealed class Dialogs : IDialogs
         {
             UndoHistoryViewModel => new UndoWindow(),
             CredentialViewModel => new CredentialWindow(),
+            SyncLogViewModel => new SyncLogWindow(),
             _ => new QuestionWindow(),
         };
         window.DataContext = question;

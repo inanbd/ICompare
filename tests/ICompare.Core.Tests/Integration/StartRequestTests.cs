@@ -39,6 +39,18 @@ public class StartRequestTests
     }
 
     [Fact]
+    public void UnderstandsJobs()
+    {
+        Assert.Equal(new StartRequest(StartAction.Sync, Name: "Nightly backup"), StartRequest.Parse(["--sync", " Nightly backup "]));
+        Assert.Equal(new StartRequest(StartAction.Sync, Name: "a", IsPreview: true), StartRequest.Parse(["--sync", "a", "--preview"]));
+        Assert.Equal(new StartRequest(StartAction.Sync, Name: "a", IsScheduled: true), StartRequest.Parse(["--sync", "a", "--scheduled"]));
+        Assert.Equal(new StartRequest(StartAction.ShowSyncLog, Name: "a"), StartRequest.Parse(["--sync-log", "a"]));
+        Assert.Equal(new StartRequest(StartAction.ShowSyncNotice, Name: "a"), StartRequest.Parse(["--sync-notice", "a"]));
+        Assert.True(StartRequest.Parse(["--sync-log", "a"]).ConcernsWindow);
+        Assert.False(StartRequest.Parse([]).ConcernsWindow);
+    }
+
+    [Fact]
     public void UnderstandsMerges()
     {
         var request = new StartRequest(StartAction.Merge, Full("l"), Full("r"), Base: Full("b"));
@@ -56,6 +68,10 @@ public class StartRequestTests
     [InlineData("--add", "a", "b")]
     [InlineData("--enable", "word")]
     [InlineData("--unknown")]
+    [InlineData("--sync")]
+    [InlineData("--sync", " ")]
+    [InlineData("--sync", "a", "b")]
+    [InlineData("--sync", "a", "--preview", "b")]
     [InlineData("a\0b")]
     public void ExplainsMistakes(params string[] args)
     {

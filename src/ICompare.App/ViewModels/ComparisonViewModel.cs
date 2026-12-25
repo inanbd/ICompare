@@ -58,6 +58,11 @@ public interface ITabs
     /// <returns>What is saved now, or null if the user does not want to.</returns>
     SavedComparison? Save(SavedComparison comparison, bool isNew);
 
+    /// <summary>Asks how and when to synchronise folders without a window, and saves the comparison with it.</summary>
+    /// <param name="isNew">True if the name is only a suggestion.</param>
+    /// <returns>What was saved, or null if the user gave up.</returns>
+    SavedComparison? SaveJob(SavedComparison comparison, bool isNew);
+
     /// <summary>Puts a tab of another kind in the place of this one. Keeps the paths.</summary>
     /// <param name="isChosen">True if the user wants this kind, whatever the files contain.</param>
     /// <returns>The new tab, or null if the old one has been closed.</returns>
@@ -270,7 +275,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     /// <summary>Adds the options of this tab to a comparison that will be saved.</summary>
     protected virtual SavedComparison AddOptions(SavedComparison comparison) => comparison;
 
-    private SavedComparison CreateSaved() => AddOptions(new SavedComparison("", CreateHistoryEntry() with { LastUsedUtc = DateTime.UtcNow }));
+    protected SavedComparison CreateSaved() => AddOptions(new SavedComparison("", CreateHistoryEntry() with { LastUsedUtc = DateTime.UtcNow }));
 
     /// <summary>Keeps the paths and options on the start page. What the user changes later is only kept when they save again.</summary>
     [RelayCommand(CanExecute = nameof(CanSaveComparison))]
@@ -281,7 +286,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         ShowNotice($"Saved as “{saved.Name}”");
     }
 
-    private bool CanSaveComparison() => LeftPath.Length > 0 && RightPath.Length > 0 && !NoFile.Is(LeftPath) && !NoFile.Is(RightPath);
+    protected bool CanSaveComparison() => LeftPath.Length > 0 && RightPath.Length > 0 && !NoFile.Is(LeftPath) && !NoFile.Is(RightPath);
 
     /// <summary>Checks again which commands are possible.</summary>
     protected virtual void UpdateCommands()

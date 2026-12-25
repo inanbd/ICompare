@@ -41,6 +41,8 @@
                     <Separator />
                     <MenuItem Header="Mirror to right: make right exactly like left" Command="{Binding SynchronizeCommand}" CommandParameter="{x:Static folders:SyncMode.MirrorToRight}" />
                     <MenuItem Header="Mirror to left: make left exactly like right" Command="{Binding SynchronizeCommand}" CommandParameter="{x:Static folders:SyncMode.MirrorToLeft}" />
+                    <Separator />
+                    <MenuItem x:Name="AutomateItem" Header="Synchronise automatically…" Command="{Binding AutomateCommand}" />
                 </MenuItem>
             </Menu>
             <StackPanel Orientation="Horizontal">

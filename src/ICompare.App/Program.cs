@@ -56,7 +56,18 @@ internal static class Program
                 case StartAction.Uninstall:
                     if (menu.IsEnabled) menu.Disable();
                     if (git.GetStatusAsync().GetAwaiter().GetResult().IsEnabled) git.DisableAsync().GetAwaiter().GetResult();
+                    new WindowsTasks(Environment.ProcessPath!).RemoveAll();
                     return 0;
+
+                case StartAction.Sync:
+                    using (MarkAsRunning()) return SyncProgram.Run(request);
+
+                case StartAction.ShowSyncNotice:
+                    bool isClicked;
+                    using (MarkAsRunning()) isClicked = SyncNotice.Show(request.Name);
+                    if (!isClicked) return 0;
+                    request = new StartRequest(StartAction.ShowSyncLog, Name: request.Name);
+                    break;
 
                 case StartAction.SelectLeft: menu.SelectLeft(request.Left); return 0;
                 case StartAction.CompareToLeft: request = new StartRequest(StartAction.Open, menu.LeftPath ?? "", request.Left); break;
@@ -86,7 +97,7 @@ internal static class Program
     {
         string name = WindowChannel.DefaultName;
         var channel = WindowChannel.TryOpen(name);
-        if (request.Left.Length + request.Right.Length > 0)
+        if (request.ConcernsWindow)
         {
             try
             {
@@ -114,6 +125,7 @@ internal static class Program
         // Not before the app runs, because work in the background could not come back to this thread yet.
         app.Startup += (_, _) => app.ShowMainWindow(request, channel);
         using var running = MarkAsRunning();
+        SyncNotice.CloseAll();
         int result = app.Run();
         _successor = app.Installation.Successor;
         return result;

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ICompare.Core.Automation;
 using ICompare.Core.Settings;
 
 namespace ICompare.App.ViewModels;
@@ -33,7 +34,8 @@ public sealed record StartChoice(string Name, string Detail, string Glyph, TabKi
 /// <summary>A comparison in the list of the start page.</summary>
 /// <param name="Group">The heading that it is under.</param>
 /// <param name="Saved">What the user has saved with a name, or null for what was only opened before.</param>
-public sealed record HistoryItem(HistoryEntry Entry, string Group, SavedComparison? Saved = null)
+/// <param name="LastRun">The last time that it was synchronised without a window, or null.</param>
+public sealed record HistoryItem(HistoryEntry Entry, string Group, SavedComparison? Saved = null, SyncRun? LastRun = null)
 {
     // The list can come from another version, with kinds that this one does not know.
     public TabKind Kind { get; } = Enum.TryParse(Entry.Kind, out TabKind kind) && Enum.IsDefined(kind) && kind != TabKind.Home ? kind : TabKind.Text;
@@ -41,6 +43,16 @@ public sealed record HistoryItem(HistoryEntry Entry, string Group, SavedComparis
     public string Title => Saved?.Name ?? ComparisonViewModel.Describe(Kind, Entry.Left, Entry.Right, Entry.Output);
 
     public string Glyph => HomeViewModel.MainChoices.Concat(HomeViewModel.OtherChoices).First(choice => choice.Kind == Kind).Glyph;
+
+    public bool HasJob => Saved?.Sync is not null;
+
+    /// <summary>True if the user should look at what has happened.</summary>
+    public bool HasSyncProblem => HasJob && LastRun?.HasProblem == true;
+
+    /// <summary>What is done without a window, and when.</summary>
+    public string SyncText => Saved?.Sync is { } job ? $"{SyncJob.Describe(job.Mode)}, {SyncTexts.Describe(job.Schedule)}" : "";
+
+    public string LastRunText => HasJob ? SyncTexts.Describe(LastRun) : "";
 
     public string LastUsed => $"Last opened {Entry.LastUsedUtc.ToLocalTime():g}";
 
@@ -53,8 +65,11 @@ public sealed record HistoryItem(HistoryEntry Entry, string Group, SavedComparis
 }
 
 /// <summary>The page of a new tab: what was saved or compared before, and all that can be compared.</summary>
-public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History history, SavedComparisons savedComparisons) : ComparisonViewModel(dialogs, tabs)
+public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History history, SyncJobs savedComparisons) : ComparisonViewModel(dialogs, tabs)
 {
+    /// <summary>How often to look what a job is doing.</summary>
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromMilliseconds(500);
+
     public static IReadOnlyList<StartChoice> MainChoices { get; } =
     [
         new("Folder compare", "What differs in two folders", "\uE8B7", TabKind.Folders),
@@ -70,15 +85,16 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
         new("Document compare", "Word, PDF", "\uEA90", TabKind.Document),
         new("Hex compare", "The bytes of any file", "\uE943", TabKind.Hex),
         new("Archive compare", "ZIP, 7z", "\uF012", TabKind.Folders, StartStep.PickArchive),
-        new("Server compare", "SFTP, Windows shares", "\uE968", TabKind.Folders, StartStep.PickOnServer),
+        new("Server compare", "SFTP, FTP, S3 and others", "\uE968", TabKind.Folders, StartStep.PickOnServer),
     ];
 
     /// <summary>What was saved or compared before, as far as it fits to the search.</summary>
     public ObservableCollection<HistoryItem> Items { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelection), nameof(HasSavedSelection), nameof(HasRecentSelection))]
-    [NotifyCanExecuteChangedFor(nameof(OpenCommand), nameof(EditCommand), nameof(RemoveCommand), nameof(NameCommand), nameof(RenameCommand))]
+    [NotifyPropertyChangedFor(nameof(HasSelection), nameof(HasSavedSelection), nameof(HasRecentSelection), nameof(HasSavedFolders), nameof(HasJob))]
+    [NotifyCanExecuteChangedFor(nameof(OpenCommand), nameof(EditCommand), nameof(RemoveCommand), nameof(NameCommand), nameof(RenameCommand),
+        nameof(AutomateCommand), nameof(StopAutomationCommand), nameof(RunJobCommand), nameof(ShowLogCommand))]
     public partial HistoryItem? Selected { get; set; }
 
     [ObservableProperty]
@@ -96,6 +112,12 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
 
     /// <summary>True if a comparison with a name is selected.</summary>
     public bool HasSavedSelection => Selected is { Saved: not null };
+
+    /// <summary>True if folders with a name are selected, so that they can be synchronised without a window.</summary>
+    public bool HasSavedFolders => Selected is { Saved: not null, Kind: TabKind.Folders };
+
+    /// <summary>True if that is already the case.</summary>
+    public bool HasJob => Selected?.HasJob == true;
 
     public bool HasRecentSelection => Selected is { Saved: null };
 
@@ -200,12 +222,52 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
         if (Change(() => savedComparisons.Rename(name, newName))) Selected = Items.FirstOrDefault(item => item.Saved?.Name == newName) ?? Selected;
     }
 
+    /// <summary>Lets the user choose how and when to synchronise the folders without a window.</summary>
+    [RelayCommand(CanExecute = nameof(HasSavedFolders))]
+    private void Automate()
+    {
+        if (Tabs.SaveJob(Selected!.Saved!, isNew: false) is not null) Refresh();
+    }
+
+    /// <summary>Only compares the folders again, when somebody opens them.</summary>
+    [RelayCommand(CanExecute = nameof(HasJob))]
+    private void StopAutomation()
+    {
+        var saved = Selected!.Saved!;
+        if (Dialogs.Confirm($"“{saved.Name}” stays on the start page, but does nothing on its own any more. Its logs are deleted.", "Stop synchronising automatically?")) Change(() => savedComparisons.SetJob(saved, null));
+    }
+
+    /// <summary>Does what is done at the right time already now, in the same way.</summary>
+    [RelayCommand(CanExecute = nameof(HasJob))]
+    private async Task RunJobAsync()
+    {
+        try
+        {
+            var work = savedComparisons.RunAsync(Selected!.Saved!.Sync!);
+            while (await Task.WhenAny(work, Task.Delay(RefreshInterval)) != work) Refresh();
+            await work;
+        }
+        catch (IOException e)
+        {
+            Dialogs.ShowError(e.Message);
+        }
+
+        Refresh();
+    }
+
+    [RelayCommand(CanExecute = nameof(HasJob))]
+    private void ShowLog()
+    {
+        Dialogs.Ask(new SyncLogViewModel(savedComparisons.Logs, Dialogs, Selected!.Saved!.Sync!.Id, Selected.Saved.Name));
+        Refresh();
+    }
+
     /// <summary>Takes the selected comparison off the list. The files stay as they are.</summary>
     [RelayCommand(CanExecute = nameof(HasSelection))]
     private void Remove()
     {
         int index = Items.IndexOf(Selected!);
-        if (Selected!.Saved is { } saved && !Dialogs.Confirm($"Delete the saved comparison “{saved.Name}”? Your files and folders are not touched.", "Delete")) return;
+        if (Selected!.Saved is { } saved && !Dialogs.Confirm($"Delete the saved comparison “{saved.Name}”?{(saved.Sync is null ? "" : " It will not be synchronised any more.")} Your files and folders are not touched.", "Delete")) return;
         if (!Change(() =>
         {
             if (Selected.Saved is null) history.Remove(Selected.Entry);
@@ -240,7 +302,13 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
     {
         var today = DateTime.Now.Date;
         var recent = history.Read();
-        List<HistoryItem> saved = [.. savedComparisons.Read().Select(comparison => new HistoryItem(GetLastUse(comparison.Comparison, recent), "Saved", comparison))];
+        var comparisons = savedComparisons.Read();
+        var runs = comparisons.Any(comparison => comparison.Sync is not null) ? savedComparisons.Logs.Read().DistinctBy(run => run.Job).ToDictionary(run => run.Job) : [];
+        List<HistoryItem> saved =
+        [
+            .. comparisons.Select(comparison => new HistoryItem(
+                GetLastUse(comparison.Comparison, recent), "Saved", comparison, comparison.Sync is null ? null : runs.GetValueOrDefault(comparison.Sync.Id))),
+        ];
 
         // What has a name is not listed twice.
         List<HistoryItem> all = [.. saved, .. recent.Where(entry => !saved.Exists(item => item.Entry.IsSame(entry))).Select(entry => new HistoryItem(entry, GetGroup(entry, today)))];

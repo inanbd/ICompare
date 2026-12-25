@@ -14,6 +14,12 @@ public enum StartAction
     /// <summary>Synchronise the folders of a saved comparison without a window. The exit code tells how it went.</summary>
     Sync,
 
+    /// <summary>Show in the window what a job has done.</summary>
+    ShowSyncLog,
+
+    /// <summary>Tell the user that a job had a problem, without a window.</summary>
+    ShowSyncNotice,
+
     /// <summary>Compare a path with the next one that is added. Explorer starts the program once for every selected item.</summary>
     Add,
 
@@ -52,6 +58,8 @@ public sealed record StartRequest(
     public const string ContentsOption = "--contents";
     public const string MergeOption = "--merge";
     public const string SyncOption = "--sync";
+    public const string SyncLogOption = "--sync-log";
+    public const string SyncNoticeOption = "--sync-notice";
     public const string PreviewOption = "--preview";
     public const string ScheduledOption = "--scheduled";
     public const string UninstallOption = "--uninstall";
@@ -81,10 +89,17 @@ public sealed record StartRequest(
         ICompare.exe --add path
             Used by the right-click menu.
 
+        ICompare.exe --sync-log job
+        ICompare.exe --sync-notice job
+            Used if a scheduled job had a problem.
+
         ICompare.exe --uninstall
             Used by the uninstaller. Takes this copy out of the right-click menu, out of the settings of Git, and out of
             the scheduled tasks of Windows.
         """;
+
+    /// <summary>True if there is something to do for a window that is open already.</summary>
+    public bool ConcernsWindow => Left.Length + Right.Length > 0 || Action == StartAction.ShowSyncLog;
 
     public static StartRequest Parse(IReadOnlyList<string> args)
     {
@@ -124,6 +139,8 @@ public sealed record StartRequest(
         return (option, args[1]) switch
         {
             (AddOption, var path) => new StartRequest(StartAction.Add, GetFullPath(path)),
+            (SyncLogOption, var job) => new StartRequest(StartAction.ShowSyncLog, Name: job),
+            (SyncNoticeOption, var job) => new StartRequest(StartAction.ShowSyncNotice, Name: job),
             (SelectLeftOption, var path) => new StartRequest(StartAction.SelectLeft, GetFullPath(path)),
             (CompareToLeftOption, var path) => new StartRequest(StartAction.CompareToLeft, GetFullPath(path)),
             ("--enable", "explorer") => new StartRequest(StartAction.EnableExplorer),

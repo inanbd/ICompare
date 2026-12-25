@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
+using ICompare.Core.Automation;
 using ICompare.Core.Editing;
 using ICompare.Core.Folders;
 using ICompare.Core.Integration;
@@ -23,7 +24,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     private readonly IDialogs _dialogs;
     private readonly IRecycleBin _recycleBin;
     private readonly History _history;
-    private readonly SavedComparisons _saved;
+    private readonly SyncJobs _saved;
     private readonly UndoStore _undo;
     private readonly SettingsFile _settings;
 
@@ -36,7 +37,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     // The tab that waits for a second item, and since when.
     private (ComparisonViewModel Tab, string Path, long Time)? _added;
 
-    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history, SavedComparisons saved, UndoStore undo, SettingsFile settings, UpdateViewModel update)
+    public MainViewModel(IDialogs dialogs, IRecycleBin recycleBin, History history, SyncJobs saved, UndoStore undo, SettingsFile settings, UpdateViewModel update)
     {
         Update = update;
         update.ConfirmClosing = ConfirmCloseAllAsync;
@@ -71,7 +72,11 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     /// <summary>Does what the command line asks for, as far as it concerns the window.</summary>
     public void Start(StartRequest request)
     {
-        if (request.Action == StartAction.Add)
+        if (request.Action == StartAction.ShowSyncLog)
+        {
+            ShowSyncLog(request.Name);
+        }
+        else if (request.Action == StartAction.Add)
         {
             Add(request.Left);
         }
@@ -161,6 +166,36 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
             _dialogs.ShowError(e.Message);
             return null;
         }
+    }
+
+    public SavedComparison? SaveJob(SavedComparison comparison, bool isNew)
+    {
+        var all = _saved.Read();
+        var job = isNew ? null : all.FirstOrDefault(other => SavedComparisons.AreEqual(other.Name, comparison.Name))?.Sync;
+        var question = new SyncViewModel(_dialogs, comparison with { Sync = job }, [.. all.Select(other => other.Name)], isNew, CanChange, _saved.GetCommandLine);
+        if (!_dialogs.Ask(question)) return null;
+        var named = comparison with { Name = question.Name.Trim(), Sync = question.GetJob() };
+        try
+        {
+            _saved.Save(named);
+            return named;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _dialogs.ShowError(e.Message);
+            return null;
+        }
+
+        // Asking a server can take a while, and it has no archives most of the time.
+        bool CanChange(CompareSide side) => (side == CompareSide.Left ? comparison.Comparison.Left : comparison.Comparison.Right) is var path && (ServerPath.Is(path) || !File.Exists(path));
+    }
+
+    /// <summary>Shows what a job has done, because the user has clicked on a message about it.</summary>
+    private void ShowSyncLog(string job)
+    {
+        if (!Guid.TryParse(job, out var id)) return;
+        var run = _saved.Logs.Read().FirstOrDefault(run => run.Job == id);
+        if (run is not null) _dialogs.Ask(new SyncLogViewModel(_saved.Logs, _dialogs, id, _saved.Read().FirstOrDefault(saved => saved.Sync?.Id == id)?.Name ?? run.Name));
     }
 
     public ComparisonViewModel? Replace(ComparisonViewModel tab, TabKind kind, bool isChosen = false)

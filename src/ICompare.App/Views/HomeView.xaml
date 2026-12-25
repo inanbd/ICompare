@@ -138,8 +138,18 @@
                                     </StackPanel>
                                 </DockPanel.ToolTip>
                                 <TextBlock Text="{Binding Glyph, Mode=OneTime}" FontFamily="{StaticResource IconFont}" FontSize="14" Width="24" VerticalAlignment="Center" />
+                                <TextBlock x:Name="SyncGlyph" DockPanel.Dock="Right" Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"
+                                           ToolTip="{Binding SyncText, Mode=OneTime}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Visibility="{Binding HasJob, Mode=OneTime, Converter={StaticResource BoolToVisibility}}" />
                                 <TextBlock Text="{Binding Title, Mode=OneTime}" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasSyncProblem, Mode=OneTime}" Value="True">
+                                    <Setter TargetName="SyncGlyph" Property="Text" Value="&#xE7BA;" />
+                                    <Setter TargetName="SyncGlyph" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    <Setter TargetName="SyncGlyph" Property="ToolTip" Value="{Binding LastRunText, Mode=OneTime}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                     <ListBox.ContextMenu>
@@ -151,6 +161,10 @@
                             <MenuItem Header="Take off the list" InputGestureText="Del" Command="{Binding RemoveCommand}" Visibility="{Binding HasRecentSelection, Converter={StaticResource BoolToVisibility}}" />
                             <MenuItem Header="Rename…" InputGestureText="F2" Command="{Binding RenameCommand}" Visibility="{Binding HasSavedSelection, Converter={StaticResource BoolToVisibility}}" />
                             <MenuItem Header="Delete…" InputGestureText="Del" Command="{Binding RemoveCommand}" Visibility="{Binding HasSavedSelection, Converter={StaticResource BoolToVisibility}}" />
+                            <Separator Visibility="{Binding HasSavedFolders, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="Synchronise automatically…" Command="{Binding AutomateCommand}" Visibility="{Binding HasSavedFolders, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="Synchronise now" Command="{Binding RunJobCommand}" Visibility="{Binding HasJob, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="Show the log" Command="{Binding ShowLogCommand}" Visibility="{Binding HasJob, Converter={StaticResource BoolToVisibility}}" />
                             <Separator />
                             <MenuItem Header="Clear the recent comparisons…" Command="{Binding ClearCommand}" />
                         </ContextMenu>
@@ -184,14 +198,60 @@
                         <TextBlock Grid.Row="1" Text="{Binding Selected.Entry.Right}" Style="{StaticResource PathText}" />
                     </Grid>
                     <TextBlock Text="{Binding Selected.LastUsed}" Margin="0,6,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <Button Content="Open" MinWidth="110" Style="{DynamicResource AccentButtonStyle}" Command="{Binding OpenCommand}" />
-                        <Button Content="Edit" MinWidth="110" Margin="8,0,0,0" ToolTip="Change the paths before comparing" Command="{Binding EditCommand}" />
-                        <Button x:Name="NameButton" Content="Save…" MinWidth="110" Margin="8,0,0,0" ToolTip="Give this comparison a name, so that it stays in the list" Command="{Binding NameCommand}"
+                    <WrapPanel Margin="0,6,0,0">
+                        <Button Content="Open" MinWidth="110" Margin="0,6,0,0" Style="{DynamicResource AccentButtonStyle}" Command="{Binding OpenCommand}" />
+                        <Button Content="Edit" MinWidth="110" Margin="8,6,0,0" ToolTip="Change the paths before comparing" Command="{Binding EditCommand}" />
+                        <Button x:Name="NameButton" Content="Save…" MinWidth="110" Margin="8,6,0,0" ToolTip="Give this comparison a name, so that it stays in the list" Command="{Binding NameCommand}"
                                 Visibility="{Binding HasRecentSelection, Converter={StaticResource BoolToVisibility}}" />
-                        <Button x:Name="RenameButton" Content="Rename…" MinWidth="110" Margin="8,0,0,0" Command="{Binding RenameCommand}"
+                        <Button x:Name="RenameButton" Content="Rename…" MinWidth="110" Margin="8,6,0,0" Command="{Binding RenameCommand}"
                                 Visibility="{Binding HasSavedSelection, Converter={StaticResource BoolToVisibility}}" />
-                    </StackPanel>
+                        <Button x:Name="AutomateButton" Content="Synchronise automatically…" Margin="8,6,0,0" Command="{Binding AutomateCommand}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding HasSavedFolders}" Value="True" />
+                                                <Condition Binding="{Binding HasJob}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </WrapPanel>
+
+                    <!-- What it does on its own -->
+                    <Border x:Name="JobPanel" Margin="0,16,0,0" Padding="14,10,14,14" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            Background="{DynamicResource SubtleFillColorSecondaryBrush}" Visibility="{Binding HasJob, Converter={StaticResource BoolToVisibility}}">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left" Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="16" Margin="0,3,12,0"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <StackPanel>
+                                <TextBlock x:Name="JobText" Text="{Binding Selected.SyncText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock x:Name="LastRunText" Text="{Binding Selected.LastRunText}" Margin="0,4,0,0" TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Selected.HasSyncProblem}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <WrapPanel Margin="0,4,0,0">
+                                    <Button x:Name="RunButton" Content="Synchronise now" MinWidth="110" Margin="0,6,8,0" Command="{Binding RunJobCommand}" />
+                                    <Button x:Name="ChangeButton" Content="Change…" MinWidth="90" Margin="0,6,8,0" Command="{Binding AutomateCommand}" />
+                                    <Button x:Name="LogButton" Content="Show the log" MinWidth="110" Margin="0,6,8,0" Command="{Binding ShowLogCommand}" />
+                                    <Button x:Name="StopButton" Content="Remove…" MinWidth="90" Margin="0,6,0,0" ToolTip="Do nothing automatically any more" Command="{Binding StopAutomationCommand}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
                 </StackPanel>
             </DockPanel>
 

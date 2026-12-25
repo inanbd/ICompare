@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
+using ICompare.Core.Automation;
 using ICompare.Core.Folders;
 using ICompare.Core.Integration;
 using ICompare.Core.Servers;
@@ -28,7 +29,8 @@ public partial class App : Application
         var version = UpdateViewModel.RunningVersion;
         var source = ReleaseSource.Create(version);
         var update = new UpdateViewModel(dialogs, source, new UpdateCheck(source, version, SettingsFile.Default), Installation);
-        var viewModel = new MainViewModel(dialogs, new RecycleBin(), History.Default, SavedComparisons.Default, UndoStore.Default, SettingsFile.Default, update);
+        var jobs = new SyncJobs(SavedComparisons.Default, new WindowsTasks(Environment.ProcessPath!), SyncLogs.Default);
+        var viewModel = new MainViewModel(dialogs, new RecycleBin(), History.Default, jobs, UndoStore.Default, SettingsFile.Default, update);
         MainWindow = new MainWindow { DataContext = viewModel };
 
         // It has to fit on small screens.
@@ -46,6 +48,7 @@ public partial class App : Application
         update.Watch(closing.Token);
         Installation.CleanUp();
         _ = Task.Run(UndoStore.Default.RemoveOld);
+        _ = Task.Run(jobs.Repair);
     }
 
     private async void Receive(WindowChannel channel, MainViewModel viewModel) => await channel.ReceiveAsync(request =>

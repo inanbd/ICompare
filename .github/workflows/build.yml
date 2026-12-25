@@ -110,6 +110,17 @@ jobs:
       - name: Test the published app with Explorer and Git
         run: tools/test-integration.ps1 -App publish/program/ICompare.exe
 
+      - name: Test the published app with the Task Scheduler
+        run: tools/test-sync.ps1 -App publish/program/ICompare.exe -Screenshots sync
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sync-screenshots
+          path: sync
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Install, start and remove it
         run: tools/test-installer.ps1 -Release publish -Version 0.0.0
 

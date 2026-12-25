@@ -8,6 +8,7 @@ using ICompare.App.Integration;
 using ICompare.App.ViewModels;
 using ICompare.App.Views;
 using ICompare.Core;
+using ICompare.Core.Automation;
 using ICompare.Core.Folders;
 using ICompare.Core.Settings;
 using ICompare.Core.Tests.Updates;
@@ -25,6 +26,7 @@ public abstract class WindowTests : IDisposable
         _wpf = wpf;
         History = new History(Path.Combine(Folder, "settings", "history.json"));
         Saved = new SavedComparisons(Path.Combine(Folder, "settings", "saved.json"));
+        Logs = new SyncLogs(Path.Combine(Folder, "settings", "logs"));
         Undo = new UndoStore(Path.Combine(Folder, "settings", "undo"));
         Settings = new SettingsFile(Path.Combine(Folder, "settings", "settings.json"));
         Update = CreateUpdate("1.0.0", Installation);
@@ -38,6 +40,11 @@ public abstract class WindowTests : IDisposable
     private protected History History { get; }
 
     private protected SavedComparisons Saved { get; }
+
+    /// <summary>What Windows would start at the right time.</summary>
+    private protected FakeTasks Tasks { get; } = new();
+
+    private protected SyncLogs Logs { get; }
 
     private protected UndoStore Undo { get; }
 
@@ -73,7 +80,7 @@ public abstract class WindowTests : IDisposable
     /// <summary>Opens the main window and closes it after the test.</summary>
     private protected Task ShowAsync(Func<MainWindow, MainViewModel, Task> test) => RunAsync(async () =>
     {
-        var viewModel = new MainViewModel(Dialogs, new RecycleBin(), History, Saved, Undo, Settings, Update);
+        var viewModel = new MainViewModel(Dialogs, new RecycleBin(), History, new SyncJobs(Saved, Tasks, Logs), Undo, Settings, Update);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
         try

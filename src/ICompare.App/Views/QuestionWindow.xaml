@@ -121,6 +121,75 @@
             </StackPanel>
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type viewModels:SyncViewModel}">
+            <StackPanel>
+                <StackPanel.Resources>
+                    <Style x:Key="Heading" TargetType="TextBlock">
+                        <Setter Property="FontWeight" Value="SemiBold" />
+                        <Setter Property="Margin" Value="0,16,0,6" />
+                    </Style>
+                    <Style x:Key="Hint" TargetType="TextBlock">
+                        <Setter Property="FontSize" Value="12" />
+                        <Setter Property="Margin" Value="0,6,0,0" />
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Style>
+                </StackPanel.Resources>
+
+                <StackPanel Visibility="{Binding IsNew, Mode=OneTime, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Name" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <TextBox x:Name="NameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="200" AutomationProperties.Name="Name" />
+                </StackPanel>
+
+                <TextBlock Text="What" Style="{StaticResource Heading}" />
+                <ComboBox x:Name="ModeBox" ItemsSource="{Binding Modes, Mode=OneTime}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Mode}"
+                          HorizontalAlignment="Stretch" AutomationProperties.Name="What" Loaded="OnInputLoaded" />
+                <StackPanel Visibility="{Binding CanLose, Converter={StaticResource BoolToVisibility}}" Margin="0,10,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Do nothing if more than" VerticalAlignment="Center" />
+                        <TextBox x:Name="LimitBox" Text="{Binding MaxLost, UpdateSourceTrigger=PropertyChanged}" Width="70" Margin="8,0" VerticalContentAlignment="Center"
+                                 AutomationProperties.Name="How many files may be deleted or replaced by older ones" />
+                        <TextBlock Text="files would be lost" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="These are files that would be deleted, or replaced by an older version. Mostly it means that something is wrong with the other side." Style="{StaticResource Hint}" />
+                </StackPanel>
+                <CheckBox x:Name="KeepBox" Content="{x:Static viewModels:SyncViewModel.KeepText}" IsChecked="{Binding KeepsOldVersions}" Margin="0,6,0,0" />
+
+                <TextBlock Text="When" Style="{StaticResource Heading}" Margin="0,12,0,6" />
+                <StackPanel Orientation="Horizontal">
+                    <ComboBox x:Name="RhythmBox" ItemsSource="{Binding Rhythms, Mode=OneTime}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Rhythm}"
+                              Width="210" AutomationProperties.Name="When" />
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding HasTime, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="at" Margin="10,0" VerticalAlignment="Center" />
+                        <TextBox x:Name="TimeBox" Text="{Binding Time, UpdateSourceTrigger=PropertyChanged}" Width="100" VerticalContentAlignment="Center" AutomationProperties.Name="Time of day" />
+                    </StackPanel>
+                </StackPanel>
+                <ItemsControl x:Name="DayList" ItemsSource="{Binding Days, Mode=OneTime}" Focusable="False" Margin="0,8,0,0" Visibility="{Binding HasDays, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type viewModels:SyncDay}">
+                            <ToggleButton Content="{Binding ShortName, Mode=OneTime}" IsChecked="{Binding IsChosen}" AutomationProperties.Name="{Binding Name, Mode=OneTime}"
+                                          Padding="0,5" Margin="0,0,4,0" HorizontalAlignment="Stretch" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="It also works if ICompare is closed, as long as you are signed in to Windows. If the computer is off at that time, it is done later." Style="{StaticResource Hint}"
+                           Visibility="{Binding IsScheduled, Converter={StaticResource BoolToVisibility}}" />
+
+                <TextBlock Text="From a script" Style="{StaticResource Heading}" />
+                <DockPanel>
+                    <Button x:Name="CopyButton" DockPanel.Dock="Right" Content="Copy" Margin="8,0,0,0" Command="{Binding CopyCommandLineCommand}" />
+                    <TextBox x:Name="CommandBox" Text="{Binding CommandLine, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" VerticalContentAlignment="Center" AutomationProperties.Name="Command line" />
+                </DockPanel>
+                <TextBlock x:Name="MistakeText" Text="{Binding Mistake}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,14,0,0"
+                           Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type viewModels:ReportViewModel}">
             <StackPanel>
                 <StackPanel.Resources>

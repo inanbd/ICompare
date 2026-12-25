@@ -65,6 +65,7 @@ Filename: "{app}\ICompare.exe"; Parameters: "--uninstall"; RunOnceId: "Disconnec
 [Code]
 const
   RunningName = 'Global\ICompareIsRunning';
+  ClosingName = 'Local\ICompareClosesNotices';
   MayWait = $00100000;
   MayChangeEvent = $0002;
   PatienceInMilliseconds = 60000;
@@ -108,12 +109,31 @@ begin
   Result := True;
 end;
 
+{ Takes away messages next to the clock, which are programs too. }
+procedure CloseNotices;
+var
+  Closing: Cardinal;
+  I: Integer;
+begin
+  Closing := OpenEvent(MayChangeEvent, False, ClosingName);
+  if Closing = 0 then Exit;
+  SetEvent(Closing);
+  CloseHandle(Closing);
+  I := 0;
+  while (I < Attempts) and CheckForMutexes(RunningName) do
+  begin
+    Sleep(AttemptInMilliseconds);
+    I := I + 1;
+  end;
+end;
+
 { A program that is running cannot be replaced, so the user closes the other windows first. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   I: Integer;
 begin
   Result := '';
+  CloseNotices;
 
   { The window that has started the update may need a moment more. }
   I := 0;
@@ -124,7 +144,7 @@ begin
   end;
 
   while (Result = '') and CheckForMutexes(RunningName) do
-    if SuppressibleMsgBox('ICompare is open. Save your changes, close all of its windows, and then click Retry.',
+    if SuppressibleMsgBox('ICompare is open or synchronises folders. Save your changes, close all of its windows, and then click Retry.',
         mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
       Result := 'ICompare is still open.';
 end;
@@ -132,7 +152,8 @@ end;
 function InitializeUninstall: Boolean;
 begin
   Result := True;
+  CloseNotices;
   while Result and CheckForMutexes(RunningName) do
-    Result := SuppressibleMsgBox('ICompare is open. Save your changes, close all of its windows, and then click Retry.',
+    Result := SuppressibleMsgBox('ICompare is open or synchronises folders. Save your changes, close all of its windows, and then click Retry.',
       mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
 end;

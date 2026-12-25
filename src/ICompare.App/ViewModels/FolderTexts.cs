@@ -30,7 +30,7 @@ internal static class FolderTexts
             first is null ? last is null ? "" : $"up to {last}" : last is null ? $"{start} {first}" : $"{first} – {last}";
     }
 
-    public static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
+    public static string Count(int count, string noun) => CountText.Format(count, noun);
 
     /// <summary>A time in the last days, as short as possible.</summary>
     public static string FormatTime(DateTime utc)

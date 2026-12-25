@@ -59,7 +59,7 @@ public sealed partial class SaveComparisonViewModel(string name, IReadOnlyList<s
 
     private static bool Names(IReadOnlyList<string> names, string name) => names.Any(other => SavedComparisons.AreEqual(other, name.Trim()));
 
-    private static string MakeUnique(string name, IReadOnlyList<string> names)
+    internal static string MakeUnique(string name, IReadOnlyList<string> names)
     {
         string unique = name;
         for (int number = 2; Names(names, unique); number++) unique = $"{name} ({number})";

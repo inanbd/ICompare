@@ -2,6 +2,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
+using ICompare.Core.Automation;
 using ICompare.Core.Folders;
 using ICompare.Core.Reports;
 using ICompare.Core.Servers;
@@ -429,14 +430,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     /// <param name="items">The only items to change, or null for all.</param>
     private Task SynchronizeAsync(SyncMode mode, IReadOnlyList<FolderItem>? items)
     {
-        string title = mode switch
-        {
-            SyncMode.UpdateLeft => "Update the left side",
-            SyncMode.UpdateRight => "Update the right side",
-            SyncMode.UpdateBoth => "Update both sides",
-            SyncMode.MirrorToLeft => "Make the left side like the right side",
-            _ => "Make the right side like the left side",
-        };
+        string title = SyncJob.Describe(mode);
         return items is null
             ? RunPlanAsync(title, "Synchronise", "There is nothing to do.", () => FolderPlan.Synchronize(Browser!.Session.Root, mode))
             : RunPlanAsync($"{title}, only the selected items", "Synchronise", "There is nothing to do.", () => FolderPlan.Synchronize(items, mode));
@@ -445,6 +439,15 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private bool CanSynchronize(SyncMode mode) => !IsBusy && !IsComparing && Browser is { Session: var session }
         && (mode is SyncMode.UpdateRight or SyncMode.MirrorToRight || session.CanChange(CompareSide.Left))
         && (mode is SyncMode.UpdateLeft or SyncMode.MirrorToLeft || session.CanChange(CompareSide.Right));
+
+    /// <summary>Lets the user choose when to synchronise the folders without a window. Afterwards they are on the start page.</summary>
+    [RelayCommand(CanExecute = nameof(CanSaveComparison))]
+    private void Automate()
+    {
+        if (Tabs.SaveJob(CreateSaved() with { Name = Saved?.Name ?? GetTitle() }, isNew: Saved is null) is not { Sync: { } job } saved) return;
+        Saved = saved;
+        ShowNotice($"“{saved.Name}” is on the start page, and synchronises {SyncTexts.Describe(job.Schedule)}");
+    }
 
     [RelayCommand(CanExecute = nameof(CanShowInExplorer))]
     private void ShowInExplorer() => Dialogs.ShowInExplorer(GetPathOnDisk(GetCurrentPath()!));
@@ -534,7 +537,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         base.UpdateCommands();
         foreach (var command in new IRelayCommand[]
         {
-            NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, SynchronizeCommand,
+            NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, SynchronizeCommand, AutomateCommand,
             ShowInExplorerCommand, UndoCommand, RedoCommand, ShowUndoHistoryCommand,
         })
         {
