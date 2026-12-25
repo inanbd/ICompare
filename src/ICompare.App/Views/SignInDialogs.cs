@@ -33,7 +33,7 @@ internal sealed class SignInDialogs(Dispatcher dispatcher) : ISignIn
     }
 
     /// <summary>The window on top of all others, for example the one in which the user is looking for a file.</summary>
-    private static Window? FindOwner()
+    internal static Window? FindOwner()
     {
         var owner = Application.Current.MainWindow is { IsVisible: true } main ? main : null;
         while (owner?.OwnedWindows.OfType<Window>().LastOrDefault(window => window.IsVisible) is { } owned) owner = owned;

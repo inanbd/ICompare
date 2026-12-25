@@ -75,6 +75,20 @@ public static class WindowsShare
         return shares;
     }
 
+    /// <summary>Finds out if a user can sign in.</summary>
+    /// <param name="address">Only the server, as \\server.</param>
+    /// <param name="share">The shared folder that has to be there, or empty.</param>
+    /// <exception cref="IOException">It does not work. The message says why.</exception>
+    internal static void Test(string address, string share, ServerLogin login)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        var (server, _) = Split(address);
+        share = share.Trim('\\', '/');
+        if (share.Length == 0) share = "IPC$";
+        int error = AddConnection(server, share.Split('\\', '/')[0], share == "IPC$" ? null : $@"\\{server}\{share.Replace('/', '\\')}", login.User.Length == 0 ? null : login);
+        if (error != 0) throw Explain(error, server, share.Split('\\', '/')[0]);
+    }
+
     /// <param name="path">What has to exist afterwards, or null if it is enough to be connected.</param>
     private static void SignIn(string server, string share, string? path)
     {

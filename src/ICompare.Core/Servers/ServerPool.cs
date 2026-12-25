@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using ICompare.Core.Folders;
 using ICompare.Core.Settings;
 
 namespace ICompare.Core.Servers;
@@ -65,6 +66,35 @@ public static class ServerPool
         foreach (var connection in closed) connection.Dispose();
     }
 
+    /// <summary>Lets everything new sign in again. What is open keeps its connection, because it would be useless without it.</summary>
+    internal static void Renew(SavedServer server)
+    {
+        if (!ServerPath.Is(server.Address)) return;
+        var address = ServerPath.Parse(server.Address).Server;
+        lock (Connections) Connections.RemoveAll(connection => Matches(connection, address));
+    }
+
+    /// <summary>Finds out if a user can sign in to a server. Remembers nothing except that the server is the right one.</summary>
+    /// <exception cref="OperationCanceledException">The user does not trust the server.</exception>
+    /// <exception cref="IOException">It does not work. The message says why.</exception>
+    public static void Test(SavedServer server, string password, CancellationToken cancellationToken = default)
+    {
+        var login = new ServerLogin(server.User, password, server.KeyFile);
+        if (WindowsShare.Is(server.Address))
+        {
+            WindowsShare.Test(server.Address, server.Folder, login);
+            return;
+        }
+
+        var address = ServerPath.Parse(server.Address).Server;
+
+        // Without anything to sign in with, the usual keys on this computer may do.
+        bool hasNothing = address.Protocol == ServerProtocol.Sftp ? password.Length + server.KeyFile.Length == 0 : server.User.Length == 0;
+        string folder = server.Folder.Length > 0 ? server.Folder : ServerPath.Home;
+        using var connection = Try(new ServerPath(address, folder), hasNothing ? null : login, SignIn, server.Folder, cancellationToken);
+        if (server.Folder.Length > 0 && connection.ReadDetails(folder, true, cancellationToken)?.IsFolder() != true) throw new DirectoryNotFoundException($"The connection works, but there is no folder '{folder}'.");
+    }
+
     private static ServerConnection? Find(ServerAddress address)
     {
         lock (Connections) return Connections.Find(connection => Matches(connection, address) && !connection.IsRefused);
@@ -98,7 +128,7 @@ public static class ServerPool
         {
             try
             {
-                return Try(path with { Server = address }, isKnown ? login : null, signIn, cancellationToken);
+                return Try(path with { Server = address }, isKnown ? login : null, signIn, Book.FindFolder(address.ToString()), cancellationToken);
             }
             catch (SignInException e)
             {
@@ -117,7 +147,7 @@ public static class ServerPool
             var server = address with { User = login.User };
             try
             {
-                var connection = Try(path with { Server = server }, login, signIn, cancellationToken);
+                var connection = Try(path with { Server = server }, login, signIn, Book.FindFolder(server.ToString()), cancellationToken);
                 Book.Remember(server.ToString(), login);
                 return connection;
             }
@@ -128,10 +158,9 @@ public static class ServerPool
         }
     }
 
-    private static ServerConnection Try(ServerPath path, ServerLogin? login, ISignIn? signIn, CancellationToken cancellationToken)
+    private static ServerConnection Try(ServerPath path, ServerLogin? login, ISignIn? signIn, string startFolder, CancellationToken cancellationToken)
     {
-        var address = path.Server;
-        var connection = Create(address, login, signIn, Book.FindFolder(address.ToString()));
+        var connection = Create(path.Server, login, signIn, startFolder);
         try
         {
             connection.Connect(path.Path, cancellationToken);

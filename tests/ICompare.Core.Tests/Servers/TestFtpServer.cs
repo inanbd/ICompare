@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -182,7 +183,7 @@ internal sealed class TestFtpServer : IDisposable
                     Reply("331 Password?");
                     break;
                 case "PASS":
-                    _isSignedIn = (_user, rest) is (TestServer.User, TestServer.Password or ServerUnderTest.Password) or ("anonymous", _);
+                    _isSignedIn = (_user, rest) is (TestServer.User, TestServer.Password or TestServer.StrongPassword) or ("anonymous", _);
                     if (_isSignedIn) lock (server.Commands) server.SignIns++;
                     Reply(_isSignedIn ? "230 Welcome" : "530 Login incorrect.");
                     break;

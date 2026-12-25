@@ -11,7 +11,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <DockPanel Margin="20,16">
         <DockPanel DockPanel.Dock="Top">
-            <ComboBox ItemsSource="{x:Static viewModels:ServerBrowserViewModel.Kinds}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Kind}"
+            <ComboBox ItemsSource="{x:Static viewModels:ServerKinds.All}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Kind}"
                       MinWidth="190" Margin="0,0,8,0" VerticalAlignment="Center" AutomationProperties.Name="Kind of server" />
             <Button DockPanel.Dock="Right" Content="Connect" MinWidth="100" Margin="8,0,0,0" Command="{Binding ConnectCommand}" />
             <TextBox x:Name="AddressBox" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"
@@ -53,7 +53,10 @@
                                                      Command="{Binding DataContext.ForgetCommand, ElementName=Self}" CommandParameter="{Binding}" />
                                 <controls:IconButton Glyph="{Binding Glyph, Mode=OneTime}" Label="{Binding ConnectLabel, Mode=OneTime}"
                                                      Command="{Binding DataContext.ConnectToCommand, ElementName=Self}" CommandParameter="{Binding}">
-                                    <TextBlock Text="{Binding Name, Mode=OneTime}" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name, Mode=OneTime}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding KindText, Mode=OneTime}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
                                 </controls:IconButton>
                             </DockPanel>
                         </DataTemplate>

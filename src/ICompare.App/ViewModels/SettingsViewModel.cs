@@ -3,6 +3,7 @@ using System.Security;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ICompare.App.Integration;
 using ICompare.Core.Integration;
+using ICompare.Core.Servers;
 using ICompare.Core.Settings;
 using ICompare.Core.Syntax;
 
@@ -19,6 +20,8 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appea
     public partial Theme Theme { get; set; } = appearance.Theme;
 
     public UpdateViewModel Update => update;
+
+    public CredentialsViewModel Credentials { get; } = new(dialogs, ServerPool.Book);
 
     /// <summary>True to ask how to compare the contents of selected files.</summary>
     [ObservableProperty]

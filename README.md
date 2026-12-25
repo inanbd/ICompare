@@ -141,22 +141,31 @@ Archives are only read. ICompare never changes them, and does not open files tha
 names are readable, it still compares their checksums where the archive has them. Names that Windows does not allow, or
 that lead out of the folder, are never written to disk. To compare the bytes of two archives, choose *Hex* in the toolbar.
 
-### Servers (SFTP and Windows shares)
+### Servers and cloud storage
 
-- Compare folders on SFTP servers and in Windows shares (SMB) with each other or with folders on your computer, and copy,
-  delete and synchronise in all directions
+- SFTP, FTP, encrypted FTP (FTPS), WebDAV as in Nextcloud and many network drives, S3 storage from Amazon and all others
+  that work the same way, and Windows shares (SMB)
+- Compare folders on servers with each other or with folders on your computer, and copy, delete and synchronise in all
+  directions
 - Files and archives on servers open in every view. Text and merge results are saved back to the server
 - The network button next to every path connects, shows what is there, and remembers the servers that you used. You can
-  also type an address: `sftp://name@server/var/www`, `\\server\share\folder` or `smb://server/share/folder`
+  also type an address: `sftp://name@server/var/www`, `ftps://name@server`, `https://cloud/remote.php/webdav`,
+  `s3://bucket/folder` or `\\server\share\folder`
+- *Credentials* in the settings shows all your servers with user names, key files and passwords. You can add, test,
+  change and remove them there
 - Sign in to SFTP with a password, a key file, or a code from your phone if the server asks for one. Keys that OpenSSH
   uses by itself work without a question
 - Many small files are read and copied at the same time, because every question to a server takes a while
 
 Before the first connection to an SFTP server, ICompare shows its key, and it warns you if the key ever changes. Servers
-that you know from OpenSSH are trusted already. Passwords are kept only if you tick the box, in the Credential Manager of
-Windows, and never in settings, addresses or messages. A file is uploaded under another name first and takes the place of
-the old one only when it is complete. Servers have no Recycle Bin, so old versions are downloaded before they are
-replaced or deleted, unless you turn that off in the preview. SFTP servers do not tell whether two files are the same, so *Contents of all files* has to download them.
+that you know from OpenSSH are trusted already. In the same way it asks before it trusts a certificate that Windows does
+not know. Passwords are kept only if you want it, in the Credential Manager of Windows, and never in settings, addresses
+or messages. FTP, `http://` and `s3+http://` are not encrypted, and ICompare says so before you sign in.
+
+The old version of a file stays in place until the new one has arrived completely. Servers have no Recycle Bin, so old
+versions are downloaded before they are replaced or deleted, unless you turn that off in the preview. Servers do not tell
+whether two files are the same, so *Contents of all files* has to download them. Some do not keep the date of a file
+either; ICompare then remembers the date of everything that it has uploaded itself.
 
 ### 3-way merge
 
@@ -222,6 +231,7 @@ ICompare.exe left.txt right.txt
 ICompare.exe left-folder right-folder
 ICompare.exe backup.zip right-folder
 ICompare.exe left-folder sftp://name@server/folder
+ICompare.exe left-folder s3://bucket/folder
 ICompare.exe --contents left-folder right-folder
 ICompare.exe --merge left.txt base.txt right.txt result.txt
 ICompare.exe --enable explorer

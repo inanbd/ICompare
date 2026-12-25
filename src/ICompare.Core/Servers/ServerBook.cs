@@ -78,12 +78,39 @@ public sealed class ServerBook(SettingsFile settings, IPasswordStore? passwords)
         }
     }
 
+    /// <summary>The password that is remembered for a server, or null if there is none.</summary>
+    public string? FindPassword(SavedServer server) => passwords?.Read(server.Address);
+
+    /// <summary>Adds a server that the user has filled in, or changes one. New connections use it at once.</summary>
+    /// <param name="old">What is replaced, or null to add a server.</param>
+    /// <param name="password">Empty to ask for it with every start of the program.</param>
+    /// <exception cref="IOException">The settings or the password cannot be saved.</exception>
+    public void Save(SavedServer? old, SavedServer server, string password)
+    {
+        if (password.Length == 0) passwords?.Delete(server.Address);
+        else (passwords ?? throw new IOException("There is no safe place for passwords.")).Write(server.Address, server.User, password);
+        settings.Change(current =>
+        {
+            var servers = current.Servers.ToList();
+            int place = Math.Max(old is null ? -1 : servers.FindIndex(other => IsSame(other.Address, old.Address)), 0);
+            place -= servers.Take(place).Count(other => IsSame(other.Address, server.Address));
+            servers.RemoveAll(other => IsSame(other.Address, server.Address) || (old is not null && IsSame(other.Address, old.Address)));
+            servers.Insert(Math.Min(place, servers.Count), server);
+            return current with { Servers = servers };
+        });
+        ServerPool.Renew(server);
+        if (old is null || IsSame(old.Address, server.Address)) return;
+        passwords?.Delete(old.Address);
+        ServerPool.Renew(old);
+    }
+
     /// <summary>Forgets a server together with its password.</summary>
     /// <exception cref="IOException">The settings cannot be saved.</exception>
     public void Forget(SavedServer server)
     {
         passwords?.Delete(server.Address);
         settings.Change(current => current with { Servers = [.. current.Servers.Where(other => other != server)] });
+        ServerPool.Renew(server);
     }
 
     private void PutFirst(SavedServer latest) => settings.Change(

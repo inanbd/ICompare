@@ -325,8 +325,12 @@ public sealed class ServerTabTests : WindowTests
             new SignInWindow { DataContext = new SignInViewModel(new SignInRequest("fileserver", new ServerLogin("", ""), null, null), true) },
             new ServerIdentityWindow { DataContext = new ServerIdentityViewModel(new ServerIdentity("server.example.com", "ssh-ed25519", key, true)) },
             new ServerQuestionWindow(new ServerQuestion("server.example.com", "Two-step verification", "Code from your phone:", false)),
+            new SignInWindow { DataContext = new SignInViewModel(new SignInRequest("ftp.example.com", new ServerLogin("", ""), ServerProtocol.Ftp, null), true) },
+            new SignInWindow { DataContext = new SignInViewModel(new SignInRequest("s3.example.com", new ServerLogin("", ""), ServerProtocol.S3, null), true) },
+            new ServerIdentityWindow { DataContext = new ServerIdentityViewModel(new ServerIdentity("nas.example.com", "SHA-256", string.Join(':', Enumerable.Range(0, 32).Select(i => $"{i * 7:X2}")), false)
+                { Certificate = "The server made its certificate itself." }) },
         ];
-        string[] names = ["key", "share", "changed", "question"];
+        string[] names = ["key", "share", "changed", "question", "ftp", "s3", "certificate"];
         for (int i = 0; i < windows.Length; i++)
         {
             var window = windows[i];

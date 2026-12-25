@@ -20,6 +20,9 @@ internal sealed class TestServer : ITcpListenerFactory, IDisposable
 {
     public const string User = "me";
     public const string Password = "sesame";
+
+    /// <summary>For real servers. Nextcloud and MinIO accept no simple ones.</summary>
+    public const string StrongPassword = "sesame-9-Kiwi";
     public const string Home = "/home/me";
 
     private static readonly SshSessionConfiguration Configuration = CreateConfiguration();

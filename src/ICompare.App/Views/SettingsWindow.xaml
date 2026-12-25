@@ -79,6 +79,52 @@
                         </ListBox>
                     </StackPanel>
                 </TabItem>
+                <TabItem x:Name="CredentialsTab" Header="Credentials">
+                    <DockPanel Margin="0,16,0,0" DataContext="{Binding Credentials}">
+                        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="How you sign in to your servers. The passwords are not in the files of ICompare. Windows keeps them safe in the Credential Manager." />
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button x:Name="AddButton" Content="Add…" MinWidth="100" Margin="0,0,8,0" Command="{Binding AddCommand}" />
+                            <Button x:Name="EditButton" Content="Edit…" MinWidth="100" Margin="0,0,8,0" Command="{Binding EditCommand}" />
+                            <Button x:Name="RemoveButton" Content="Remove" MinWidth="100" Command="{Binding RemoveCommand}" />
+                        </StackPanel>
+                        <Grid Height="380">
+                            <ListBox x:Name="CredentialList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" AutomationProperties.Name="Servers"
+                                     KeyDown="OnCredentialKeyDown" MouseDoubleClick="OnCredentialDoubleClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="10,6" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type viewModels:CredentialRow}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="32" />
+                                                <ColumnDefinition />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition />
+                                                <RowDefinition />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.RowSpan="2" Text="{Binding Glyph, Mode=OneTime}" FontFamily="{StaticResource IconFont}" FontSize="17" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Name, Mode=OneTime}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name, Mode=OneTime}" />
+                                            <TextBlock Grid.Column="2" Text="{Binding KindText, Mode=OneTime}" Margin="16,0,0,0" HorizontalAlignment="Right" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding User, Mode=OneTime}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Method, Mode=OneTime}" Margin="16,2,0,0" HorizontalAlignment="Right"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Text="The servers that you use will appear here." HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+                        </Grid>
+                    </DockPanel>
+                </TabItem>
             </TabControl>
 
             <DockPanel Margin="0,24,0,0">

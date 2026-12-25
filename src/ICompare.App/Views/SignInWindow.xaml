@@ -15,9 +15,9 @@
             <TextBlock x:Name="ProblemText" Text="{Binding Problem, Mode=OneTime}" Margin="0,0,0,14" TextWrapping="Wrap"
                        Style="{StaticResource OptionalText}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
 
-            <Label Content="User name" Target="{Binding ElementName=UserBox}" Padding="0,0,0,4" />
+            <Label Content="{Binding UserLabel, Mode=OneTime}" Target="{Binding ElementName=UserBox}" Padding="0,0,0,4" />
             <TextBox x:Name="UserBox" Text="{Binding User, UpdateSourceTrigger=PropertyChanged}" />
-            <TextBlock Text="{Binding UserHint, Mode=OneTime}" Margin="0,4,0,0" Style="{StaticResource OptionalText}"
+            <TextBlock Text="{Binding UserHint, Mode=OneTime}" Margin="0,4,0,0" Style="{StaticResource OptionalText}" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
             <StackPanel Orientation="Horizontal" Margin="0,14,0,0" Visibility="{Binding AllowsKeys, Mode=OneTime, Converter={StaticResource BoolToVisibility}}">
@@ -36,6 +36,8 @@
 
             <Label Content="{Binding PasswordLabel}" Target="{Binding ElementName=PasswordBox}" Margin="0,10,0,0" Padding="0,0,0,4" />
             <PasswordBox x:Name="PasswordBox" />
+            <TextBlock Text="{Binding Warning, Mode=OneTime}" Margin="0,10,0,0" TextWrapping="Wrap" Style="{StaticResource OptionalText}"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
             <StackPanel Margin="0,10,0,0" Visibility="{Binding CanRemember, Mode=OneTime, Converter={StaticResource BoolToVisibility}}">
                 <CheckBox x:Name="RememberBox" Content="{Binding RememberLabel}" IsChecked="{Binding IsRemembered}" />
                 <TextBlock Text="Windows keeps it safe in the Credential Manager." Margin="28,2,0,0" TextWrapping="Wrap"

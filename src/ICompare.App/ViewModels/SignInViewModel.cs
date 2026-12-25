@@ -15,7 +15,22 @@ public sealed partial class SignInViewModel(SignInRequest request, bool canRemem
     /// <summary>True if the user can sign in with a file instead of a password.</summary>
     public bool AllowsKeys => request.AllowsKeys;
 
-    public string? UserHint => AllowsKeys ? null : @"For an account of a company, enter DOMAIN\name.";
+    /// <summary>Storage has keys instead of names.</summary>
+    private bool IsStorage => request.Protocol is ServerProtocol.S3 or ServerProtocol.S3Http;
+
+    public string UserLabel => IsStorage ? "Access key" : "User name";
+
+    public string? UserHint => request switch
+    {
+        { AllowsGuests: true } => "Leave everything empty if the server lets everybody in.",
+        { AllowsKeys: true } => null,
+        _ => @"For an account of a company, enter DOMAIN\name.",
+    };
+
+    /// <summary>A warning if others can read what is sent, or null.</summary>
+    public string? Warning => request.Protocol?.IsEncrypted() == false ? NotEncrypted : null;
+
+    internal const string NotEncrypted = "This connection is not encrypted. Others in the same network, or on the way, could read the password and your files.";
 
     public bool CanRemember => canRemember;
 
@@ -34,12 +49,12 @@ public sealed partial class SignInViewModel(SignInRequest request, bool canRemem
     [ObservableProperty]
     public partial bool IsRemembered { get; set; } = canRemember && request.Login.IsRemembered;
 
-    public string PasswordLabel => UsesKey ? "Passphrase of the key, if it has one" : "Password";
+    public string PasswordLabel => UsesKey ? "Passphrase of the key, if it has one" : IsStorage ? "Secret key" : "Password";
 
-    public string RememberLabel => UsesKey ? "Remember the passphrase" : "Remember the password";
+    public string RememberLabel => UsesKey ? "Remember the passphrase" : IsStorage ? "Remember the secret key" : "Remember the password";
 
     /// <summary>An empty password is possible, although it is a bad idea.</summary>
-    public bool CanSignIn => User.Trim().Length > 0 && (!UsesKey || KeyFile.Trim().Length > 0);
+    public bool CanSignIn => (User.Trim().Length > 0 || request.AllowsGuests) && (!UsesKey || KeyFile.Trim().Length > 0);
 
     /// <param name="password">Comes from the window, because boxes for passwords do not hand them out to anyone else.</param>
     public ServerLogin CreateLogin(string password) => new(User.Trim(), password, UsesKey ? KeyFile.Trim().Trim('"') : "", IsRemembered);

@@ -30,10 +30,15 @@ public partial class SignInWindow : Window
 
     private void OnChooseKey(object sender, RoutedEventArgs e)
     {
+        if (PickKeyFile(this) is { } file) ((SignInViewModel)DataContext).KeyFile = file;
+    }
+
+    internal static string? PickKeyFile(Window owner)
+    {
         // This is where ssh-keygen puts them.
         string usual = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
         var dialog = new OpenFileDialog { Title = "Choose a private key", Filter = "All files|*.*" };
         if (Directory.Exists(usual)) dialog.InitialDirectory = usual;
-        if (dialog.ShowDialog(this) == true) ((SignInViewModel)DataContext).KeyFile = dialog.FileName;
+        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
     }
 }

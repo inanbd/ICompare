@@ -7,25 +7,18 @@ using static ICompare.App.ViewModels.FolderTexts;
 
 namespace ICompare.App.ViewModels;
 
-public enum ServerKind
-{
-    /// <summary>Linux, web servers, and all others that are reached over SSH.</summary>
-    Sftp,
-
-    /// <summary>Shared folders of Windows computers and network drives (SMB).</summary>
-    WindowsShare,
-}
-
 /// <summary>A server that was used before.</summary>
 public sealed class KnownServer(SavedServer server)
 {
     public SavedServer Server => server;
 
-    public bool IsWindows => WindowsShare.Is(server.Address);
+    public ServerKind Kind { get; } = ServerKinds.Find(server.Address);
 
-    public string Name => IsWindows ? server.Address : server.Address[ServerProtocol.Sftp.GetPrefix().Length..];
+    public string KindText => ServerKinds.GetName(Kind);
 
-    public string Glyph => IsWindows ? "\uE977" : "\uE968";
+    public string Name => server.Address[(server.Address.IndexOf("://", StringComparison.Ordinal) is >= 0 and var end ? end + 3 : 0)..];
+
+    public string Glyph => ServerKinds.GetGlyph(Kind);
 
     public string ConnectLabel => $"Connect to {Name}";
 
@@ -59,12 +52,6 @@ public sealed partial class ServerBrowserViewModel(string path) : ObservableObje
     /// <summary>Raised when the user has made the <see cref="Choice"/>.</summary>
     public event EventHandler? Chosen;
 
-    public static IReadOnlyList<KeyValuePair<ServerKind, string>> Kinds { get; } =
-    [
-        new(ServerKind.Sftp, "SFTP (SSH)"),
-        new(ServerKind.WindowsShare, "Windows share (SMB)"),
-    ];
-
     /// <summary>The latest one comes first.</summary>
     public ObservableCollection<KnownServer> Servers { get; } = [.. ServerPool.Book.Servers.Select(server => new KnownServer(server))];
 
@@ -73,16 +60,16 @@ public sealed partial class ServerBrowserViewModel(string path) : ObservableObje
     /// <summary>What a name without anything in front of it means.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AddressHint))]
-    public partial ServerKind Kind { get; set; } = WindowsShare.Is(path) ? ServerKind.WindowsShare : ServerKind.Sftp;
+    public partial ServerKind Kind { get; set; } = ServerKinds.Find(path);
 
     /// <summary>The name of a server, or the whole address of a file or folder.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     public partial string Address { get; set; } = IsOnServer(path) ? path : "";
 
-    public string AddressHint => Kind == ServerKind.Sftp
-        ? "For example server.example.com, or name@server.example.com:2222/var/www"
-        : @"For example fileserver, or \\fileserver\projects";
+    public string AddressHint => ServerKinds.GetHint(Kind);
+
+    partial void OnAddressChanged(string value) => Kind = ServerKinds.Adjust(Kind, value);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFolderEmpty))]
@@ -126,11 +113,8 @@ public sealed partial class ServerBrowserViewModel(string path) : ObservableObje
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private Task ConnectAsync()
     {
-        string address = Address.Trim().Trim('"');
-        bool isComplete = address.Contains("://", StringComparison.Ordinal) || address.StartsWith(@"\\", StringComparison.Ordinal);
-        if (!isComplete) address = Kind == ServerKind.Sftp ? ServerProtocol.Sftp.GetPrefix() + address : @"\\" + address.Replace('/', '\\');
         Show(null);
-        return OpenAsync(address);
+        return OpenAsync(ServerKinds.Complete(Kind, Address));
     }
 
     private bool CanConnect() => !IsBusy && Address.Trim().Length > 0;
@@ -138,8 +122,9 @@ public sealed partial class ServerBrowserViewModel(string path) : ObservableObje
     [RelayCommand(CanExecute = nameof(IsIdle))]
     private Task ConnectToAsync(KnownServer server)
     {
-        Kind = server.IsWindows ? ServerKind.WindowsShare : ServerKind.Sftp;
         Address = server.Server.Address;
+        Kind = server.Kind;
+        if (server is { Kind: ServerKind.WindowsShare, Server.Folder.Length: > 0 }) Address = $@"{Address}\{server.Server.Folder}";
         return ConnectAsync();
     }
 

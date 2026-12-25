@@ -72,7 +72,18 @@ internal sealed partial class FtpReadStream(FtpConnection connection, string pat
     }
 
     /// <summary>Puts what was read already at the start again.</summary>
-    public void PutBack(byte[] start) => (_buffered, _position) = (new MemoryStream(start), 0);
+    public void PutBack(byte[] start)
+    {
+        lock (_gate)
+        {
+            // Somebody else may have had the connection in the meantime. Then more was read ahead, which comes after this.
+            var all = new MemoryStream();
+            all.Write(start);
+            _buffered?.CopyTo(all);
+            all.Position = 0;
+            (_buffered, _position) = (all, 0);
+        }
+    }
 
     /// <summary>Gets the rest of the file, so that the connection is not needed any more.</summary>
     public void ReadToEnd()

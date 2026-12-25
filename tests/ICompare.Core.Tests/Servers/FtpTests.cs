@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using ICompare.Core.Folders;
 using ICompare.Core.Servers;
@@ -112,7 +113,7 @@ public sealed class FtpTests : IDisposable
         Assert.Contains("does not offer encryption", error.Message);
         Assert.DoesNotContain(server.Commands, command => command.StartsWith("PASS", StringComparison.Ordinal));
 
-        server.Certificate = ServerUnderTest.CreateCertificate("localhost");
+        server.Certificate = TestCertificate.Create("localhost");
         server.NeedsTls = true;
         Assert.Contains("ftps://", Assert.ThrowsAny<IOException>(() => ServerPool.Connect(address, true, default)).Message);
         Assert.Empty(_user.Identities);
@@ -121,7 +122,7 @@ public sealed class FtpTests : IDisposable
     [Fact]
     public void A_certificate_is_shown_once_and_again_when_it_changes()
     {
-        using var server = new TestFtpServer { Certificate = ServerUnderTest.CreateCertificate("somebody.example.com") };
+        using var server = new TestFtpServer { Certificate = TestCertificate.Create("somebody.example.com") };
         _user.Login = _ => new ServerLogin(TestServer.User, TestServer.Password, IsRemembered: true);
         ServerPool.Connect(server.Address, true, default);
         var identity = Assert.Single(_user.Identities);
@@ -134,7 +135,7 @@ public sealed class FtpTests : IDisposable
         Assert.Single(_user.Identities);
 
         ServerPool.Disconnect(server.Address);
-        server.Certificate = ServerUnderTest.CreateCertificate("localhost");
+        server.Certificate = TestCertificate.Create("localhost");
         _user.Trust = _ => false;
         Assert.ThrowsAny<OperationCanceledException>(() => ServerPool.Connect(server.Address, true, default));
         Assert.True(_user.Identities[^1].HasChanged);
@@ -203,5 +204,26 @@ public sealed class FtpTests : IDisposable
         private int _count;
 
         public override int Read(Span<byte> buffer) => _count++ < 5 ? buffer.Length : throw new IOException("There is a broken disk.");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3_000_000)]
+    public void Nothing_is_lost_when_others_need_the_connection_while_a_file_is_opened(int read)
+    {
+        using var server = new TestFtpServer();
+        byte[] contents = RandomNumberGenerator.GetBytes(9_000_000);
+        server.Files.Write("/large", contents);
+        var connection = (FtpConnection)ServerPool.Connect(server.Address, true, default);
+        using var stream = new FtpReadStream(connection, "/large", default);
+        byte[] start = new byte[read];
+        stream.ReadExactly(start);
+
+        // In the middle of this, somebody else takes the connection. That reads ahead.
+        stream.TryPause(default);
+        stream.PutBack(start);
+        var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        Assert.True(copy.ToArray().AsSpan().SequenceEqual(contents));
     }
 }

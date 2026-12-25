@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.RegularExpressions;
 using ICompare.Core.Servers;
 
 namespace ICompare.Core.Tests.Servers;
@@ -20,7 +21,7 @@ internal sealed class ServerUnderTest : IDisposable
     /// <summary>The user of a storage. Some want at least three characters.</summary>
     public const string AccessKey = "test-key";
 
-    public const string Password = "sesame-9-Kiwi"; // Nextcloud and MinIO accept no simple ones.
+    public const string Password = TestServer.StrongPassword;
 
     private readonly Process? _process;
     private readonly IDisposable? _own;
@@ -67,16 +68,16 @@ internal sealed class ServerUnderTest : IDisposable
         return name switch
         {
             "FTP" => StartOwn(TestFtpServer.Kind.Modern),
-            "FTP with TLS" => StartOwn(TestFtpServer.Kind.Modern, CreateCertificate("localhost")),
+            "FTP with TLS" => StartOwn(TestFtpServer.Kind.Modern, TestCertificate.Create("localhost")),
             "FTP on Unix" => StartOwn(TestFtpServer.Kind.Unix),
             "FTP on Windows" => StartOwn(TestFtpServer.Kind.Windows),
             "WebDAV" => StartOwn(CreateDav(TestDavServer.Kind.Simple)),
-            "WebDAV with TLS" => StartOwn(CreateDav(TestDavServer.Kind.Simple, CreateCertificate("localhost"))),
+            "WebDAV with TLS" => StartOwn(CreateDav(TestDavServer.Kind.Simple, TestCertificate.Create("localhost"))),
             "WebDAV on Windows" => StartOwn(CreateDav(TestDavServer.Kind.Windows)),
             "WebDAV in a cloud" => StartOwn(CreateDav(TestDavServer.Kind.Cloud)),
             "WebDAV with Digest" => StartOwn(new TestDavServer { Login = $"{User}:{Password}", UsesDigest = true }),
             "S3" => StartOwn(new TestStorage { Password = Password }),
-            "S3 with TLS" => StartOwn(new TestStorage(CreateCertificate("localhost")) { Password = Password }),
+            "S3 with TLS" => StartOwn(new TestStorage(TestCertificate.Create("localhost")) { Password = Password }),
             "vsftpd" => StartVsftpd(folder, port, ServerProtocol.Ftp),
             "vsftpd with TLS" => StartVsftpd(folder, port, ServerProtocol.Ftps),
             "ProFTPD" => StartProftpd(folder, data, port, ServerProtocol.Ftp),
@@ -186,6 +187,8 @@ internal sealed class ServerUnderTest : IDisposable
 
     private static ServerUnderTest? StartRclone(string kind, string folder, string data, int port, ServerProtocol protocol)
     {
+        // Old ones have no S3, and lose files for some seconds when their folder is renamed.
+        if (Find("rclone") is not { } program || !IsNew(program)) return null;
         List<string> arguments = ["serve", kind, data, "--addr", $"127.0.0.1:{port}", "--config", Path.Combine(folder, "rclone.conf"), "--vfs-cache-mode", "writes", "--cache-dir", Path.Combine(folder, "cache")];
         arguments.AddRange(kind == "s3" ? ["--auth-key", $"{AccessKey},{Password}"] : ["--user", User, "--pass", Password]);
         if (protocol.IsEncrypted())
@@ -195,6 +198,13 @@ internal sealed class ServerUnderTest : IDisposable
         }
 
         return Launch("rclone", folder, arguments, new ServerPath(new ServerAddress(kind == "s3" ? AccessKey : User, GetHost(protocol), port, protocol), "/"), false, null);
+    }
+
+    private static bool IsNew(string rclone)
+    {
+        using var process = Process.Start(new ProcessStartInfo(rclone, "version") { RedirectStandardOutput = true })!;
+        string text = process.StandardOutput.ReadToEnd();
+        return Regex.Match(text, @"rclone v([\d.]+)") is { Success: true } match && Version.Parse(match.Groups[1].Value) >= new Version(1, 70);
     }
 
     private static ServerUnderTest? StartMinio(string folder, string data, int port, ServerProtocol protocol)
@@ -334,20 +344,9 @@ internal sealed class ServerUnderTest : IDisposable
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    /// <summary>A certificate that the server made itself, as most of them at home and in companies have.</summary>
-    public static X509Certificate2 CreateCertificate(string name)
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=" + name, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
-
-        // Windows can use the key only after it was saved once.
-        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pkcs12), null, X509KeyStorageFlags.Exportable);
-    }
-
     private static (string Certificate, string Key) CreateFiles(string folder)
     {
-        using var certificate = CreateCertificate("localhost");
+        using var certificate = TestCertificate.Create("localhost");
         using var key = certificate.GetRSAPrivateKey()!;
         var paths = (Path.Combine(folder, "certificate.pem"), Path.Combine(folder, "key.pem"));
         File.WriteAllText(paths.Item1, certificate.ExportCertificatePem());

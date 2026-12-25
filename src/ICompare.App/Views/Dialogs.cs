@@ -73,9 +73,14 @@ internal sealed class Dialogs : IDialogs
 
     public bool Ask(QuestionViewModel question)
     {
-        Window window = question is UndoHistoryViewModel ? new UndoWindow() : new QuestionWindow();
+        Window window = question switch
+        {
+            UndoHistoryViewModel => new UndoWindow(),
+            CredentialViewModel => new CredentialWindow(),
+            _ => new QuestionWindow(),
+        };
         window.DataContext = question;
-        window.Owner = Application.Current.MainWindow;
+        window.Owner = SignInDialogs.FindOwner();
         return window.ShowDialog() == true;
     }
 
