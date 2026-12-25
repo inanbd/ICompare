@@ -113,6 +113,18 @@
         </DrawingImage.Drawing>
     </DrawingImage>
 
+    <DrawingImage x:Key="CheckIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource PaperFill}" Pen="{StaticResource PaperLine}" Geometry="M1.5,0.5 H9.5 L12.5,3.5 V15.5 H1.5 Z" />
+                <GeometryDrawing Brush="#C3C9D2" Geometry="M3.5,4 H8 V5 H3.5 Z M3.5,7 H8 V8 H3.5 Z M3.5,10 H6 V11 H3.5 Z" />
+                <GeometryDrawing Brush="#E03131" Geometry="M6.5,11 A4.5,4.5 0 1 1 15.5,11 A4.5,4.5 0 1 1 6.5,11 Z" />
+                <GeometryDrawing Brush="#FFFFFF" Geometry="M10.25,8.2 H11.75 V11.6 H10.25 Z M10.25,12.5 H11.75 V13.9 H10.25 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
     <DrawingImage x:Key="ExplorerIcon">
         <DrawingImage.Drawing>
             <DrawingGroup>

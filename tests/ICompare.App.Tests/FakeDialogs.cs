@@ -77,6 +77,11 @@ internal sealed class FakeDialogs : IDialogs
 
     public void ShowMessage(string message) => Messages.Add(message);
 
+    /// <summary>The last list of files with mistakes.</summary>
+    public BrokenFilesViewModel? BrokenFiles { get; private set; }
+
+    public void ShowBrokenFiles(BrokenFilesViewModel files) => BrokenFiles = files;
+
     public void SetClipboardText(string text) => Clipboard = text;
 
     public string? GetClipboardText() => Clipboard;

@@ -3,6 +3,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
+using ICompare.Core.Editing;
 using ICompare.Core.Servers;
 using ICompare.Core.Settings;
 using ICompare.Core.Text;
@@ -42,6 +43,9 @@ public interface ITabs
     /// <param name="isRemembered">False if the user will not look for it on the start page.</param>
     /// <param name="kind">How to show files, or null to find out what suits them.</param>
     void Open(string left, string right, bool isRemembered = true, TabKind? kind = null);
+
+    /// <summary>Shows two files as text in a new tab, with the cursor at a place in one of them.</summary>
+    void Open(string left, string right, CompareSide side, TextPosition place);
 
     /// <summary>Lists a comparison on the start page.</summary>
     void Remember(HistoryEntry comparison);

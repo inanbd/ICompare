@@ -28,6 +28,10 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appea
     [ObservableProperty]
     public partial bool ColoursCode { get; set; } = settings.Read().ColoursCode;
 
+    /// <summary>True to look for mistakes in open files.</summary>
+    [ObservableProperty]
+    public partial bool FindsProblems { get; set; } = settings.Read().FindsProblems;
+
     /// <summary>A few lines that have something in every colour.</summary>
     public static string CodeExample =>
         """
@@ -83,6 +87,8 @@ public sealed partial class SettingsViewModel(IDialogs dialogs, Appearance appea
     partial void OnAsksHowToCompareChanged(bool value) => Change(all => all with { Contents = all.Contents with { IsAsked = value } });
 
     partial void OnColoursCodeChanged(bool value) => Change(all => all with { ColoursCode = value });
+
+    partial void OnFindsProblemsChanged(bool value) => Change(all => all with { FindsProblems = value });
 
     private void Change(Func<UserSettings, UserSettings> change)
     {

@@ -40,6 +40,8 @@ comparisons, settings and the undo history stay as they are. You can turn this o
 - Ignore case, whitespace or line endings
 - Ignore unimportant differences: comments in code, blank lines, and whatever your own regular expressions find. They stay
   visible in a pale blue, but they are not counted, and you do not stop at them. Code that somebody commented out still counts
+- Find errors in JSON, XML, CSS, JavaScript and HTML files: broken places are underlined in red while you type, and a bar
+  above the text says what is wrong and leads from one to the next. The settings can turn it off
 - UTF-8, UTF-16, UTF-32 and Windows-1252, detected automatically and kept when saving
 - Safe saving: files are swapped in only once fully written, and changes made by other programs are noticed
 
@@ -106,6 +108,8 @@ Binary files are only shown. They cannot be edited here.
 - Sort by name, size or date with a click on the heading of a column; another click turns the order around
 - Select on one side at a time, and right-click for everything that can be done with it: copy, move, rename, delete,
   change dates and attributes, open with another view or program, show in Explorer, and Explorer's own menu
+- *Check for errors* in the same menu finds all broken JSON, XML, CSS, JavaScript and HTML files in the selection, also
+  in archives and on servers, and leads to the line with the error
 - Compare any two items with each other, or tell ICompare that two files with different names belong together
 - Copy or delete selected items, bring one or both sides up to date, or mirror one side to the other
 - Leave out files and folders by name: `*.cs;*.xaml` compares only these, `-bin;-*.tmp` leaves these out

@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ICompare.Core;
+using ICompare.Core.Checking;
 using ICompare.Core.Diff;
 using ICompare.Core.Editing;
 using ICompare.Core.Syntax;
@@ -24,6 +25,9 @@ public abstract class TextSurface : RowSurface
     private const double TextMargin = 4;
     private const int MaxIrregularLength = 4000;
 
+    /// <summary>So many characters of a wrong word are underlined.</summary>
+    private const int MaxUnderlined = 60;
+
     /// <summary>In cells. Narrower panes cut lines off, instead of having one word in every row.</summary>
     private const int MinPartWidth = 12;
 
@@ -38,6 +42,10 @@ public abstract class TextSurface : RowSurface
     public static readonly DependencyProperty SyntaxProperty = DependencyProperty.Register(
         nameof(Syntax), typeof(SyntaxHighlighter), typeof(TextSurface),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnSyntaxChanged));
+
+    public static readonly DependencyProperty ProblemsProperty = DependencyProperty.Register(
+        nameof(Problems), typeof(ProblemFinder), typeof(TextSurface),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnProblemsChanged));
 
     public static readonly DependencyProperty BreaksLinesProperty = DependencyProperty.Register(
         nameof(BreaksLines), typeof(bool), typeof(TextSurface),
@@ -85,6 +93,13 @@ public abstract class TextSurface : RowSurface
         set => SetValue(SyntaxProperty, value);
     }
 
+    /// <summary>The mistakes to underline. Null for none.</summary>
+    public ProblemFinder? Problems
+    {
+        get => (ProblemFinder?)GetValue(ProblemsProperty);
+        set => SetValue(ProblemsProperty, value);
+    }
+
     /// <summary>Shows long lines in several rows instead of cutting them off. Only for documents, which are not that large.</summary>
     public bool BreaksLines
     {
@@ -108,11 +123,18 @@ public abstract class TextSurface : RowSurface
     private static void OnSyntaxChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
     {
         var surface = (TextSurface)element;
-        if (e.OldValue is SyntaxHighlighter old) old.Changed -= surface.OnTokensChanged;
-        if (e.NewValue is SyntaxHighlighter current) current.Changed += surface.OnTokensChanged;
+        if (e.OldValue is SyntaxHighlighter old) old.Changed -= surface.OnLooksChanged;
+        if (e.NewValue is SyntaxHighlighter current) current.Changed += surface.OnLooksChanged;
     }
 
-    private void OnTokensChanged(object? sender, EventArgs e) => InvalidateVisual();
+    private static void OnProblemsChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
+    {
+        var surface = (TextSurface)element;
+        if (e.OldValue is ProblemFinder old) old.Changed -= surface.OnLooksChanged;
+        if (e.NewValue is ProblemFinder current) current.Changed += surface.OnLooksChanged;
+    }
+
+    private void OnLooksChanged(object? sender, EventArgs e) => InvalidateVisual();
 
     private static void OnEditorChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
     {
@@ -345,7 +367,8 @@ public abstract class TextSurface : RowSurface
         if (row.GetLine(pane.Side) is not { } line || line.GetParts(_layout!.Width) is var parts && part >= parts.Count) return;
 
         int number = row.Row.GetLine(pane.Side);
-        var numberText = Format((number + 1).ToString(CultureInfo.InvariantCulture), isCurrent ? colors.Text : colors.LineNumber);
+        TextProblem[] problems = Problems is { } finder ? [.. finder.GetProblems(pane.Side, number)] : [];
+        var numberText = Format((number + 1).ToString(CultureInfo.InvariantCulture), problems.Length > 0 ? colors.Problem : isCurrent ? colors.Text : colors.LineNumber);
         double textY = y + (RowHeight - numberText.Height) / 2;
         if (part == 0)
         {
@@ -358,7 +381,32 @@ public abstract class TextSurface : RowSurface
 
         drawing.PushClip(new RectangleGeometry(area));
         DrawText(drawing, colors, line, parts[part], GetHighlight(colors, row, pane.Side), pane, number, selection, area, textY);
+        foreach (var problem in problems) Underline(drawing, colors, line, parts[part], pane, problem.Position.Column, y);
         drawing.Pop();
+    }
+
+    /// <summary>Draws a wavy line under the word where a mistake is, or behind the end of the line.</summary>
+    private void Underline(DrawingContext drawing, DiffColors colors, DisplayLine line, TextSpan part, Pane pane, int index, double y)
+    {
+        const double Step = 2, Height = 2;
+        int start = line.ToColumn(Math.Clamp(index, 0, line.Length)), end = start + 1;
+        if (start < part.Start || start > part.End || (start == part.End && part.End < line.Text.Length)) return;
+        while (end < part.End && end - start < MaxUnderlined && IsWord(line.Text[end - 1]) && IsWord(line.Text[end])) end++;
+
+        double left = GetTextX(pane) + GetWidth(line, part.Start, start), bottom = y + RowHeight - 1.5;
+        double right = end <= part.End ? GetTextX(pane) + GetWidth(line, part.Start, end) : left + CharWidth;
+        if (right < pane.Text.X || left > pane.Text.Right) return;
+        var wave = new StreamGeometry();
+        using (var context = wave.Open())
+        {
+            context.BeginFigure(new Point(left, bottom), false, false);
+            bool isUp = true;
+            for (double x = left + Step; x < right + Step; x += Step, isUp = !isUp) context.LineTo(new Point(x, isUp ? bottom - Height : bottom), true, true);
+        }
+
+        drawing.DrawGeometry(null, new Pen(colors.Problem, 1.25), wave);
+
+        static bool IsWord(char c) => char.IsLetterOrDigit(c) || c == '_';
     }
 
     /// <param name="part">What is in this row, if the line is broken into parts.</param>

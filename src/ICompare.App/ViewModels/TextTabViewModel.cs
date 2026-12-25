@@ -29,6 +29,9 @@ public abstract partial class TextTabViewModel : RowTabViewModel
 
     public SearchViewModel Search { get; }
 
+    /// <summary>The mistakes in the files.</summary>
+    public ProblemsViewModel Problems { get; } = new();
+
     protected SettingsFile Settings { get; }
 
     /// <summary>What to show in colour. Null if the user does not want it, or if there is no code.</summary>
@@ -57,6 +60,7 @@ public abstract partial class TextTabViewModel : RowTabViewModel
         base.Dispose();
         Settings.Changed -= OnSettingsChanged;
         Syntax?.Dispose();
+        Problems.Dispose();
         Search.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -65,6 +69,7 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     protected void Show(TextEditor editor)
     {
         ShowColours(null);
+        Problems.Detach();
         (Editor?.Session as IDisposable)?.Dispose();
         editor.Moved += (_, _) => OnCursorMoved();
         editor.Refused += (_, reason) => ShowNotice(reason);
@@ -72,6 +77,7 @@ public abstract partial class TextTabViewModel : RowTabViewModel
         Editor = editor;
         ShowColours(editor);
         Search.Attach(editor);
+        if (FindsProblems(Settings.Read())) Problems.Attach(editor);
         OnOpened();
         OnCursorMoved();
         OnSessionChanged();
@@ -83,7 +89,12 @@ public abstract partial class TextTabViewModel : RowTabViewModel
     protected virtual void OnSettingsChanged(UserSettings settings)
     {
         if (settings.ColoursCode != Syntax is not null) ShowColours(Editor);
+        if (Editor is null || FindsProblems(settings) == Problems.Finder is not null) return;
+        if (FindsProblems(settings)) Problems.Attach(Editor);
+        else Problems.Detach();
     }
+
+    private bool FindsProblems(UserSettings settings) => HasCode && settings.FindsProblems;
 
     private void ShowColours(TextEditor? editor)
     {

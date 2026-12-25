@@ -35,6 +35,9 @@ public sealed record UserSettings
     /// <summary>True to show comments, texts and other parts of code in colour.</summary>
     public bool ColoursCode { get; init; } = true;
 
+    /// <summary>True to look for mistakes in open JSON, XML, CSS, JavaScript and HTML files.</summary>
+    public bool FindsProblems { get; init; } = true;
+
     /// <summary>What does not count, as long as unimportant differences are ignored.</summary>
     public UnimportantText Unimportant { get; init; } = new();
 

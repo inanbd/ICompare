@@ -39,6 +39,9 @@ public interface IDialogs
 
     void ShowMessage(string message);
 
+    /// <summary>Lists files with mistakes in a window that stays open while the user goes through them.</summary>
+    void ShowBrokenFiles(BrokenFilesViewModel files);
+
     void SetClipboardText(string text);
 
     string? GetClipboardText();

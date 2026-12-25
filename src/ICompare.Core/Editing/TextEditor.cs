@@ -201,10 +201,14 @@ public sealed class TextEditor
     }
 
     /// <summary>Goes to the start of a line, or to the last line if there are not that many.</summary>
-    public void GoToLine(CompareSide side, int line)
+    public void GoToLine(CompareSide side, int line) => GoTo(side, new TextPosition(line, 0));
+
+    /// <summary>Moves the cursor to a place, or to the closest one that there is.</summary>
+    public void GoTo(CompareSide side, TextPosition place)
     {
         _preferredColumn = null;
-        Select(side, Math.Clamp(line, 0, Session.GetDocument(side).LineCount - 1), 0, 0);
+        int line = Math.Clamp(place.Line, 0, Session.GetDocument(side).LineCount - 1);
+        Select(side, line, Math.Clamp(place.Column, 0, Session.GetDocument(side).GetLineText(line).Length), 0);
     }
 
     /// <summary>Selects a part of a line, and shows the line if it is hidden.</summary>

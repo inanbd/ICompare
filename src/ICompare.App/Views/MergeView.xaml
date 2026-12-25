@@ -65,8 +65,10 @@
 
         <views:FindBar x:Name="FindBar" DockPanel.Dock="Top" Margin="8,0,8,6" DataContext="{Binding Search}" />
 
+        <views:ProblemBar x:Name="ProblemBar" DockPanel.Dock="Top" Margin="8,0,8,6" ButtonBase.Click="OnToolbarClick" DataContext="{Binding Problems}" />
+
         <ContentControl Style="{StaticResource RowFrame}">
-            <controls:MergeSurface x:Name="Surface" Editor="{Binding Editor}" Syntax="{Binding Syntax}" Matches="{Binding Search.Matches}" Caption="{Binding ResultCaption}"
+            <controls:MergeSurface x:Name="Surface" Editor="{Binding Editor}" Syntax="{Binding Syntax}" Problems="{Binding Problems.Finder}" Matches="{Binding Search.Matches}" Caption="{Binding ResultCaption}"
                                    TakeRequested="OnTakeRequested">
                 <controls:MergeSurface.ContextMenu>
                     <ContextMenu>

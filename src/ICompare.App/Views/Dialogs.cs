@@ -17,6 +17,8 @@ internal sealed class Dialogs : IDialogs
     private const string Title = "ICompare";
     private const string ClipboardBusy = "The clipboard is in use by another program. Try again.";
 
+    private BrokenFilesWindow? _brokenFiles;
+
     public string? PickFile(string? currentPath)
     {
         var dialog = new OpenFileDialog { Title = "Choose a file", Filter = "All files|*.*" };
@@ -75,6 +77,15 @@ internal sealed class Dialogs : IDialogs
         window.DataContext = question;
         window.Owner = Application.Current.MainWindow;
         return window.ShowDialog() == true;
+    }
+
+    public void ShowBrokenFiles(BrokenFilesViewModel files)
+    {
+        // One list is enough.
+        _brokenFiles?.Close();
+        _brokenFiles = new BrokenFilesWindow { DataContext = files, Owner = Application.Current.MainWindow };
+        _brokenFiles.Closed += (sender, _) => _brokenFiles = _brokenFiles == sender ? null : _brokenFiles;
+        _brokenFiles.Show();
     }
 
     public SaveChoice AskToSave(string message) =>

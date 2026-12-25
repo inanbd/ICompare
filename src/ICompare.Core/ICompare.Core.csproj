@@ -5,6 +5,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Acornima" Version="1.9.6" />
+    <PackageReference Include="Acornima.Extras" Version="1.9.6" />
     <PackageReference Include="ExcelDataReader" Version="3.8.0" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="SharpCompress" Version="1.0.0" />

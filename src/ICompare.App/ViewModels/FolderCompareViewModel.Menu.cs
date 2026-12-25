@@ -53,7 +53,7 @@ public sealed partial class FolderCompareViewModel
     private IRelayCommand[] MenuCommands =>
     [
         ExpandSelectionCommand, CollapseSelectionCommand, SetAsBaseCommand, SetAsOtherBaseCommand, OpenInNewTabCommand, OpenWithCommand, OpenWithProgramCommand,
-        CompareToCommand, AlignCommand, CompareSelectionCommand, CopySelectionCommand, MoveSelectionCommand, CopyToFolderCommand, MoveToFolderCommand, RenameCommand,
+        CompareToCommand, AlignCommand, CompareSelectionCommand, CheckSelectionCommand, CopySelectionCommand, MoveSelectionCommand, CopyToFolderCommand, MoveToFolderCommand, RenameCommand,
         ChangeAttributesCommand, ChangeDateCommand, ExcludeCommand, NewFolderCommand, CopyFilenameCommand, ToggleIgnoredCommand, RefreshSelectionCommand,
         SynchronizeSelectionCommand,
     ];
@@ -221,6 +221,26 @@ public sealed partial class FolderCompareViewModel
         var results = FolderTexts.Describe(summary).ToList();
         ShowNotice(string.Join(", ", results));
         if (choice.ShowsResult) Dialogs.ShowMessage($"{FolderTexts.Count(summary.Total, "file")} compared.\n\n{string.Join("\n", results)}");
+    }
+
+    /// <summary>Finds broken files on the side with the selection.</summary>
+    [RelayCommand(CanExecute = nameof(HasSelection))]
+    private async Task CheckSelectionAsync()
+    {
+        var (session, items, side) = (Browser!.Session, SelectedItems, ActiveSide);
+        FolderCheckResult? result = null;
+        await RunAsync(async (progress, cancellationToken) => result = await session.FindProblemsAsync(items, side, progress, cancellationToken));
+        if (result is null) return;
+        if (result.Checked == 0) ShowNotice("There are no JSON, XML, CSS, JavaScript or HTML files in the selection");
+        else if (result.Broken.Count == 0) ShowNotice($"No errors in {FolderTexts.Count(result.Checked, "file")}");
+        else Dialogs.ShowBrokenFiles(new BrokenFilesViewModel(result, session.Root.GetPath(side), side, Dialogs, Open));
+
+        void Open(BrokenFile broken)
+        {
+            _opened.Add(broken.File);
+            var place = broken.Problems.Count > 0 ? broken.Problems[0].Position : default;
+            Tabs.Open(GetPathOrNone(broken.File, CompareSide.Left), GetPathOrNone(broken.File, CompareSide.Right), side, place);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanCopyToOther))]

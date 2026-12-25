@@ -28,3 +28,13 @@ for method in Copy Deflate Deflate64 BZip2 LZMA PPMd; do add -tzip -mm=$method "
 add -tzip -psecret "$out/locked.zip"
 add -tzip -psecret -mem=AES256 "$out/aes.zip"
 (cd ../more && zip -q -y "$out/link.zip" link later.txt)
+
+# Some files with mistakes.
+mkdir -p ../web/sub
+cd ../web
+printf '{\n  "name": "shop"\n  "size": 3\n}\n' > broken.json
+printf '{"name": "shop"}\n' > good.json
+printf '<a>\n  <b>\n</a>\n' > sub/broken.xml
+printf 'no code {\n' > readme.txt
+add "$out/broken.7z"
+add -tzip "$out/broken.zip"

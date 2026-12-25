@@ -49,20 +49,26 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
         </html>
         """;
 
-    /// <summary>Counts the pixels that have exactly one of the colours of code, and the same colour to their right.</summary>
-    private static int CountColourful(FrameworkElement element)
+    /// <summary>How many pixels have exactly a colour that is only used for code.</summary>
+    private static int CountColourful(FrameworkElement element) => FindColourful(element).Count;
+
+    private static List<string> FindColourful(FrameworkElement element)
     {
-        // Large, because the edges of letters have other colours. With ClearType, those of black ones are colourful too, but
-        // only one pixel wide.
-        const int scale = 4;
+        // ClearType gives the edges of black letters other colours, and some of them are the same as those of code.
+        var mode = TextOptions.GetTextRenderingMode(element);
+        TextOptions.SetTextRenderingMode(element, TextRenderingMode.Grayscale);
         element.UpdateLayout();
         var colors = DiffColors.For(element);
         var expected = Enum.GetValues<TokenKind>().Select(kind => ((SolidColorBrush)colors.GetText(kind)).Color).Select(color => 0xFF << 24 | color.R << 16 | color.G << 8 | color.B).ToHashSet();
+
+        // Large, because small letters have nothing but edges.
+        const int scale = 4;
         var bitmap = new RenderTargetBitmap((int)element.ActualWidth * scale, (int)element.ActualHeight * scale, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(element);
+        TextOptions.SetTextRenderingMode(element, mode);
         var pixels = new int[bitmap.PixelWidth * bitmap.PixelHeight];
         bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
-        return Enumerable.Range(0, pixels.Length - 1).Count(i => pixels[i] == pixels[i + 1] && expected.Contains(pixels[i]));
+        return [.. Enumerable.Range(0, pixels.Length).Where(i => expected.Contains(pixels[i])).Select(i => $"{pixels[i]:X8} at {i % bitmap.PixelWidth}, {i / bitmap.PixelWidth}")];
     }
 
     private async Task<TextCompareViewModel> CompareAsync(MainViewModel viewModel, string left, string leftText, string right, string rightText)
@@ -108,7 +114,7 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
         tab = await CompareAsync(viewModel, "a.txt", Code, "b.txt", Code);
         surface = Find<DiffSurface>(window);
         Assert.Null(tab.Syntax!.GetLanguage(CompareSide.Left));
-        Assert.Equal(0, CountColourful(surface));
+        Assert.Empty(FindColourful(surface));
     });
 
     [Fact]
@@ -145,6 +151,10 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
         {
             await WpfFixture.SettleAsync();
             double height = settingsWindow.ActualHeight;
+            WpfFixture.Capture(settingsWindow, "settings-general-" + theme);
+            Assert.True(Settings.Read().FindsProblems);
+            ((IToggleProvider)new CheckBoxAutomationPeer(Find<CheckBox>(settingsWindow, box => box.Name == "ProblemsBox"))).Toggle();
+            Assert.False(Settings.Read().FindsProblems);
             var tabs = Find<TabControl>(settingsWindow);
             tabs.SelectedItem = Find<TabItem>(settingsWindow, item => item.Name == "CodeTab");
             await WpfFixture.SettleAsync();
@@ -163,8 +173,7 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
             Assert.Null(tab.Syntax);
             Assert.False(Settings.Read().ColoursCode);
             Assert.Equal(0, CountColourful(preview));
-            int plain = CountColourful(surface);
-            Assert.True(plain < coloured, $"There were {coloured} colourful pixels, and now there are {plain}.");
+            Assert.Empty(FindColourful(surface));
 
             box.Toggle();
             await WpfFixture.SettleAsync();

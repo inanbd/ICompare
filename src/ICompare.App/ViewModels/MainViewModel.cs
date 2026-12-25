@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
+using ICompare.Core.Editing;
 using ICompare.Core.Folders;
 using ICompare.Core.Integration;
 using ICompare.Core.Servers;
@@ -129,6 +130,14 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         SelectedTab.LeftPath = left;
         SelectedTab.RightPath = right;
         if (left.Length > 0 && right.Length > 0) SelectedTab.CompareCommand.Execute(null);
+    }
+
+    public void Open(string left, string right, CompareSide side, TextPosition place)
+    {
+        var tab = (TextCompareViewModel)CreateTab(TabKind.Text, isChosen: true);
+        (tab.LeftPath, tab.RightPath, tab.IsRemembered, tab.Start) = (left, right, false, (side, place));
+        Insert(tab);
+        tab.CompareCommand.Execute(null);
     }
 
     public void Remember(HistoryEntry comparison) => _history.Add(comparison);

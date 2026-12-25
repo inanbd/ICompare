@@ -66,6 +66,12 @@ public sealed partial class FolderCompareSession
     public Task CompareContentsAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
         ReadPendingAsync(EnumerateItems(Root), progress, cancellationToken);
 
+    /// <summary>Looks for mistakes in the JSON, XML, CSS, JavaScript and HTML files among some items and everything in them.</summary>
+    /// <param name="progress">Receives the finished part, by bytes.</param>
+    public Task<FolderCheckResult> FindProblemsAsync(
+        IReadOnlyCollection<FolderItem> items, CompareSide side, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
+        Task.Run(() => FolderCheck.Run(GetSource(side), WithContents(items), progress, cancellationToken), cancellationToken);
+
     /// <summary>Looks again at items that other programs may have changed, and at everything next to them if they did.</summary>
     public async Task RefreshAsync(IReadOnlyCollection<FolderItem> items, CancellationToken cancellationToken = default)
     {

@@ -102,6 +102,9 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
         Session?.Dispose();
     }
 
+    /// <summary>Where to put the cursor after opening the files, if not at the first difference.</summary>
+    internal (CompareSide Side, TextPosition Place)? Start { get; set; }
+
     protected override async Task OpenAsync(string left, string right)
     {
         await RunAsync(async (progress, cancellationToken) =>
@@ -119,7 +122,12 @@ public partial class TextCompareViewModel(IDialogs dialogs, ITabs tabs, Settings
                 && Session.GetPath(CompareSide.Right) == session.GetPath(CompareSide.Right);
             // The editor has to hear about changes first, because the handlers below use its current row.
             var editor = new TextEditor(session);
-            if (sameFiles)
+            if (Start is { } start)
+            {
+                editor.GoTo(start.Side, start.Place);
+                Start = null;
+            }
+            else if (sameFiles)
             {
                 var (side, caret) = (Session!.Selection.Side, Session.Selection.Caret);
                 editor.Select(side, Math.Min(caret.Line, session.GetDocument(side).LineCount - 1), 0, 0);

@@ -631,7 +631,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         var menu = surface.ContextMenu;
         Assert.True(CountColors(WpfFixture.Capture(menu, window, "folder-menu-" + theme)) > 10, "The menu looks empty.");
         Assert.Equal(
-            "Compare contents…, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Change date…, New folder…, Open in Explorer",
+            "Compare contents…, Check for errors, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Change date…, New folder…, Open in Explorer",
             string.Join(", ", GetLines(menu).Where(item => item.Icon is not null).Select(item => item.Header)));
         Assert.All(GetLines(menu).Select(item => item.Icon).OfType<Image>(), icon =>
         {
@@ -642,7 +642,7 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.True(((Image)GetLines(menu).Single(item => (string)item.Header == "Copy to right…").Icon).RenderTransform.Value.IsIdentity);
         Assert.Equal(
             "Close folder, Open subfolders, Close subfolders, Set as base folder, Set as base on other side, Open in new tab, Open with, Compare to…, Align with…, "
-            + "Compare contents…, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Attributes…, Change date…, Exclude, New folder…, "
+            + "Compare contents…, Check for errors, Copy to right…, Move to right…, Copy to folder…, Move to folder…, Delete…, Rename…, Attributes…, Change date…, Exclude, New folder…, "
             + "Copy file name, Ignored, Refresh selection, Synchronise, Open in Explorer, Explorer", Describe(menu));
         menu.IsOpen = false;
 

@@ -35,6 +35,7 @@ public sealed class DiffColors
         Selection = Brush(0xAD, 0xD6, 0xFF),
         CurrentRow = Brush(0x00, 0x5F, 0xB8, 0x12),
         Match = Brush(0xD9, 0xC2, 0xFF),
+        Problem = Brush(0xD1, 0x1A, 0x2A),
         Unimportant = Brush(0xE1, 0xEE, 0xFB),
         UnimportantText = Brush(0xBC, 0xDA, 0xF5),
         UnimportantMark = Brush(0x5B, 0x8D, 0xBE),
@@ -62,6 +63,7 @@ public sealed class DiffColors
         Selection = Brush(0x26, 0x4F, 0x78),
         CurrentRow = Brush(0x60, 0xCD, 0xFF, 0x14),
         Match = Brush(0x5F, 0x45, 0x94),
+        Problem = Brush(0xFF, 0x7A, 0x7A),
         Unimportant = Brush(0x1F, 0x2F, 0x40),
         UnimportantText = Brush(0x2F, 0x4F, 0x6E),
         UnimportantMark = Brush(0x6F, 0x9C, 0xC8),
@@ -93,6 +95,9 @@ public sealed class DiffColors
 
     /// <summary>Marks text that was searched for.</summary>
     public required Brush Match { get; init; }
+
+    /// <summary>Under a mistake, and for the number of its line.</summary>
+    public required Brush Problem { get; init; }
 
     /// <summary>Behind lines that differ in nothing that counts.</summary>
     public required Brush Unimportant { get; init; }

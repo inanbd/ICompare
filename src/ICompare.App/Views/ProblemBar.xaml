@@ -1,0 +1,28 @@
+<UserControl x:Class="ICompare.App.Views.ProblemBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ICompare.App.Controls"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:viewModels="clr-namespace:ICompare.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance viewModels:ProblemsViewModel}"
+             Focusable="False" Visibility="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}">
+    <Border Padding="12,2,4,2" CornerRadius="4" Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}">
+        <DockPanel>
+            <TextBlock Text="&#xE783;" FontFamily="{StaticResource IconFont}" FontSize="15" Margin="0,0,10,0" VerticalAlignment="Center"
+                       Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+            <controls:IconButton x:Name="CloseButton" DockPanel.Dock="Right" Glyph="&#xE711;" Label="Hide this message" FontSize="12" Command="{Binding CloseCommand}" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,4,0">
+                <TextBlock x:Name="CountText" Text="{Binding CountText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <StackPanel Orientation="Horizontal" Visibility="{Binding HasSeveral, Converter={StaticResource BoolToVisibility}}">
+                    <controls:IconButton x:Name="PreviousButton" Glyph="&#xE74A;" Label="Previous error" Command="{Binding PreviousCommand}" />
+                    <controls:IconButton x:Name="NextButton" Glyph="&#xE74B;" Label="Next error" Command="{Binding NextCommand}" />
+                </StackPanel>
+                <Button x:Name="ShowButton" Content="Show" ToolTip="Goes to the line with the error" Margin="8,2,0,2" VerticalAlignment="Center" Command="{Binding ShowCommand}" />
+            </StackPanel>
+            <TextBlock x:Name="MessageText" Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}"
+                       AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
+    </Border>
+</UserControl>
