@@ -13,6 +13,24 @@ public enum FileActionKind
 /// <param name="Target">The side that is changed.</param>
 public readonly record struct FileAction(FileActionKind Kind, FolderItem Item, CompareSide Target);
 
+/// <summary>What is done with one file or folder.</summary>
+/// <param name="Path">Where it is changed.</param>
+/// <param name="Replaces">True if there was a file with the same name before.</param>
+/// <param name="Size">The size of the new file, or of the deleted one.</param>
+public readonly record struct FileChange(FileActionKind Kind, string Path, bool Replaces, long Size)
+{
+    /// <summary>What an action stands for. A folder is deleted with everything in it, so every file is named.</summary>
+    /// <param name="item">As it was before.</param>
+    internal static IEnumerable<FileChange> Create(FileActionKind kind, FolderItem item, CompareSide target)
+    {
+        var source = target == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
+        if (kind == FileActionKind.Copy) return [new FileChange(kind, item.GetPath(target), item.Exists(target), item.GetDetails(source).Size)];
+        if (kind == FileActionKind.CreateFolder) return [new FileChange(kind, item.GetPath(target), false, 0)];
+        return FolderCompareSession.WithContents([item]).Where(gone => gone.Exists(target))
+            .Select(gone => new FileChange(kind, gone.GetPath(target), false, gone is FolderNode ? 0 : gone.GetDetails(target).Size));
+    }
+}
+
 /// <summary>An item that was left out of a plan.</summary>
 public readonly record struct SkippedItem(FolderItem Item, string Reason);
 

@@ -146,15 +146,16 @@ public sealed partial class FolderCompareSession
     /// single files do not stop the others.
     /// </summary>
     /// <param name="undo">Writes down what is done, or null if it does not have to be undone.</param>
+    /// <param name="done">Called for every file and folder as soon as it is finished, by many threads.</param>
     /// <exception cref="InvalidOperationException">The folders overlap, or the plan would change an archive.</exception>
     public async Task<PlanResult> RunAsync(
-        FolderPlan plan, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default, UndoRecorder? undo = null)
+        FolderPlan plan, IRecycleBin recycleBin, IProgress<double>? progress = null, CancellationToken cancellationToken = default, UndoRecorder? undo = null, Action<FileChange>? done = null)
     {
         if (IsOverlapping) throw new InvalidOperationException("One of the folders is inside the other one.");
         var from = plan.Moved.Count == 0 ? null : GetSource(plan.MovedTo == CompareSide.Left ? CompareSide.Right : CompareSide.Left);
         bool isReadOnly = from is not null && (from is PickedItems picked ? picked.Source : from) is not ChangeableFolder;
         if (isReadOnly || plan.Actions.Any(action => !CanChange(action.Target))) throw new InvalidOperationException("Archives cannot be changed.");
-        var runner = new PlanRunner(_left, _right, recycleBin, undo, progress, cancellationToken);
+        var runner = new PlanRunner(_left, _right, recycleBin, undo, progress, cancellationToken, done);
         var result = await Task.Run(() => runner.Run(plan), CancellationToken.None);
 
         foreach (var change in runner.Changes)

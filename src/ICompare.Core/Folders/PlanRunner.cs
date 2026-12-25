@@ -30,8 +30,9 @@ public sealed record PlanResult(int Copied, int Deleted, IReadOnlyList<PlanProbl
 /// comparison, it is left alone and reported.
 /// </summary>
 /// <param name="undo">Writes down what is done, or null if it does not have to be undone.</param>
+/// <param name="done">Called for every file and folder as soon as it is finished, by many threads.</param>
 internal sealed class PlanRunner(
-    FolderSource left, FolderSource right, IRecycleBin recycleBin, UndoRecorder? undo, IProgress<double>? progress, CancellationToken cancellationToken)
+    FolderSource left, FolderSource right, IRecycleBin recycleBin, UndoRecorder? undo, IProgress<double>? progress, CancellationToken cancellationToken, Action<FileChange>? done = null)
 {
     private const string Changed = "The file was changed after the comparison. Compare again before you copy or delete it.";
     private const string FolderWasKept = "The folder was kept, because it contains items that were not part of the comparison or could not be deleted.";
@@ -163,6 +164,7 @@ internal sealed class PlanRunner(
             bool isNew = undo is not null && GetTarget(side).ReadDetails(path, cancellationToken) is null;
             _changes.Enqueue(new Change(folder, side, folder.Name, GetTarget(side).CreateFolder(path, cancellationToken), false));
             if (isNew) undo!.CreatedFolder(path);
+            Announce(FileActionKind.CreateFolder, folder, side);
             _blocked.TryRemove(folder, out _);
         });
     }
@@ -254,6 +256,7 @@ internal sealed class PlanRunner(
             undo?.Written(path, old, now, GetCopyOf(action), movedFrom, GetSourceDetails(action));
             if (_isMove) _copies[GetOriginal(item, side)] = path;
             _changes.Enqueue(new Change(item, side, item.GetName(side) ?? item.Name, now, true));
+            Announce(FileActionKind.Copy, item, side);
             Interlocked.Increment(ref _copied);
         });
         Advance(GetSourceDetails(action).Size + FileCost - reported);
@@ -563,7 +566,7 @@ internal sealed class PlanRunner(
 
             int count = CountFiles(item, side);
             undo?.Recycled(path, time, item is FolderNode, count);
-            Removed(item, side, count);
+            Removed(item, side, count, withContents: true);
         }
     }
 
@@ -571,11 +574,20 @@ internal sealed class PlanRunner(
         ? FolderCompareSession.EnumerateItems(folder).Count(child => child is not FolderNode && child.Exists(side))
         : 1;
 
-    private void Removed(FolderItem item, CompareSide side, int files)
+    /// <param name="withContents">True if everything in a folder went at the same time, and nobody has been told about that.</param>
+    private void Removed(FolderItem item, CompareSide side, int files, bool withContents = false)
     {
         Interlocked.Add(ref _deleted, files);
         _changes.Enqueue(new Change(item, side, null, default, false));
+        if (withContents || (item is not FolderNode && files > 0)) Announce(FileActionKind.Delete, item, side);
+        else if (item is FolderNode) done?.Invoke(new FileChange(FileActionKind.Delete, item.GetPath(side), false, 0));
         if (files > 0) progress?.Report(Math.Min(1, (double)Interlocked.Add(ref _done, files * FileCost) / _total));
+    }
+
+    private void Announce(FileActionKind kind, FolderItem item, CompareSide side)
+    {
+        if (done is null) return;
+        foreach (var change in FileChange.Create(kind, item, side)) done(change);
     }
 
     private void Try(string path, Action action)

@@ -51,9 +51,6 @@ public sealed class PlanStep(FileAction action, bool isMove, bool isOtherFolder)
 /// <summary>Explains a plan in words, before anything is changed.</summary>
 public sealed partial class PlanPreview : ObservableObject
 {
-    /// <summary>Windows gets into trouble if a drive is completely full.</summary>
-    private const long Reserve = 512 * 1024 * 1024;
-
     private readonly Func<CompareSide, bool> _hasRecycleBin;
     private readonly int _hidden;
 
@@ -75,15 +72,8 @@ public sealed partial class PlanPreview : ObservableObject
         HasOldVersions = plan.ReplaceCount > 0 || IsDeletedForGood;
         if (undo is null) return;
 
-        long kept = 0, copied = 0;
-        foreach (var side in plan.Actions.GroupBy(step => step.Target))
-        {
-            long size = plan.GetLostSize(side.Key, hasRecycleBin(side.Key));
-            kept += size;
-            if (!undo.CanTakeFrom(side.First().Item.GetPath(side.Key))) copied += size;
-        }
-
-        IsUndoable = CanBeUndone = copied == 0 || copied + Reserve <= undo.GetFreeSpace();
+        var (kept, copied, isEnough) = undo.GetSpace(plan, hasRecycleBin);
+        IsUndoable = CanBeUndone = isEnough;
         int days = UndoStore.Duration.Days;
         UndoText = !HasOldVersions ? $"This can be undone for {days} days."
             : !CanBeUndone ? $"This cannot be undone, because there is not enough room for the old versions on this computer ({FormatSize(copied)})."

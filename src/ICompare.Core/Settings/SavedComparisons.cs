@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using ICompare.Core.Automation;
 using ICompare.Core.Diff;
 using ICompare.Core.Folders;
 using ICompare.Core.Servers;
@@ -29,9 +30,12 @@ public sealed record SavedComparison(string Name, HistoryEntry Comparison)
     /// <summary>How pictures are compared. Null like <see cref="Text"/>.</summary>
     public SavedPictureOptions? Pictures { get; init; }
 
+    /// <summary>How the folders are synchronised without a window. Null if they are only compared.</summary>
+    public SyncJob? Sync { get; init; }
+
     /// <summary>True if both are about the same files or folders, and show them in the same way with the same options.</summary>
     public bool IsSame(SavedComparison other) =>
-        Comparison.IsSame(other.Comparison) && Comparison.Kind == other.Comparison.Kind && this == other with { Name = Name, Comparison = Comparison };
+        Comparison.IsSame(other.Comparison) && Comparison.Kind == other.Comparison.Kind && this == other with { Name = Name, Comparison = Comparison, Sync = Sync };
 }
 
 /// <summary>What the user chose in a comparison of folders.</summary>
@@ -107,16 +111,37 @@ public sealed class SavedComparisons(string path)
     /// <summary>All comparisons in the order of their names.</summary>
     public IReadOnlyList<SavedComparison> Read() => [.. GetElements(_file.Read()).Select(Parse).OfType<SavedComparison>().OrderBy(comparison => comparison.Name, ServerListing.NameOrder)];
 
-    /// <summary>Keeps a comparison, in the place of the one with the same name if there is one.</summary>
+    /// <summary>
+    /// Keeps a comparison, in the place of the one with the same name if there is one. If both are about the same folders,
+    /// they are still synchronised in the same way. Otherwise files could be deleted that nobody had thought of.
+    /// </summary>
     /// <exception cref="IOException">The comparisons cannot be saved.</exception>
     /// <exception cref="UnauthorizedAccessException">The comparisons cannot be saved.</exception>
     public void Save(SavedComparison comparison) => Change(elements =>
     {
-        var element = JsonSerializer.SerializeToElement(comparison, JsonFile.Options);
         int index = elements.FindIndex(other => IsNamed(other, comparison.Name));
+        if (comparison.Sync is null && index >= 0 && Parse(elements[index]) is { Sync: { } job } old && old.Comparison.IsSame(comparison.Comparison)) comparison = comparison with { Sync = job };
+        var element = JsonSerializer.SerializeToElement(comparison, JsonFile.Options);
         if (index < 0) elements.Add(element);
         else elements[index] = element;
     });
+
+    /// <summary>Changes how folders are synchronised without a window.</summary>
+    /// <param name="job">Null to do that no longer.</param>
+    /// <exception cref="IOException">The comparisons cannot be saved.</exception>
+    /// <exception cref="UnauthorizedAccessException">The comparisons cannot be saved.</exception>
+    public void SetSync(string name, SyncJob? job) => Change(elements =>
+    {
+        int index = elements.FindIndex(other => IsNamed(other, name));
+        if (index >= 0) elements[index] = JsonSerializer.SerializeToElement(Parse(elements[index])! with { Sync = job }, JsonFile.Options);
+    });
+
+    /// <summary>Finds a comparison by its name, or by the number of its job. Returns null if there is none.</summary>
+    public SavedComparison? Find(string nameOrJob)
+    {
+        var all = Read();
+        return all.FirstOrDefault(comparison => AreEqual(comparison.Name, nameOrJob)) ?? (Guid.TryParse(nameOrJob, out var job) ? all.FirstOrDefault(comparison => comparison.Sync?.Id == job) : null);
+    }
 
     /// <summary>Gives a comparison another name. One that had this name before is gone.</summary>
     /// <exception cref="IOException">The comparisons cannot be saved.</exception>
@@ -158,6 +183,7 @@ public sealed class SavedComparisons(string path)
                 && comparison is { Text: null or { Unimportant: null or { Patterns: not null } }, Pictures: null or { Layout: not null } }
                 && comparison.Folders is null or { Filter: not null, Ignored: not null, Aligned: not null }
                 && comparison.Folders?.Ignored.Contains(null!) != true
+                && comparison.Sync?.IsValid != false
                 && comparison.Folders?.Aligned.All(pair => pair is { Folder: not null, Left: not null, Right: not null }) != false
                 ? comparison : null;
         }

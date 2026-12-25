@@ -59,6 +59,11 @@ public sealed record UndoLine(UndoKind Kind, string Path, bool HadOldVersion, bo
 /// <param name="Paths">Where something may be different now.</param>
 public sealed record UndoResult(int Done, IReadOnlyList<PlanProblem> Problems, bool WasCancelled, IReadOnlyList<string> Paths);
 
+/// <summary>The space that old versions need if a plan is carried out.</summary>
+/// <param name="Kept">The size of all of them, in bytes.</param>
+/// <param name="Copied">How much of that has to be copied to this computer first, because it is on another drive or server.</param>
+public readonly record struct UndoSpace(long Kept, long Copied, bool IsEnough);
+
 /// <summary>
 /// Remembers what the user did in folders, together with old versions of files. Every action has a folder with
 /// "action.json", "steps.jsonl" with one line for everything that was done, and "files" with the old versions. Once
@@ -83,6 +88,9 @@ public sealed class UndoStore(string folder, TimeProvider? clock = null)
     public static UndoStore Default { get; } = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ICompare", "Undo"));
 
     public string Folder { get; } = Path.GetFullPath(folder);
+
+    /// <summary>Windows gets into trouble if a drive is completely full, so this much is left free, in bytes.</summary>
+    private const long Reserve = 512 * 1024 * 1024;
 
     /// <summary>True to treat all files as if they were on another drive.</summary>
     internal bool AlwaysCopies { get; init; }
@@ -177,6 +185,21 @@ public sealed class UndoStore(string folder, TimeProvider? clock = null)
         {
             return long.MaxValue; // Then copying will tell.
         }
+    }
+
+    /// <summary>Finds out if there is room for the old versions of everything that a plan replaces or deletes.</summary>
+    /// <param name="hasRecycleBin">Tells whether deleted files on a side go to the Recycle Bin, and not here.</param>
+    public UndoSpace GetSpace(FolderPlan plan, Func<CompareSide, bool> hasRecycleBin)
+    {
+        long kept = 0, copied = 0;
+        foreach (var side in plan.Actions.GroupBy(action => action.Target))
+        {
+            long size = plan.GetLostSize(side.Key, hasRecycleBin(side.Key));
+            kept += size;
+            if (!CanTakeFrom(side.First().Item.GetPath(side.Key))) copied += size;
+        }
+
+        return new UndoSpace(kept, copied, copied == 0 || copied + Reserve <= GetFreeSpace());
     }
 
     /// <summary>True if old versions of files in a folder only have to be moved, which needs no time and no space.</summary>
