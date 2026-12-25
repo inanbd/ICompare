@@ -273,24 +273,24 @@ public sealed class FolderBrowserTests : IDisposable
         Assert.Equal("a b c.txt *d.txt e.txt f.txt", Show(browser));
 
         // Names are the same on both sides, and folders stay on top.
-        browser.SortBy(SortColumn.Name, CompareSide.Right);
+        browser.SortBy(FolderColumn.Name, CompareSide.Right);
         Assert.Equal("b a f.txt e.txt *d.txt c.txt", Show(browser));
-        browser.SortBy(SortColumn.Name, CompareSide.Left);
+        browser.SortBy(FolderColumn.Name, CompareSide.Left);
         Assert.Equal("a b c.txt *d.txt e.txt f.txt", Show(browser));
 
         // The largest file comes first. Equal ones are sorted by name, and one that is missing on this side has its size on the other side.
-        browser.SortBy(SortColumn.Size, CompareSide.Left);
+        browser.SortBy(FolderColumn.Size, CompareSide.Left);
         Assert.Equal("a b c.txt f.txt e.txt *d.txt", Show(browser));
-        browser.SortBy(SortColumn.Size, CompareSide.Left);
+        browser.SortBy(FolderColumn.Size, CompareSide.Left);
         Assert.Equal("a b *d.txt e.txt c.txt f.txt", Show(browser));
-        browser.SortBy(SortColumn.Size, CompareSide.Right);
+        browser.SortBy(FolderColumn.Size, CompareSide.Right);
         Assert.Equal("a b *d.txt f.txt e.txt c.txt", Show(browser));
 
-        browser.SortBy(SortColumn.Modified, CompareSide.Right);
+        browser.SortBy(FolderColumn.Modified, CompareSide.Right);
         Assert.Equal("a b c.txt e.txt f.txt *d.txt", Show(browser));
-        browser.SortBy(SortColumn.Modified, CompareSide.Left);
+        browser.SortBy(FolderColumn.Modified, CompareSide.Left);
         Assert.Equal("a b *d.txt e.txt f.txt c.txt", Show(browser));
-        Assert.Equal(new FolderSort(SortColumn.Modified, CompareSide.Left, IsDescending: true), browser.Sort);
+        Assert.Equal(new FolderSort(FolderColumn.Modified, CompareSide.Left, IsDescending: true), browser.Sort);
         Assert.Equal("d.txt", Assert.Single(browser.GetSelectedItems()).Name);
     }
 
@@ -306,11 +306,11 @@ public sealed class FolderBrowserTests : IDisposable
         Directory.SetLastWriteTimeUtc(Path.Combine(_folders.Left, "large"), TestFolders.Noon);
         Directory.SetLastWriteTimeUtc(Path.Combine(_folders.Right, "middle"), TestFolders.Noon.AddHours(2));
         var browser = new FolderBrowser(await _folders.Open());
-        browser.SortBy(SortColumn.Size, CompareSide.Left);
+        browser.SortBy(FolderColumn.Size, CompareSide.Left);
         Assert.Equal("*large middle small", Show(browser));
-        browser.SortBy(SortColumn.Size, CompareSide.Right);
+        browser.SortBy(FolderColumn.Size, CompareSide.Right);
         Assert.Equal("small *large middle", Show(browser));
-        browser.SortBy(SortColumn.Modified, CompareSide.Left);
+        browser.SortBy(FolderColumn.Modified, CompareSide.Left);
         Assert.Equal("middle small *large", Show(browser));
     }
 
@@ -318,7 +318,7 @@ public sealed class FolderBrowserTests : IDisposable
     public async Task FollowsTheOrderOfTheRows()
     {
         var browser = await OpenForSorting();
-        browser.SortBy(SortColumn.Modified, CompareSide.Left);
+        browser.SortBy(FolderColumn.Modified, CompareSide.Left);
         var found = new List<string>();
         while (browser.FindDifference(1) is { } next)
         {

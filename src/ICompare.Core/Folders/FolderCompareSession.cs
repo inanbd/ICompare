@@ -65,6 +65,9 @@ public sealed partial class FolderCompareSession
     /// <summary>Which kind of archive a side is, or "" for a folder.</summary>
     public string GetDescription(CompareSide side) => GetSource(side).Description;
 
+    /// <summary>Where Windows finds a file, or null if it is on a server or in an archive.</summary>
+    internal string? GetPathOnDisk(FolderItem file, CompareSide side) => GetSource(side).GetPathOnDisk(file);
+
     /// <summary>Reads the files that are still pending, and updates their status bit by bit.</summary>
     /// <param name="progress">Receives the finished part, by bytes.</param>
     public Task CompareContentsAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>

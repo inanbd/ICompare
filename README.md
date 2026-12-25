@@ -111,7 +111,11 @@ Binary files are only shown. They cannot be edited here.
 - Show everything, only the differences or only what is the same, or for example just what is newer on the left
 - See the size of whole folders, which is that of all files in them. Every second row is shaded a little, so that the
   eye finds the size and date that belong to a name
-- Sort by name, size or date with a click on the heading of a column; another click turns the order around
+- See the version of programs and libraries, with the higher one of both sides in bold. The small button between the
+  headings, or a right click on them, adds and removes columns: extension, size, modified, created, attributes, version,
+  product version, description and company. Your choice stays for all folders. Versions are read from files on this
+  computer and on Windows shares, but not on servers and in archives, where every file would have to be downloaded or unpacked
+- Sort by any column with a click on its heading; another click turns the order around
 - Select on one side at a time, and right-click for everything that can be done with it: copy, move, rename, delete,
   change dates and attributes, open with another view or program, show in Explorer, and Explorer's own menu
 - *Check for errors* in the same menu finds all broken JSON, XML, CSS, JavaScript and HTML files in the selection, also

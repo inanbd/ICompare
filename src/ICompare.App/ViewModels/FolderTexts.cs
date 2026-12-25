@@ -8,6 +8,8 @@ internal static class FolderTexts
 {
     public static string FormatSize(long bytes) => SizeText.Format(bytes);
 
+    public static string Name(FolderColumn column) => column == FolderColumn.ProductVersion ? "Product version" : column.ToString();
+
     /// <summary>Which sizes and dates are compared, in a few words. Empty if all of them are.</summary>
     public static string Describe(DetailFilter filter)
     {

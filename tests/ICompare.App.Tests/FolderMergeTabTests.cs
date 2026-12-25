@@ -379,7 +379,7 @@ public sealed class FolderMergeTabTests(WpfFixture wpf) : WindowTests(wpf)
         home.OpenCommand.Execute(null);
         var again = Assert.IsType<FolderMergeViewModel>(viewModel.SelectedTab);
         await WpfFixture.WaitUntilAsync(() => again is { HasSession: true, IsBusy: false });
-        Assert.Equal(("Shop", true, 5), (again.Title, again.IsSaved, again.Rows.Count));
+        Assert.Equal(("Shop", true, 4), (again.Title, again.IsSaved, again.Rows.Count));
         Assert.Empty(Dialogs.Errors);
     });
 
@@ -435,7 +435,7 @@ public sealed class FolderMergeTabTests(WpfFixture wpf) : WindowTests(wpf)
         tab.Drop([Mine, Theirs], 0);
         tab.BasePath = "";
         await tab.CompareCommand.ExecuteAsync(null);
-        Assert.Equal("4 conflicts to decide, 3 other changes", tab.SummaryText);
+        Assert.Equal("4 conflicts to decide, 2 other changes", tab.SummaryText);
         Assert.False(tab.TakeBaseCommand.CanExecute(null));
 
         // The result cannot be inside of a version.

@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using ICompare.App.ViewModels;
 using ICompare.Core;
 using ICompare.Core.Folders;
+using SelectionMode = ICompare.Core.Folders.SelectionMode;
 
 namespace ICompare.App.Controls;
 
@@ -20,9 +22,7 @@ public sealed class FolderSurface : RowSurface
     private const double Indent = 18;
     private const double ExpanderWidth = 18;
     private const double IconWidth = 22;
-    private const double SizeWidth = 100;
-    private const double DateWidth = 150;
-    private const double MinNameWidth = 140;
+    private const double MinNameWidth = 170;
 
     // Between a heading and the middle of the arrow that shows the order.
     private const double ArrowDistance = 11;
@@ -47,13 +47,17 @@ public sealed class FolderSurface : RowSurface
         nameof(IsPicking), typeof(bool), typeof(FolderSurface),
         new PropertyMetadata(false, (element, e) => ((FolderSurface)element).Cursor = (bool)e.NewValue ? Cursors.Hand : null));
 
+    public static readonly DependencyProperty ColumnsProperty = DependencyProperty.Register(
+        nameof(Columns), typeof(IReadOnlyList<FolderColumn>), typeof(FolderSurface),
+        new FrameworkPropertyMetadata(FolderColumns.Usual, FrameworkPropertyMetadataOptions.AffectsRender, (element, _) => ((FolderSurface)element).UpdateScrollRange()));
+
     private int _shownVersion;
     private int _shownCurrentRow;
     private FolderItem? _shownCurrent;
     private FolderItem? _shownTop;
     private string _typed = "";
     private long _lastTyped;
-    private (SortColumn Column, CompareSide Side)? _hoveredHeading;
+    private (FolderColumn Column, CompareSide Side)? _hoveredHeading;
 
     public FolderSurface()
         : base("Segoe UI Variable Text, Segoe UI")
@@ -65,6 +69,16 @@ public sealed class FolderSurface : RowSurface
         get => (FolderBrowser?)GetValue(BrowserProperty);
         set => SetValue(BrowserProperty, value);
     }
+
+    /// <summary>What is next to the names, on both sides.</summary>
+    public IReadOnlyList<FolderColumn> Columns
+    {
+        get => (IReadOnlyList<FolderColumn>)GetValue(ColumnsProperty);
+        set => SetValue(ColumnsProperty, value);
+    }
+
+    /// <summary>Raised when the user wants to choose the columns with a click on the headings.</summary>
+    public event EventHandler? ColumnsMenuRequested;
 
     public ICommand? OpenCommand
     {
@@ -104,18 +118,26 @@ public sealed class FolderSurface : RowSurface
     {
         var surface = (FolderSurface)element;
         var (old, current) = ((FolderBrowser?)e.OldValue, (FolderBrowser?)e.NewValue);
-        if (old is not null) old.Changed -= surface.OnRowsChanged;
+        if (old is not null)
+        {
+            old.Changed -= surface.OnRowsChanged;
+            old.Versions.Changed -= surface.OnVersionsChanged;
+        }
+
         double offset = surface._shownCurrentRow - surface.TopRow;
         bool wasVisible = offset >= 0 && offset < surface.ViewportRows;
         surface.UpdateScrollRange();
         if (current is null) return;
 
         current.Changed += surface.OnRowsChanged;
+        current.Versions.Changed += surface.OnVersionsChanged;
         bool isSame = old?.Session.Root.LeftName == current.Session.Root.LeftName && old?.Session.Root.RightName == current.Session.Root.RightName;
         if (!isSame) surface.TopRow = 0;
         else if (wasVisible) surface.TopRow = current.CurrentRow - offset;
         surface.Remember();
     }
+
+    private void OnVersionsChanged(object? sender, EventArgs e) => InvalidateVisual();
 
     private void OnRowsChanged(object? sender, EventArgs e)
     {
@@ -143,24 +165,57 @@ public sealed class FolderSurface : RowSurface
         _shownCurrent = Browser.Current;
     }
 
-    private readonly record struct Pane(Rect Name, Rect Size, Rect Date)
+    /// <param name="Other">The space for all other columns. They can be scrolled if they are wider.</param>
+    private readonly record struct Pane(Rect Name, Rect Other)
     {
         public double Left => Name.X;
-        public double Width => Name.Width + Size.Width + Date.Width;
-
-        public Rect GetArea(SortColumn column) => column switch { SortColumn.Name => Name, SortColumn.Size => Size, _ => Date };
+        public double Width => Name.Width + Other.Width;
     }
 
-    /// <summary>Divides one side into columns. Narrow windows show only the more important ones.</summary>
+    private double PaneWidth => Math.Max(0, Math.Floor((ActualWidth - CenterWidth) / 2));
+
+    /// <summary>Divides one side into the names, which always stay in view, and the space for what is next to them.</summary>
     private Pane GetPane(CompareSide side)
     {
-        double width = Math.Max(0, Math.Floor((ActualWidth - CenterWidth) / 2));
+        double width = PaneWidth;
         double left = side == CompareSide.Left ? 0 : width + CenterWidth;
-        double date = width >= MinNameWidth + SizeWidth + DateWidth ? DateWidth : 0;
-        double size = width >= MinNameWidth + SizeWidth ? SizeWidth : 0;
-        double name = width - size - date;
-        return new Pane(new Rect(left, 0, name, RowHeight), new Rect(left + name, 0, size, RowHeight), new Rect(left + name + size, 0, date, RowHeight));
+        double other = Math.Clamp(width - MinNameWidth, 0, Columns.Sum(GetWidth));
+        return new Pane(new Rect(left, 0, width - other, RowHeight), new Rect(left + width - other, 0, other, RowHeight));
     }
+
+    private static double GetWidth(FolderColumn column) => column switch
+    {
+        FolderColumn.Extension => 90,
+        FolderColumn.Size => 100,
+        FolderColumn.Modified or FolderColumn.Created => 150,
+        FolderColumn.Attributes => 95,
+        FolderColumn.Version => 120,
+        FolderColumn.ProductVersion => 140,
+        FolderColumn.Description => 230,
+        _ => 170,
+    };
+
+    /// <summary>Where the columns next to the names are now. They can reach out of the space for them.</summary>
+    private IEnumerable<(FolderColumn Column, Rect Area)> GetColumns(Pane pane)
+    {
+        double x = pane.Other.X - Math.Min(HorizontalOffset * CharWidth, Columns.Sum(GetWidth) - pane.Other.Width);
+        foreach (var column in Columns)
+        {
+            var area = new Rect(x, 0, GetWidth(column), RowHeight);
+            x = area.Right;
+            if (area.Right > pane.Other.X && area.X < pane.Other.Right) yield return (column, area);
+        }
+    }
+
+    protected override void UpdateScrollRange()
+    {
+        base.UpdateScrollRange();
+        double visible = GetPane(CompareSide.Left).Other.Width, hidden = Columns.Sum(GetWidth) - visible;
+        double columns = Math.Floor(visible / CharWidth);
+        SetColumns(columns, columns + Math.Ceiling(hidden / CharWidth));
+        HorizontalOffset = Math.Min(HorizontalOffset, MaxHorizontalOffset);
+    }
+
 
     protected override void OnRender(DrawingContext drawing)
     {
@@ -207,30 +262,37 @@ public sealed class FolderSurface : RowSurface
 
     private void DrawHeader(DrawingContext drawing, DiffColors colors, Pane pane, CompareSide side)
     {
-        foreach (var column in Enum.GetValues<SortColumn>())
-        {
-            var area = pane.GetArea(column);
-            if (area.Width == 0) continue;
-            if (_hoveredHeading == (column, side)) drawing.DrawRectangle(colors.Gap, null, new Rect(area.X, 0, area.Width, HeaderHeight));
-            if (column != SortColumn.Name) drawing.DrawRectangle(colors.Gap, null, new Rect(area.X, 0, 1, HeaderHeight));
+        DrawHeading(FolderColumn.Name, pane.Name);
+        drawing.PushClip(new RectangleGeometry(new Rect(pane.Other.X, 0, pane.Other.Width, HeaderHeight)));
+        foreach (var (column, area) in GetColumns(pane)) DrawHeading(column, area);
+        drawing.Pop();
+        if (pane.Other.Width > 0) drawing.DrawRectangle(colors.Gap, null, new Rect(pane.Other.X, 0, 1, HeaderHeight));
 
-            // An arrow up means that the smallest comes first.
-            var text = Format(column.ToString(), Browser!.Side == side ? colors.Text : colors.LineNumber);
-            bool isRightAligned = column == SortColumn.Size;
+        void DrawHeading(FolderColumn column, Rect area)
+        {
+            if (_hoveredHeading == (column, side)) drawing.DrawRectangle(colors.Gap, null, new Rect(area.X, 0, area.Width, HeaderHeight));
+            if (column != FolderColumn.Name) drawing.DrawRectangle(colors.Gap, null, new Rect(area.X, 0, 1, HeaderHeight));
+
+            // An arrow up means that the smallest comes first. With dots after the name, the files are still being read for it.
+            bool isSorted = Browser!.Sort.IsBy(column, side);
+            bool isWaiting = isSorted && FolderColumns.IsInFiles(column) && Browser.Versions.IsReading;
+            var text = Format(FolderTexts.Name(column) + (isWaiting ? "…" : ""), Browser.Side == side ? colors.Text : colors.LineNumber);
+            bool isRightAligned = column == FolderColumn.Size;
             double end = CellPadding + text.Width + ArrowDistance;
             DrawCell(drawing, text, area, 3, isRightAligned);
-            if (Browser.Sort.IsBy(column, side)) DrawIcon(drawing, Browser.Sort.IsDescending ? "\uE70D" : "\uE70E", 9, colors.Accent, isRightAligned ? area.Right - end : area.X + end, 3);
+            if (isSorted) DrawIcon(drawing, Browser.Sort.IsDescending ? "\uE70D" : "\uE70E", 9, colors.Accent, isRightAligned ? area.Right - end : area.X + end, 3);
         }
     }
 
-    private (SortColumn Column, CompareSide Side)? GetHeadingAt(Point position)
+    private (FolderColumn Column, CompareSide Side)? GetHeadingAt(Point position)
     {
         if (Browser is null || position.Y < 0 || position.Y >= HeaderHeight) return null;
         var side = GetSide(position);
         var pane = GetPane(side);
-        foreach (var column in Enum.GetValues<SortColumn>())
+        if (position.X >= pane.Left && position.X < pane.Name.Right) return (FolderColumn.Name, side);
+        if (position.X < pane.Other.X || position.X >= pane.Other.Right) return null;
+        foreach (var (column, area) in GetColumns(pane))
         {
-            var area = pane.GetArea(column);
             if (position.X >= area.X && position.X < area.Right) return (column, side);
         }
 
@@ -238,9 +300,10 @@ public sealed class FolderSurface : RowSurface
     }
 
     /// <summary>The middle of a heading, for example to click it in a test.</summary>
-    internal Point GetHeadingPosition(SortColumn column, CompareSide side)
+    internal Point GetHeadingPosition(FolderColumn column, CompareSide side)
     {
-        var area = GetPane(side).GetArea(column);
+        var pane = GetPane(side);
+        var area = column == FolderColumn.Name ? pane.Name : GetColumns(pane).Single(visible => visible.Column == column).Area;
         return new Point(area.X + area.Width / 2, HeaderHeight / 2);
     }
 
@@ -302,14 +365,51 @@ public sealed class FolderSurface : RowSurface
         DrawCell(drawing, Format(item.GetName(side)!, textColor), new Rect(nameX, 0, Math.Max(0, pane.Name.Right - nameX), RowHeight), y, false);
 
         // Folders are paler, because their size and date never decide what is different.
-        long size = item.GetSize(side);
         if (item is FolderNode && !isSelected) textColor = colors.LineNumber;
-        if (!details.IsLink && (size > 0 || item is not FolderNode)) DrawCell(drawing, Format(size.ToString("N0", CultureInfo.CurrentCulture), textColor), pane.Size, y, true);
-        if (!details.HasDate) return;
-        bool isNewer = item.Status == (side == CompareSide.Left ? ItemStatus.LeftNewer : ItemStatus.RightNewer);
-        var date = Format(details.ModifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), isNewer && !isSelected ? colors.ChangedMark : textColor);
-        if (isNewer) date.SetFontWeight(FontWeights.SemiBold);
-        DrawCell(drawing, date, pane.Date, y, false);
+        drawing.PushClip(new RectangleGeometry(new Rect(pane.Other.X, y, pane.Other.Width, RowHeight)));
+        foreach (var (column, place) in GetColumns(pane))
+        {
+            string text = GetText(item, side, column);
+            if (text.Length == 0) continue;
+            bool isNewer = IsNewer(item, side, column);
+            var cell = Format(text, isNewer && !isSelected ? colors.ChangedMark : textColor);
+            if (isNewer) cell.SetFontWeight(FontWeights.SemiBold);
+            DrawCell(drawing, cell, place, y, column == FolderColumn.Size);
+        }
+
+        drawing.Pop();
+    }
+
+    /// <summary>What a cell shows. It is empty as long as a file has to be read for it.</summary>
+    internal string GetText(FolderItem item, CompareSide side, FolderColumn column)
+    {
+        var details = item.GetDetails(side);
+        return column switch
+        {
+            FolderColumn.Name => item.GetName(side) ?? "",
+            FolderColumn.Extension => FolderColumns.GetExtension(item, side),
+            FolderColumn.Size => details.IsLink || (item is FolderNode && item.GetSize(side) == 0) ? "" : item.GetSize(side).ToString("N0", CultureInfo.CurrentCulture),
+            FolderColumn.Modified => details.HasDate ? Format(details.ModifiedUtc) : "",
+            FolderColumn.Created => details.HasCreated ? Format(details.CreatedUtc) : "",
+            FolderColumn.Attributes => FolderColumns.Describe(details.Attributes),
+            FolderColumn.Version => GetVersion(item, side).Version,
+            FolderColumn.ProductVersion => GetVersion(item, side).ProductVersion,
+            FolderColumn.Description => GetVersion(item, side).Description,
+            _ => GetVersion(item, side).Company,
+        };
+
+        static string Format(DateTime utc) => utc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+    }
+
+    private FileVersion GetVersion(FolderItem item, CompareSide side) => Browser!.Versions.Get(item, side) ?? FileVersion.None;
+
+    /// <summary>True for the newer one of two dates or versions.</summary>
+    internal bool IsNewer(FolderItem item, CompareSide side, FolderColumn column)
+    {
+        if (column == FolderColumn.Modified) return item.Status == (side == CompareSide.Left ? ItemStatus.LeftNewer : ItemStatus.RightNewer);
+        if (column is not (FolderColumn.Version or FolderColumn.ProductVersion) || item is FolderNode || item.LeftName is null || item.RightName is null) return false;
+        string mine = GetText(item, side, column), other = GetText(item, side == CompareSide.Left ? CompareSide.Right : CompareSide.Left, column);
+        return other.Length > 0 && FileVersion.Compare(mine, other) > 0;
     }
 
     private void DrawCell(DrawingContext drawing, FormattedText text, Rect column, double y, bool alignRight)
@@ -408,6 +508,21 @@ public sealed class FolderSurface : RowSurface
     private void Pick(FolderItem item, CompareSide side)
     {
         if (item.Exists(side)) PickCommand?.Execute(new PickedItem(item, side));
+    }
+
+    protected override void OnContextMenuOpening(ContextMenuEventArgs e)
+    {
+        base.OnContextMenuOpening(e);
+        if (!RequestColumnsMenu(new Point(e.CursorLeft, e.CursorTop))) return;
+        e.Handled = true;
+    }
+
+    /// <summary>Returns false if there is no heading at that place, so that the usual menu opens there.</summary>
+    internal bool RequestColumnsMenu(Point position)
+    {
+        if (Browser is null || position.Y < 0 || position.Y >= HeaderHeight) return false;
+        ColumnsMenuRequested?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)

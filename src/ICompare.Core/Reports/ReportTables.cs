@@ -175,9 +175,10 @@ public static class ReportTables
     /// Lists everything in all folders, also in those that are closed on the screen. All rows are made at once, so that the
     /// folders can change afterwards.
     /// </summary>
-    public static ReportTable Create(FolderCompareSession session, ItemFilter filter, FolderSort sort)
+    /// <param name="versions">Only needed if the files are sorted by something that is written in them.</param>
+    public static ReportTable Create(FolderCompareSession session, ItemFilter filter, FolderSort sort, FileVersions? versions = null)
     {
-        var rows = FolderBrowser.List(session, filter, sort);
+        var rows = FolderBrowser.List(session, filter, sort, versions);
         return new ReportTable(
             [
                 new ReportColumn("Left", null), new ReportColumn("Size", 10, IsRight: true), new ReportColumn("Modified", 18), new ReportColumn("", 1),

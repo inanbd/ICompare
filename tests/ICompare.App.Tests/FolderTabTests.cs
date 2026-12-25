@@ -778,17 +778,17 @@ public sealed class FolderTabTests(WpfFixture wpf) : WindowTests(wpf)
         // The headings can be clicked anywhere, and that does not select anything.
         var surface = Find<FolderSurface>(window);
         Click(surface, tab, "LICENSE", CompareSide.Left);
-        surface.Press(surface.GetHeadingPosition(SortColumn.Size, CompareSide.Right), 1, ModifierKeys.None);
+        surface.Press(surface.GetHeadingPosition(FolderColumn.Size, CompareSide.Right), 1, ModifierKeys.None);
         Assert.Equal("src docs notes.txt README.md app.config LICENSE", ShowRows(tab));
         Assert.Equal((CompareSide.Left, "LICENSE"), (tab.ActiveSide, tab.Browser!.GetSelectedItems().Single().Name));
-        surface.Press(surface.GetHeadingPosition(SortColumn.Size, CompareSide.Right), 1, ModifierKeys.None);
+        surface.Press(surface.GetHeadingPosition(FolderColumn.Size, CompareSide.Right), 1, ModifierKeys.None);
         Assert.Equal("docs src LICENSE app.config README.md notes.txt", ShowRows(tab));
-        surface.Press(surface.GetHeadingPosition(SortColumn.Name, CompareSide.Left), 1, ModifierKeys.None);
-        surface.Press(surface.GetHeadingPosition(SortColumn.Name, CompareSide.Right), 1, ModifierKeys.None);
+        surface.Press(surface.GetHeadingPosition(FolderColumn.Name, CompareSide.Left), 1, ModifierKeys.None);
+        surface.Press(surface.GetHeadingPosition(FolderColumn.Name, CompareSide.Right), 1, ModifierKeys.None);
         Assert.Equal("src docs README.md notes.txt LICENSE app.config", ShowRows(tab));
 
-        surface.Press(surface.GetHeadingPosition(SortColumn.Modified, CompareSide.Left), 1, ModifierKeys.None);
-        surface.Hover(surface.GetHeadingPosition(SortColumn.Size, CompareSide.Left));
+        surface.Press(surface.GetHeadingPosition(FolderColumn.Modified, CompareSide.Left), 1, ModifierKeys.None);
+        surface.Hover(surface.GetHeadingPosition(FolderColumn.Size, CompareSide.Left));
         await WpfFixture.SettleAsync();
         WpfFixture.Capture(window, "folders-sorted-" + theme);
         surface.Hover(null);

@@ -62,8 +62,8 @@
             </Setter>
         </Style>
         <Style x:Key="MainTile" TargetType="Button" BasedOn="{StaticResource Tile}">
-            <Setter Property="Width" Value="190" />
-            <Setter Property="Padding" Value="8,20" />
+            <Setter Property="Width" Value="168" />
+            <Setter Property="Padding" Value="4,20" />
             <Setter Property="FontSize" Value="48" />
         </Style>
 

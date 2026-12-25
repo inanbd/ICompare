@@ -81,7 +81,10 @@ public sealed class SnapshotTests : IDisposable
             {
                 Assert.Equal(ItemStatus.Same, session.Root.Status);
                 Assert.Equal(3, session.Root.GetCount(ItemStatus.Same));
-                Assert.Equal(Find(session, "big.bin").Left, Find(session, "big.bin").Right with { Checksum = Find(session, "big.bin").Left.Checksum });
+
+                // Only the folder itself knows when something was created, and only the snapshot has the checksum already.
+                var (left, right) = (Find(session, "big.bin").Left, Find(session, "big.bin").Right);
+                Assert.Equal(left with { CreatedTicks = 0 }, right with { Checksum = left.Checksum, CreatedTicks = 0 });
             }
         }
 

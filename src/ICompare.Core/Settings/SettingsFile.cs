@@ -81,6 +81,9 @@ public sealed record UserSettings
 
     public ReportSettings Report { get; init; } = new();
 
+    /// <summary>What the lists of folder comparisons show next to the names.</summary>
+    public IReadOnlyList<FolderColumn> FolderColumns { get; init; } = Folders.FolderColumns.Usual;
+
     /// <summary>Servers that the user has signed in to. Passwords are kept elsewhere.</summary>
     public IReadOnlyList<SavedServer> Servers { get; init; } = [];
 }
@@ -110,6 +113,7 @@ public sealed class SettingsFile(string path)
         {
             Unimportant = unimportant with { Patterns = unimportant.Patterns ?? "" },
             Report = settings.Report ?? new ReportSettings(),
+            FolderColumns = Folders.FolderColumns.Clean(settings.FolderColumns),
             Contents = contents with { Options = contents.Options ?? new ContentOptions() },
             Servers = [.. (settings.Servers ?? []).Where(server => server is { Address: not null, User: not null, KeyFile: not null, Folder: not null })],
         };

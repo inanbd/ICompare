@@ -250,7 +250,7 @@ public sealed class FolderMergeSession : IDisposable
         await ReadAsync(_sources.BaseAsLeft, _sources.Right, files.Select(file => file.RightPair), progress.Part(0.3, 0.6), cancellationToken).ConfigureAwait(false);
         await Task.Run(() =>
         {
-            foreach (var item in Root.Enumerate()) FolderMergeScanner.Judge(item);
+            foreach (var item in Root.Enumerate()) FolderMergeScanner.Judge(item, _sources.BaseAsRight is not NoFolder);
 
             // What both sides changed can still be the same change.
             foreach (var file in files.Where(IsInQuestion)) FolderMergeScanner.Pair(file, _sources, _options, cancellationToken);
@@ -258,7 +258,7 @@ public sealed class FolderMergeSession : IDisposable
 
         var both = files.Where(IsInQuestion).ToList();
         await ReadAsync(_sources.Left, _sources.Right, both.Select(file => file.BothPair), progress.Part(0.6, 0.8), cancellationToken).ConfigureAwait(false);
-        foreach (var file in both) FolderMergeScanner.Judge(file);
+        foreach (var file in both) FolderMergeScanner.Judge(file, _sources.BaseAsRight is not NoFolder);
         await Task.Run(() => MergeTexts([.. both.Where(IsMergeable)], progress.Part(0.8, 1), cancellationToken), cancellationToken).ConfigureAwait(false);
 
         foreach (var file in files)

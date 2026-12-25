@@ -120,7 +120,7 @@ public sealed class ReportTableTests : IDisposable
         folders.Write(CompareSide.Right, "Only right/x.txt", new string('x', 2000));
         var session = await folders.Open();
 
-        var sort = new FolderSort(SortColumn.Name, CompareSide.Left, false);
+        var sort = new FolderSort(FolderColumn.Name, CompareSide.Left, false);
         var table = ReportTables.Create(session, ItemFilter.All, sort);
         string date = TestFolders.Noon.ToLocalTime().ToString("g"), later = TestFolders.Noon.AddMinutes(5).ToLocalTime().ToString("g");
         Assert.Equal(

@@ -109,6 +109,16 @@ public partial class FolderCompareView : UserControl
         e.Handled = true;
     }
 
+    private void OnColumnsButtonClick(object sender, RoutedEventArgs e) => OpenColumnsMenu(PlacementMode.Bottom);
+
+    private void OnColumnsMenuRequested(object? sender, EventArgs e) => OpenColumnsMenu(PlacementMode.MousePoint);
+
+    private void OpenColumnsMenu(PlacementMode placement)
+    {
+        var menu = ColumnsButton.ContextMenu;
+        (menu.PlacementTarget, menu.Placement, menu.IsOpen) = (ColumnsButton, placement, true);
+    }
+
     private void OnPathSubmitted(object sender, RoutedEventArgs e) => Surface.Focus();
 
     private void OnFilterKeyDown(object sender, KeyEventArgs e)

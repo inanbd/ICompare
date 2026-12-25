@@ -221,7 +221,7 @@ internal sealed class DiskFolder(CompareSide side, string path) : ChangeableFold
             if (!entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
                 long size = entry.IsDirectory ? 0 : entry.Length;
-                return new FolderEntry(name, new FileDetails(size, entry.LastWriteTimeUtc.UtcTicks, entry.Attributes), entry.IsDirectory, null);
+                return new FolderEntry(name, new FileDetails(size, entry.LastWriteTimeUtc.UtcTicks, entry.Attributes, CreatedTicks: entry.CreationTimeUtc.UtcTicks), entry.IsDirectory, null);
             }
 
             var details = FileDetails.From(entry.ToFileSystemInfo());

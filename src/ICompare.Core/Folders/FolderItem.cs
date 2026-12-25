@@ -28,9 +28,16 @@ public enum ItemStatus : byte
 
 /// <summary>What is known about one side of an item without opening it.</summary>
 /// <param name="Checksum">The CRC-32 of the contents. Only archives store it.</param>
-public readonly record struct FileDetails(long Size, long ModifiedTicks, FileAttributes Attributes, bool IsLink = false, uint? Checksum = null)
+/// <param name="CreatedTicks">When it was created. Only known for files that Windows can open itself.</param>
+public readonly record struct FileDetails(
+    long Size, long ModifiedTicks, FileAttributes Attributes, bool IsLink = false, uint? Checksum = null, long CreatedTicks = 0)
 {
     public DateTime ModifiedUtc => new(ModifiedTicks, DateTimeKind.Utc);
+
+    public DateTime CreatedUtc => new(CreatedTicks, DateTimeKind.Utc);
+
+    /// <summary>Some file servers do not know this date and send a very old one instead.</summary>
+    public bool HasCreated => CreatedTicks > ArchiveTree.NoDate.Ticks;
 
     /// <summary>False for example for a folder that is only part of the paths in an archive.</summary>
     public bool HasDate => ModifiedTicks > 0 && ModifiedTicks != ArchiveTree.NoDate.Ticks;
@@ -55,7 +62,7 @@ public readonly record struct FileDetails(long Size, long ModifiedTicks, FileAtt
         // Cloud files and deduplicated files are also reparse points, but have no target and are read as usual.
         bool isLink = info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.LinkTarget is not null;
         long size = info is FileInfo file && !isLink ? file.Length : 0;
-        return new FileDetails(size, info.LastWriteTimeUtc.Ticks, info.Attributes, isLink);
+        return new FileDetails(size, info.LastWriteTimeUtc.Ticks, info.Attributes, isLink, CreatedTicks: info.CreationTimeUtc.Ticks);
     }
 }
 

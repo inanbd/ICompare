@@ -32,7 +32,7 @@ public sealed class SavedComparisonsTests : IDisposable
         {
             Folders = new SavedFolderOptions
             {
-                Mode = FolderCompareMode.Contents, Filter = "*.cs;-bin", Shown = ItemFilter.LeftNewerOrOnly, Sort = new FolderSort(SortColumn.Modified, CompareSide.Right, true),
+                Mode = FolderCompareMode.Contents, Filter = "*.cs;-bin", Shown = ItemFilter.LeftNewerOrOnly, Sort = new FolderSort(FolderColumn.Modified, CompareSide.Right, true),
                 Ignored = ["a/b.txt", "c"], Aligned = [new SavedPair("", "old.txt", "new.txt")],
             },
         };

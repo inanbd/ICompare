@@ -303,7 +303,8 @@ public sealed class FolderMergeTests : IDisposable
         using var session = await Open(basis: "");
 
         Assert.False(session.HasBase);
-        Assert.Equal((4, 1), (session.Root.ChangeCount, session.Root.OpenCount));
+        Assert.Equal((3, 1), (session.Root.ChangeCount, session.Root.OpenCount));
+        Assert.False(new FolderMergeBrowser(session).Shows(Find(session, "same.txt")));
         var both = Find(session, "both.txt");
         Assert.True(session.CanMerge(both));
         Assert.False(session.CanTake(both, FolderMergeChoice.Base));

@@ -3,21 +3,6 @@ namespace ICompare.Core.Folders;
 /// <summary>A visible item. The depth is zero for items directly in the compared folders.</summary>
 public readonly record struct FolderRow(FolderItem Item, int Depth);
 
-public enum SortColumn
-{
-    Name,
-    Size,
-    Modified,
-}
-
-/// <summary>The order of the rows in a folder. Folders always come before files.</summary>
-/// <param name="Side">Whose sizes and dates count. Names are the same on both sides.</param>
-public readonly record struct FolderSort(SortColumn Column, CompareSide Side, bool IsDescending)
-{
-    /// <summary>True if the rows are in the order of this column.</summary>
-    public bool IsBy(SortColumn column, CompareSide side) => column == Column && (column == SortColumn.Name || side == Side);
-}
-
 public enum SelectionMode
 {
     /// <summary>Select only the given row.</summary>
@@ -36,6 +21,8 @@ public enum SelectionMode
 /// </summary>
 public sealed class FolderBrowser
 {
+    private static readonly Comparer<string> VersionOrder = Comparer<string>.Create(FileVersion.Compare);
+
     private readonly HashSet<FolderNode> _expanded = [];
     private readonly HashSet<FolderItem> _selection = [];
 
@@ -52,16 +39,32 @@ public sealed class FolderBrowser
     public FolderBrowser(FolderCompareSession session)
     {
         Session = session;
+        Versions = new FileVersions(session);
         session.Changed += (_, change) =>
         {
-            if (change == FolderChange.Items) _sorted.Clear();
+            if (change == FolderChange.Items)
+            {
+                _sorted.Clear();
+                if (FolderColumns.IsInFiles(_sort.Column)) Versions.RequestAll();
+            }
 
             // Results arrive several times a second, so do not go through all rows if they stay the same.
             if (change == FolderChange.Items || _filter != ItemFilter.All) Rebuild();
             else OnChanged();
         };
+
+        // Rows that go to their places one by one would be hard to follow.
+        Versions.Changed += (_, _) =>
+        {
+            if (!FolderColumns.IsInFiles(_sort.Column) || Versions.IsReading) return;
+            _sorted.Clear();
+            Rebuild();
+        };
         Rebuild();
     }
+
+    /// <summary>What the files say about themselves, for the columns that show it.</summary>
+    public FileVersions Versions { get; }
 
     /// <summary>Raised when the rows, the selection or the current row changed.</summary>
     public event EventHandler? Changed;
@@ -108,15 +111,16 @@ public sealed class FolderBrowser
             if (_sort == value) return;
             _sort = value;
             _sorted.Clear();
+            if (FolderColumns.IsInFiles(value.Column)) Versions.RequestAll();
             Rebuild();
         }
     }
 
     /// <summary>Sorts by a column, or turns the order around if the rows are already sorted by it.</summary>
-    public void SortBy(SortColumn column, CompareSide side)
+    public void SortBy(FolderColumn column, CompareSide side)
     {
         // As in Explorer, the newest and the largest files come first.
-        bool isDescending = Sort.IsBy(column, side) ? !Sort.IsDescending : column != SortColumn.Name;
+        bool isDescending = Sort.IsBy(column, side) ? !Sort.IsDescending : !FolderColumns.IsText(column);
         Sort = new FolderSort(column, side, isDescending);
     }
 
@@ -359,26 +363,42 @@ public sealed class FolderBrowser
     /// <summary>What is in a folder, in the order of the rows.</summary>
     private IReadOnlyList<FolderItem> GetChildren(FolderNode folder)
     {
-        if (!_sorted.TryGetValue(folder, out var children)) _sorted[folder] = children = SortItems(folder.Children, _sort);
+        if (!_sorted.TryGetValue(folder, out var children)) _sorted[folder] = children = SortItems(folder.Children, _sort, Versions);
         return children;
     }
 
-    private static IReadOnlyList<FolderItem> SortItems(IReadOnlyList<FolderItem> items, FolderSort sort)
+    /// <param name="versions">Null if nobody has asked for the versions of the files.</param>
+    private static IReadOnlyList<FolderItem> SortItems(IReadOnlyList<FolderItem> items, FolderSort sort, FileVersions? versions)
     {
-        // They are sorted by name already, and that also decides between equal sizes or dates.
-        if (sort is { Column: SortColumn.Name, IsDescending: false }) return items;
+        // They are sorted by name already, and that also decides between equal sizes, dates and so on.
+        if (sort is { Column: FolderColumn.Name, IsDescending: false }) return items;
         var folders = items.Where(item => item is FolderNode);
         var files = items.Where(item => item is not FolderNode);
-        if (sort.Column == SortColumn.Name) return [.. folders.Reverse(), .. files.Reverse()];
-        return [.. SortByKey(folders), .. SortByKey(files)];
-
-        IEnumerable<FolderItem> SortByKey(IEnumerable<FolderItem> group) => sort.IsDescending ? group.OrderByDescending(GetKey) : group.OrderBy(GetKey);
-
-        long GetKey(FolderItem item)
+        if (sort.Column == FolderColumn.Name) return [.. folders.Reverse(), .. files.Reverse()];
+        return sort.Column switch
         {
-            // Items that are missing on this side go where they would be with the size or date of the other side.
-            var side = item.Exists(sort.Side) ? sort.Side : item.Exists(CompareSide.Left) ? CompareSide.Left : CompareSide.Right;
-            return sort.Column == SortColumn.Size ? item.GetSize(side) : item.GetDetails(side).ModifiedTicks;
+            FolderColumn.Size => Sort((item, side) => item.GetSize(side)),
+            FolderColumn.Modified => Sort((item, side) => item.GetDetails(side).ModifiedTicks),
+            FolderColumn.Created => Sort((item, side) => item.GetDetails(side).CreatedTicks),
+            FolderColumn.Extension => Sort(FolderColumns.GetExtension, StringComparer.OrdinalIgnoreCase),
+            FolderColumn.Attributes => Sort((item, side) => FolderColumns.Describe(item.GetDetails(side).Attributes), StringComparer.Ordinal),
+            FolderColumn.Version => Sort((item, side) => GetVersion(item, side).Version, VersionOrder),
+            FolderColumn.ProductVersion => Sort((item, side) => GetVersion(item, side).ProductVersion, VersionOrder),
+            FolderColumn.Description => Sort((item, side) => GetVersion(item, side).Description, StringComparer.CurrentCultureIgnoreCase),
+            _ => Sort((item, side) => GetVersion(item, side).Company, StringComparer.CurrentCultureIgnoreCase),
+        };
+
+        FileVersion GetVersion(FolderItem item, CompareSide side) => versions?.Peek(item, side) ?? FileVersion.None;
+
+        IReadOnlyList<FolderItem> Sort<TKey>(Func<FolderItem, CompareSide, TKey> getKey, IComparer<TKey>? comparer = null)
+        {
+            return [.. SortByKey(folders), .. SortByKey(files)];
+
+            IEnumerable<FolderItem> SortByKey(IEnumerable<FolderItem> group) =>
+                sort.IsDescending ? group.OrderByDescending(GetKey, comparer) : group.OrderBy(GetKey, comparer);
+
+            // Items that are missing on this side go where they would be with the size, date and so on of the other side.
+            TKey GetKey(FolderItem item) => getKey(item, item.Exists(sort.Side) ? sort.Side : item.Exists(CompareSide.Left) ? CompareSide.Left : CompareSide.Right);
         }
     }
 
@@ -460,7 +480,8 @@ public sealed class FolderBrowser
     }
 
     /// <summary>The rows there would be if all folders were open.</summary>
-    public static IReadOnlyList<FolderRow> List(FolderCompareSession session, ItemFilter filter, FolderSort sort)
+    /// <param name="versions">What is known about the files, if they can be sorted by it.</param>
+    public static IReadOnlyList<FolderRow> List(FolderCompareSession session, ItemFilter filter, FolderSort sort, FileVersions? versions = null)
     {
         var rows = new List<FolderRow>();
         var stack = new Stack<FolderRow>();
@@ -475,7 +496,7 @@ public sealed class FolderBrowser
 
         void Push(FolderNode folder, int depth)
         {
-            var children = SortItems(folder.Children, sort);
+            var children = SortItems(folder.Children, sort, versions);
             for (int i = children.Count - 1; i >= 0; i--)
             {
                 if (filter.Shows(children[i])) stack.Push(new FolderRow(children[i], depth));

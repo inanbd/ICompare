@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ICompare.Core;
@@ -13,10 +14,11 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that compares two folders or archives.</summary>
-public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin, UndoStore undoStore, SettingsFile settings)
-    : FolderTabViewModel(dialogs, tabs, recycleBin, undoStore)
+public sealed partial class FolderCompareViewModel : FolderTabViewModel
 {
     private const int MaxRowsToOpen = 2000;
+
+    private readonly SettingsFile _settings;
 
     // What was opened from here may have been changed since.
     private readonly HashSet<FolderItem> _opened = [];
@@ -25,9 +27,25 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     // What a saved comparison begins with, until the folders are open.
     private SavedFolderOptions _start = new();
 
+    public FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin, UndoStore undoStore, SettingsFile settings)
+        : base(dialogs, tabs, recycleBin, undoStore)
+    {
+        _settings = settings;
+        Columns = settings.Read().FolderColumns;
+        ColumnChoices = [.. Enum.GetValues<FolderColumn>().Where(column => column != FolderColumn.Name).Select(column => new ColumnChoice(this, column))];
+        settings.Changed += OnSettingsChanged;
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSession), nameof(LeftDescription), nameof(RightDescription))]
     public partial FolderBrowser? Browser { get; private set; }
+
+    /// <summary>What the list shows next to the names. It is the same in all tabs.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<FolderColumn> Columns { get; private set; }
+
+    /// <summary>Everything that the list can show.</summary>
+    public IReadOnlyList<ColumnChoice> ColumnChoices { get; }
 
     [ObservableProperty]
     public partial FolderCompareMode Mode { get; set; } = FolderCompareOptions.Default.Mode;
@@ -171,7 +189,9 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     public override void Dispose()
     {
         base.Dispose();
+        _settings.Changed -= OnSettingsChanged;
         _comparing?.Cancel();
+        Browser?.Versions.Stop();
     }
 
     /// <summary>Looks again at the files and folders that were opened from here.</summary>
@@ -213,6 +233,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
             cancellationToken.ThrowIfCancellationRequested();
             var browser = new FolderBrowser(session) { Filter = Shown, Sort = Browser?.Sort ?? _start.Sort };
+            KeepOrderVisible(browser);
             isFirst = Browser?.Session.Root.LeftName != session.Root.LeftName || Browser?.Session.Root.RightName != session.Root.RightName;
             if (isFirst) browser.ExpandDifferences(MaxRowsToOpen);
             else browser.Restore(Browser!);
@@ -222,6 +243,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             _opened.Clear();
             CancelPickingCommand.Execute(null);
             ComparesFiles = areFiles;
+            Browser?.Versions.Stop();
             Browser = opened = browser;
             FindLastAction();
             OnBrowserChanged();
@@ -280,7 +302,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         else if (!showsAll) notes.Add($"Only a part of the differences is listed: {ShownText}.");
 
         // The rows are made right now, because the list can be changed while the report is being written.
-        var table = ReportTables.Create(session, shown, sort);
+        var table = ReportTables.Create(session, shown, sort, browser.Versions);
         var (left, right) = (Describe(CompareSide.Left), Describe(CompareSide.Right));
         return new ReportDraft("Comparison of two folders", SummaryText, notes, (side, _, _) => side == CompareSide.Left ? left : right, _ => [table]);
 
@@ -566,6 +588,37 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
         UpdateMenu();
         foreach (var command in MenuCommands) command.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>Adds a column to all lists, or takes it away.</summary>
+    internal void ShowColumn(FolderColumn column, bool isShown)
+    {
+        try
+        {
+            _settings.Change(settings => settings with
+            {
+                FolderColumns = [.. settings.FolderColumns.Where(shown => shown != column), .. isShown ? [column] : Array.Empty<FolderColumn>()],
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Dialogs.ShowError($"The columns cannot be changed. {e.Message}");
+        }
+    }
+
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        var columns = _settings.Read().FolderColumns;
+        if (columns.SequenceEqual(Columns)) return;
+        Columns = columns;
+        foreach (var choice in ColumnChoices) choice.Refresh();
+        if (Browser is { } browser) KeepOrderVisible(browser);
+    }
+
+    /// <summary>Goes back to the order of the names if the rows are sorted by something that the list does not show.</summary>
+    private void KeepOrderVisible(FolderBrowser browser)
+    {
+        if (browser.Sort.Column != FolderColumn.Name && !Columns.Contains(browser.Sort.Column)) browser.Sort = default;
     }
 
     private void OnBrowserChanged()

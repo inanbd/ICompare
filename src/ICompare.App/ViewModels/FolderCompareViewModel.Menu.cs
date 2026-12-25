@@ -202,7 +202,7 @@ public sealed partial class FolderCompareViewModel
     private async Task CompareSelectionAsync()
     {
         var (session, items) = (Browser!.Session, SelectedItems);
-        var choice = settings.Read().Contents;
+        var choice = _settings.Read().Contents;
         if (choice.IsAsked)
         {
             var question = new ContentsViewModel(items, choice);
@@ -210,7 +210,7 @@ public sealed partial class FolderCompareViewModel
             choice = question.GetChoice();
             try
             {
-                settings.Change(all => all with { Contents = choice });
+                _settings.Change(all => all with { Contents = choice });
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -219,7 +219,7 @@ public sealed partial class FolderCompareViewModel
         }
 
         // What does not count may have been chosen anew since then.
-        var options = choice.Options.Unimportant is null ? choice.Options : choice.Options with { Unimportant = settings.Read().Unimportant };
+        var options = choice.Options.Unimportant is null ? choice.Options : choice.Options with { Unimportant = _settings.Read().Unimportant };
         ContentSummary? summary = null;
         bool isDone = await CompareContentsAsync(async (progress, cancellationToken) => summary = await session.CompareContentsAsync(items, options, progress, cancellationToken));
         if (!isDone || summary is null) return;

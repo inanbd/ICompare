@@ -200,8 +200,7 @@
                                             <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="Frame" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
-                                            <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                            <Setter TargetName="Frame" Property="Background" Value="{DynamicResource ListBoxItemSelectedBackgroundThemeBrush}" />
                                             <Setter TargetName="Marker" Property="Visibility" Value="Visible" />
                                         </Trigger>
                                         <Trigger Property="IsKeyboardFocused" Value="True">

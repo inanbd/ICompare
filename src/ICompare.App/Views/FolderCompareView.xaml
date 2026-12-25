@@ -207,7 +207,11 @@
                     <ColumnDefinition />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <controls:FolderSurface x:Name="Surface" Browser="{Binding Browser}"
+                <Grid.RowDefinitions>
+                    <RowDefinition />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <controls:FolderSurface x:Name="Surface" Browser="{Binding Browser}" Columns="{Binding Columns}" ColumnsMenuRequested="OnColumnsMenuRequested"
                                         OpenCommand="{Binding OpenItemCommand}" DeleteCommand="{Binding DeleteCommand}"
                                         PickCommand="{Binding PickItemCommand}" IsPicking="{Binding IsPicking}">
                     <controls:FolderSurface.InputBindings>
@@ -318,6 +322,38 @@
                         </ContextMenu>
                     </controls:FolderSurface.ContextMenu>
                 </controls:FolderSurface>
+
+                <!-- In the space between the headings of both sides -->
+                <controls:IconButton x:Name="ColumnsButton" Label="Choose columns (or right-click the headings)" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,2,0,0" Padding="8,5"
+                                     Click="OnColumnsButtonClick">
+                    <Path Data="M0.5,0.5 H13.5 V11.5 H0.5 Z M4.5,0.5 V11.5 M9.5,0.5 V11.5" Margin="-6,0,0,0" StrokeThickness="1" SnapsToDevicePixels="True"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=controls:IconButton}}" />
+                    <controls:IconButton.ContextMenu>
+                        <ContextMenu ItemsSource="{Binding ColumnChoices}">
+                            <ContextMenu.ItemContainerStyle>
+                                <Style TargetType="MenuItem" BasedOn="{StaticResource CompactMenuItem}">
+                                    <Setter Property="Header" Value="{Binding Text, Mode=OneTime}" />
+                                    <Setter Property="IsCheckable" Value="True" />
+                                    <Setter Property="IsChecked" Value="{Binding IsShown, Mode=TwoWay}" />
+                                    <Setter Property="StaysOpenOnClick" Value="True" />
+                                </Style>
+                            </ContextMenu.ItemContainerStyle>
+                        </ContextMenu>
+                    </controls:IconButton.ContextMenu>
+                </controls:IconButton>
+                <Border Grid.Row="1">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding MaxHorizontalOffset, ElementName=Surface}" Value="0">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <ScrollBar x:Name="ColumnsBar" Orientation="Horizontal" SmallChange="4" Value="{Binding HorizontalOffset, ElementName=Surface}" Maximum="{Binding MaxHorizontalOffset, ElementName=Surface}"
+                               ViewportSize="{Binding ViewportColumns, ElementName=Surface}" LargeChange="{Binding ViewportColumns, ElementName=Surface}" />
+                </Border>
                 <ScrollBar Grid.Column="1" Orientation="Vertical" Value="{Binding TopRow, ElementName=Surface}"
                            Maximum="{Binding MaxTopRow, ElementName=Surface}" ViewportSize="{Binding ViewportRows, ElementName=Surface}"
                            LargeChange="{Binding ViewportRows, ElementName=Surface}" SmallChange="1" />

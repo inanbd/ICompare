@@ -69,7 +69,7 @@ public sealed class SavedTests(WpfFixture wpf) : WindowTests(wpf)
         await WaitForAsync<FolderCompareViewModel>(viewModel);
         await tab.Browser!.Session.SetIgnoredAsync([.. FolderCompareSession.EnumerateItems(tab.Browser.Session.Root).Where(item => item.Name == "bin")], true);
         tab.Shown = ItemFilter.Differences;
-        tab.Browser.SortBy(SortColumn.Size, CompareSide.Left);
+        tab.Browser.SortBy(FolderColumn.Size, CompareSide.Left);
         await WpfFixture.SettleAsync();
 
         // Somebody changes their mind first.
@@ -100,7 +100,7 @@ public sealed class SavedTests(WpfFixture wpf) : WindowTests(wpf)
         await WaitForAsync<FolderCompareViewModel>(viewModel);
         var again = (FolderCompareViewModel)viewModel.SelectedTab!;
         Assert.NotSame(tab, again);
-        Assert.Equal(("Shop update", true, FolderCompareMode.Contents, "*.cs", ItemFilter.Differences, new FolderSort(SortColumn.Size, CompareSide.Left, true)),
+        Assert.Equal(("Shop update", true, FolderCompareMode.Contents, "*.cs", ItemFilter.Differences, new FolderSort(FolderColumn.Size, CompareSide.Left, true)),
             (again.Title, again.IsSaved, again.Mode, again.Filter, again.Shown, again.Browser!.Sort));
         Assert.Equal((1, 1, 0), (again.Browser.Session.Root.GetCount(ItemStatus.Same), again.Browser.Session.Root.GetCount(ItemStatus.Different) + again.Browser.Session.Root.GetCount(ItemStatus.LeftNewer) + again.Browser.Session.Root.GetCount(ItemStatus.RightNewer), again.Browser.Session.Root.GetCount(ItemStatus.LeftOnly)));
         Assert.True(FolderCompareSession.EnumerateItems(again.Browser.Session.Root).Single(item => item.Name == "bin").IsIgnored);
@@ -112,12 +112,12 @@ public sealed class SavedTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.False(again.IsSaved);
         again.Shown = ItemFilter.Differences;
         Assert.True(again.IsSaved);
-        again.Browser.SortBy(SortColumn.Name, CompareSide.Left);
+        again.Browser.SortBy(FolderColumn.Name, CompareSide.Left);
         Assert.False(again.IsSaved);
         AnswerWith("Shop update");
         again.SaveComparisonCommand.Execute(null);
         Assert.True(again.IsSaved);
-        Assert.Equal(SortColumn.Name, Assert.Single(Saved.Read()).Folders!.Sort.Column);
+        Assert.Equal(FolderColumn.Name, Assert.Single(Saved.Read()).Folders!.Sort.Column);
 
         // The other way around it is something else, which still can be saved with the same name.
         await again.SwapCommand.ExecuteAsync(null);

@@ -109,8 +109,15 @@ internal static class FolderMergeScanner
     }
 
     /// <summary>Finds out who changed an item. Files that both sides have are the same only if that is known already.</summary>
-    public static void Judge(FolderMergeItem item)
+    /// <param name="hasBase">False if nobody knows what the versions started from. What is the same in both was not changed then.</param>
+    public static void Judge(FolderMergeItem item, bool hasBase)
     {
+        if (!hasBase && item.Exists(CompareSide.Left) && item.Exists(CompareSide.Right) && (item.IsFolder || item.BothPair?.Status == ItemStatus.Same))
+        {
+            (item.LeftChange, item.RightChange, item.Kind) = (VersionChange.None, VersionChange.None, MergeKind.Unchanged);
+            return;
+        }
+
         (item.LeftChange, item.RightChange) = (Judge(item, CompareSide.Left), Judge(item, CompareSide.Right));
         item.Kind = (item.LeftChange, item.RightChange) switch
         {
