@@ -57,6 +57,69 @@
             </StackPanel>
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type viewModels:FilterViewModel}">
+            <StackPanel>
+                <StackPanel.Resources>
+                    <Style x:Key="Heading" TargetType="TextBlock">
+                        <Setter Property="FontWeight" Value="SemiBold" />
+                        <Setter Property="Margin" Value="0,14,0,6" />
+                    </Style>
+                    <Style x:Key="Hint" TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Setter Property="Margin" Value="0,6,0,0" />
+                    </Style>
+                </StackPanel.Resources>
+
+                <TextBlock Text="Names" Style="{StaticResource Heading}" Margin="0,2,0,6" />
+                <TextBox x:Name="NamesBox" Text="{Binding Names, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Names" Loaded="OnInputLoaded" />
+                <TextBlock Text="*.cs;*.xaml compares only these files. -bin;-*.tmp leaves these files and folders out." Style="{StaticResource Hint}" />
+
+                <TextBlock Text="Size" Style="{StaticResource Heading}" />
+                <Grid HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="110" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition />
+                        <RowDefinition Height="8" />
+                        <RowDefinition />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="At least" VerticalAlignment="Center" />
+                    <TextBox x:Name="MinSizeBox" Grid.Column="1" Margin="12,0,8,0" Text="{Binding MinSize, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" AutomationProperties.Name="Smallest size" />
+                    <ComboBox Grid.Column="2" ItemsSource="{x:Static viewModels:FilterViewModel.SizeUnits}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding MinUnit}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="Unit of the smallest size" />
+                    <TextBlock Grid.Row="2" Text="At most" VerticalAlignment="Center" />
+                    <TextBox x:Name="MaxSizeBox" Grid.Row="2" Grid.Column="1" Margin="12,0,8,0" Text="{Binding MaxSize, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" AutomationProperties.Name="Largest size" />
+                    <ComboBox Grid.Row="2" Grid.Column="2" ItemsSource="{x:Static viewModels:FilterViewModel.SizeUnits}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding MaxUnit}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="Unit of the largest size" />
+                </Grid>
+
+                <TextBlock Text="Changed" Style="{StaticResource Heading}" />
+                <WrapPanel>
+                    <ComboBox x:Name="LimitBox" ItemsSource="{x:Static viewModels:FilterViewModel.Limits}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Limit}"
+                              Width="170" Margin="0,0,8,0" AutomationProperties.Name="Changed" />
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding CountsBack, Converter={StaticResource BoolToVisibility}}">
+                        <TextBox x:Name="CountBox" Text="{Binding Count, UpdateSourceTrigger=PropertyChanged}" Width="70" Margin="0,0,8,0" VerticalContentAlignment="Center" AutomationProperties.Name="How many" />
+                        <ComboBox ItemsSource="{x:Static viewModels:FilterViewModel.TimeUnits}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Unit}"
+                                  Width="110" AutomationProperties.Name="Unit of time" />
+                    </StackPanel>
+                </WrapPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding ChoosesDays, Converter={StaticResource BoolToVisibility}}">
+                    <DatePicker SelectedDate="{Binding FirstDay}" Width="160" AutomationProperties.Name="First day" />
+                    <TextBlock Text="–" Margin="8,0" VerticalAlignment="Center" />
+                    <DatePicker SelectedDate="{Binding LastDay}" Width="160" AutomationProperties.Name="Last day" />
+                </StackPanel>
+
+                <TextBlock x:Name="MistakeText" Text="{Binding Mistake}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                <TextBlock Text="A file that is on both sides is compared if one of the two fits. So you see everything that was changed." Style="{StaticResource Hint}" Margin="0,14,0,0" />
+                <Button x:Name="ClearButton" Content="Remove all filters" Command="{Binding ClearCommand}" Margin="0,14,0,0" />
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type viewModels:AttributesViewModel}">
             <StackPanel>
                 <ItemsControl ItemsSource="{Binding Choices, Mode=OneTime}" Focusable="False">

@@ -33,6 +33,12 @@ public sealed record FolderCompareOptions
     /// <summary>See <see cref="NameFilter"/>.</summary>
     public string Filter { get; init; } = "";
 
+    /// <summary>Which files to compare, by size and date.</summary>
+    public DetailFilter Details { get; init; } = DetailFilter.None;
+
+    /// <summary>True if only some files are wanted. Folders without any such file are then of no interest.</summary>
+    public bool WantsOnlySomeFiles => !Details.IsEmpty || new NameFilter(Filter).HasIncludes;
+
     /// <summary>The relative paths of items that the user does not care about.</summary>
     internal ImmutableHashSet<string> Ignored { get; init; } = NoPaths;
 

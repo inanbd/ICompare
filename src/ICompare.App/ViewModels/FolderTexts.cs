@@ -14,6 +14,28 @@ internal static class FolderTexts
         _ => $"{bytes / (1024.0 * 1024 * 1024):N2} GB",
     };
 
+    /// <summary>Which sizes and dates are compared, in a few words. Empty if all of them are.</summary>
+    public static string Describe(DetailFilter filter)
+    {
+        string count = $"{filter.Count:N0} ", unit = filter.Unit.ToString().ToLowerInvariant();
+        string date = filter.Limit switch
+        {
+            DateLimit.Within when filter.Count == 1 => $"last {unit[..^1]}",
+            DateLimit.Within => $"last {count}{unit}",
+            DateLimit.Before => $"older than {count}{(filter.Count == 1 ? unit[..^1] : unit)}",
+            DateLimit.Days when filter.FirstDay == filter.LastDay && filter.FirstDay is { } day => $"{day:d}",
+            DateLimit.Days => JoinLimits(filter.FirstDay?.ToString("d"), filter.LastDay?.ToString("d"), "since"),
+            _ => "",
+        };
+        return string.Join(", ", new[] { date, JoinLimits(Format(filter.MinSize), Format(filter.MaxSize), "from") }.Where(text => text.Length > 0));
+
+        // Exactly as it was typed.
+        static string? Format(long? size) => size is null ? null : FilterViewModel.Split(size) is var (text, unit) ? $"{text} {FilterViewModel.SizeUnits.First(known => known.Key == unit).Value}" : null;
+
+        static string JoinLimits(string? first, string? last, string start) =>
+            first is null ? last is null ? "" : $"up to {last}" : last is null ? $"{start} {first}" : $"{first} – {last}";
+    }
+
     public static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
 
     /// <summary>A time in the last days, as short as possible.</summary>

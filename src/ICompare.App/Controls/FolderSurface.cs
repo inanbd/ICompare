@@ -199,7 +199,7 @@ public sealed class FolderSurface : RowSurface
 
     /// <summary>Why there are no rows.</summary>
     private static string GetEmptyText(FolderBrowser browser) =>
-        browser.Filter == ItemFilter.All ? "There is nothing in these folders"
+        browser.Filter == ItemFilter.All ? browser.Session.Options.WantsOnlySomeFiles ? "No file fits the filters" : "There is nothing in these folders"
         : browser.Session.Root.GetCount(ItemStatus.Pending) > 0 ? "Nothing found yet"
         : browser.Filter == ItemFilter.Differences ? "There are no differences"
         : browser.Filter == ItemFilter.Same ? "Nothing is the same on both sides"

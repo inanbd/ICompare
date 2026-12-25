@@ -61,7 +61,29 @@
                 <ComboBox ItemsSource="{x:Static viewModels:FolderCompareViewModel.Modes}"
                           SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Mode}"
                           MinWidth="220" Margin="0,2,12,2" VerticalAlignment="Center" AutomationProperties.Name="How to compare files" />
-                <TextBlock Text="&#xE71C;" FontFamily="{StaticResource IconFont}" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Name filter" />
+                <controls:IconButton x:Name="FiltersButton" Glyph="&#xE71C;" Content="{Binding DetailsText}" Label="Choose files by name, size and date" Command="{Binding ChooseFiltersCommand}">
+                    <controls:IconButton.Style>
+                        <Style TargetType="controls:IconButton" BasedOn="{StaticResource {x:Type controls:IconButton}}">
+                            <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <Style.Triggers>
+                                <Trigger Property="Content" Value="{x:Null}">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </controls:IconButton.Style>
+                </controls:IconButton>
+                <controls:IconButton x:Name="ClearFiltersButton" Glyph="&#xE711;" Label="Compare files of all sizes and dates again" FontSize="10" Padding="5,8" Command="{Binding ClearDetailsCommand}">
+                    <controls:IconButton.Style>
+                        <Style TargetType="controls:IconButton" BasedOn="{StaticResource {x:Type controls:IconButton}}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding DetailsText}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </controls:IconButton.Style>
+                </controls:IconButton>
                 <TextBox x:Name="FilterBox" Width="100" Margin="0,2,12,2" VerticalAlignment="Center" VerticalContentAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
                          AutomationProperties.Name="Name filter" KeyDown="OnFilterKeyDown" LostKeyboardFocus="OnFilterLostFocus">
                     <TextBox.ToolTip>

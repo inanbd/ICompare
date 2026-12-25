@@ -38,6 +38,9 @@ public sealed record SavedFolderOptions
     /// <summary>Which names to compare, see <see cref="NameFilter"/>.</summary>
     public string Filter { get; init; } = "";
 
+    /// <summary>Which sizes and dates to compare, or null for all.</summary>
+    public DetailFilter? Details { get; init; }
+
     /// <summary>Which items are in the list.</summary>
     public ItemFilter Shown { get; init; }
 
@@ -53,6 +56,7 @@ public sealed record SavedFolderOptions
     {
         Mode = options.Mode,
         Filter = options.Filter,
+        Details = options.Details.IsEmpty ? null : options.Details,
         Shown = shown,
         Sort = sort,
 
@@ -66,6 +70,7 @@ public sealed record SavedFolderOptions
     {
         Mode = Mode,
         Filter = Filter,
+        Details = Details ?? DetailFilter.None,
         Ignored = FolderCompareOptions.Default.Ignored.Union(Ignored),
         Aligned = FolderCompareOptions.Default.Aligned.SetItems(
             Aligned.GroupBy(pair => pair.Folder, StringComparer.OrdinalIgnoreCase).Select(folder => KeyValuePair.Create(folder.Key, folder.Select(pair => new NamePair(pair.Left, pair.Right)).ToImmutableList()))),
@@ -73,7 +78,7 @@ public sealed record SavedFolderOptions
 
     // Lists are only equal to themselves otherwise.
     public bool Equals(SavedFolderOptions? other) => other is not null
-        && (Mode, Filter, Shown, Sort) == (other.Mode, other.Filter, other.Shown, other.Sort)
+        && (Mode, Filter, Details, Shown, Sort) == (other.Mode, other.Filter, other.Details, other.Shown, other.Sort)
         && Ignored.SequenceEqual(other.Ignored) && Aligned.SequenceEqual(other.Aligned);
 
     public override int GetHashCode() => HashCode.Combine(Mode, Filter, Shown, Sort, Ignored.Count, Aligned.Count);

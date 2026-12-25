@@ -195,7 +195,7 @@ public sealed partial class FolderCompareSession
 
     private void OnItemsChanged()
     {
-        FolderScanner.Summarize(EnumerateItems(Root).OfType<FolderNode>().Prepend(Root), new NameFilter(Options.Filter).HasIncludes);
+        FolderScanner.Summarize(EnumerateItems(Root).OfType<FolderNode>().Prepend(Root), Options.WantsOnlySomeFiles);
         Changed?.Invoke(this, FolderChange.Items);
     }
 

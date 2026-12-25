@@ -48,7 +48,7 @@ internal static class FolderScanner
         var queue = new WorkQueue(ThreadCount.Get(left, right, Workers), cancellationToken);
         queue.Add(() => Read(root));
         queue.Run();
-        Summarize(visited, filter.HasIncludes);
+        Summarize(visited, options.WantsOnlySomeFiles);
 
         void Read(FolderNode folder)
         {
@@ -121,8 +121,12 @@ internal static class FolderScanner
         }
 
         folder.Children = Pair(leftEntries, rightEntries, CreateItem);
-        if (aligned.Count == 0) return;
-        folder.Children = [.. folder.Children.Concat(aligned).OrderBy(item => item is not FolderNode).ThenBy(item => item.Name, Comparer<string>.Create(CompareNames))];
+        if (aligned.Count > 0) folder.Children = [.. folder.Children.Concat(aligned).OrderBy(item => item is not FolderNode).ThenBy(item => item.Name, Comparer<string>.Create(CompareNames))];
+        if (options.Details.IsEmpty) return;
+
+        // Only now it is known which files belong together.
+        var check = options.Details.Resolve();
+        folder.Children = [.. folder.Children.Where(item => item is FolderNode || check.Matches(item))];
 
         FolderItem CreateItem(FolderEntry? l, FolderEntry? r) => Create(folder, l, r, left, right, options, cancellationToken);
     }

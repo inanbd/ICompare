@@ -33,6 +33,14 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     [ObservableProperty]
     public partial string Filter { get; set; } = "";
 
+    /// <summary>Which files to compare, by size and date.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DetailsText))]
+    public partial DetailFilter Details { get; private set; } = DetailFilter.None;
+
+    /// <summary>What the button for filters shows. It is null as long as sizes and dates do not matter.</summary>
+    public string? DetailsText => Details.IsEmpty ? null : FolderTexts.Describe(Details);
+
     /// <summary>Which items are in the list.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsDifferences))]
@@ -222,7 +230,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             else if (IsSame(root.LeftName!, right) && IsSame(root.RightName!, left)) options = current.Swap();
         }
 
-        return options with { Mode = Mode, Filter = Filter.Trim() };
+        return options with { Mode = Mode, Filter = Filter.Trim(), Details = Details };
 
         static bool IsSame(string path, string other) => string.Equals(path, other, StringComparison.OrdinalIgnoreCase);
     }
@@ -231,13 +239,13 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     {
         if (saved.Folders is not { } options) return;
         _start = options;
-        (Mode, Filter, Shown) = (options.Mode, options.Filter, options.Shown);
+        (Mode, Filter, Details, Shown) = (options.Mode, options.Filter, options.Details ?? DetailFilter.None, options.Shown);
     }
 
     protected override SavedComparison AddOptions(SavedComparison comparison)
     {
         var options = Browser?.Session.Options ?? _start.ToCompareOptions();
-        return comparison with { Folders = SavedFolderOptions.Create(options with { Mode = Mode, Filter = Filter.Trim() }, Shown, Browser?.Sort ?? _start.Sort) };
+        return comparison with { Folders = SavedFolderOptions.Create(options with { Mode = Mode, Filter = Filter.Trim(), Details = Details }, Shown, Browser?.Sort ?? _start.Sort) };
     }
 
     /// <summary>Reads the files that have not been compared yet.</summary>
@@ -280,6 +288,24 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
     [RelayCommand]
     private Task ApplyFilterAsync() => CompareAgainAsync();
+
+    /// <summary>Lets the user choose files by name, size and date.</summary>
+    [RelayCommand]
+    private Task ChooseFiltersAsync()
+    {
+        var question = new FilterViewModel(Filter, Details);
+        if (!Dialogs.Ask(question)) return Task.CompletedTask;
+        (Filter, Details) = (question.Names.Trim(), question.GetDetails());
+        return CompareAgainAsync();
+    }
+
+    /// <summary>Compares files of all sizes and dates again.</summary>
+    [RelayCommand]
+    private Task ClearDetailsAsync()
+    {
+        Details = DetailFilter.None;
+        return CompareAgainAsync();
+    }
 
     partial void OnModeChanged(FolderCompareMode value) => _ = CompareAgainAsync();
 

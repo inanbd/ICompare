@@ -115,6 +115,8 @@ Binary files are only shown. They cannot be edited here.
 - Compare any two items with each other, or tell ICompare that two files with different names belong together
 - Copy or delete selected items, bring one or both sides up to date, or mirror one side to the other
 - Leave out files and folders by name: `*.cs;*.xaml` compares only these, `-bin;-*.tmp` leaves these out
+- Compare only files of some sizes, or for example only what was changed in the last seven days or between two days. The
+  funnel in the toolbar opens these filters. A file on both sides is compared if one of the two fits
 - Open a pair of files, or a file that has no partner, in its own tab; the folder tab notices when you have edited it
 
 Nothing on disk is changed without a preview of every step. Each file is checked again right before it is
