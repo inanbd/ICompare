@@ -219,13 +219,13 @@ public sealed class SavedTests(WpfFixture wpf) : WindowTests(wpf)
     public Task TheStartPageListsSavedComparisonsFirst(string theme)
     {
         var today = DateTime.Now.Date.AddHours(12).ToUniversalTime();
-        foreach (var (days, left, right) in new[]
+        foreach (var (hours, left, right) in new[]
         {
-            (9, @"C:\Design\logo.png", @"C:\Design\logo new.png"), (3, @"D:\Published\Api", @"E:\Hosted\api.example.com"),
-            (1, @"C:\Reports\March.xlsx", @"C:\Reports\April.xlsx"), (0, @"D:\Published\Shop", @"E:\Hosted\shop.example.com"), (0, @"C:\Notes\todo.txt", @"D:\Backup\todo.txt"),
+            (9 * 24, @"C:\Design\logo.png", @"C:\Design\logo new.png"), (3 * 24, @"D:\Published\Api", @"E:\Hosted\api.example.com"),
+            (24, @"C:\Reports\March.xlsx", @"C:\Reports\April.xlsx"), (1, @"D:\Published\Shop", @"E:\Hosted\shop.example.com"), (0, @"C:\Notes\todo.txt", @"D:\Backup\todo.txt"),
         })
         {
-            History.Add(new HistoryEntry(nameof(TabKind.Folders), left, right) { LastUsedUtc = today.AddDays(-days) });
+            History.Add(new HistoryEntry(nameof(TabKind.Folders), left, right) { LastUsedUtc = today.AddHours(-hours) });
         }
 
         Saved.Save(new SavedComparison("Release 10, only code", new HistoryEntry(nameof(TabKind.Folders), @"D:\Published\Shop", @"E:\Hosted\shop.example.com") { LastUsedUtc = today.AddDays(-30) }));
@@ -241,7 +241,7 @@ public sealed class SavedTests(WpfFixture wpf) : WindowTests(wpf)
             Assert.Equal("todo.txt", home.Selected!.Title);
             home.Selected = home.Items[1];
             await WpfFixture.SettleAsync();
-            Assert.Equal(today, home.Selected.Entry.LastUsedUtc);
+            Assert.Equal(today.AddHours(-1), home.Selected.Entry.LastUsedUtc);
             Assert.True(Find<Button>(window, button => button.Name == "RenameButton").IsVisible);
             Assert.False(Find<Button>(window, button => button.Name == "NameButton").IsVisible);
             WpfFixture.Capture(window, "home-saved-" + theme);

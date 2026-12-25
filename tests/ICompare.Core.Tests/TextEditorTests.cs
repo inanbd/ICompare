@@ -395,7 +395,7 @@ public sealed class TextEditorTests : IDisposable
     }
 
     [Fact]
-    public async Task EditsMadeDuringABackgroundComparisonAreKept()
+    public Task EditsMadeDuringABackgroundComparisonAreKept() => SingleThread.RunAsync(async () =>
     {
         var editor = await Open("a\nb", "a\nc");
         Click(editor, CompareSide.Right, 1, 1);
@@ -411,5 +411,5 @@ public sealed class TextEditorTests : IDisposable
         await options;
         Assert.Equal("a\nc123", GetText(Session(editor).Right));
         Assert.True(Session(editor).Options.IgnoreCase);
-    }
+    });
 }
