@@ -54,7 +54,7 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
 
     private static List<string> FindColourful(FrameworkElement element)
     {
-        // ClearType gives the edges of black letters other colours, and some of them are the same as those of code.
+        // ClearType gives the edges of black letters other colours, which could be the same as those of code.
         var mode = TextOptions.GetTextRenderingMode(element);
         TextOptions.SetTextRenderingMode(element, TextRenderingMode.Grayscale);
         element.UpdateLayout();
@@ -112,7 +112,7 @@ public sealed class CodeColoursTests(WpfFixture wpf) : WindowTests(wpf)
         Assert.Equal(TokenKind.Keyword, tab.Syntax.GetTokens(CompareSide.Left, 2)[0].Kind);
 
         tab = await CompareAsync(viewModel, "a.txt", Code, "b.txt", Code);
-        surface = Find<DiffSurface>(window);
+        surface = Find<DiffSurface>(window, surface => surface.IsVisible);
         Assert.Null(tab.Syntax!.GetLanguage(CompareSide.Left));
         Assert.Empty(FindColourful(surface));
     });

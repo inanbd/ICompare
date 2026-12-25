@@ -93,11 +93,10 @@ public sealed partial class ProblemsViewModel : ObservableObject, IDisposable
         int next = shown is null ? 0 : Enumerable.Range(0, _all.Count).FirstOrDefault(
             i => _all[i].Side > shown.Side || (_all[i].Side == shown.Side && _all[i].Problem.Position >= shown.Problem.Position), _all.Count - 1);
         _index = Math.Max(0, next);
-        if (shown is null) FollowCursor();
+        FollowCursor();
         Update();
     }
 
-    /// <summary>Tells about the mistake that the user has clicked.</summary>
     private void OnMoved(object? sender, EventArgs e)
     {
         int before = _index;
@@ -105,6 +104,7 @@ public sealed partial class ProblemsViewModel : ObservableObject, IDisposable
         if (_index != before) Update();
     }
 
+    /// <summary>Tells about the mistake in the line with the cursor, if there is one.</summary>
     private void FollowCursor()
     {
         if (_all.Count < 2 || Current is not { } shown) return;
