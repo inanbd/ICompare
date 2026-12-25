@@ -54,6 +54,7 @@ internal sealed partial class FtpSession : IDisposable
     private readonly ServerAddress _address;
     private readonly SslClientAuthenticationOptions _tls;
     private readonly Socket _control;
+    private readonly IPEndPoint _server;
     private readonly byte[] _buffer = new byte[4096];
     private readonly byte[] _rest = new byte[4096];
     private Stream _stream;
@@ -65,7 +66,7 @@ internal sealed partial class FtpSession : IDisposable
 
     private FtpSession(ServerAddress address, SslClientAuthenticationOptions tls, Socket control)
     {
-        (_address, _tls, _control) = (address, tls, control);
+        (_address, _tls, _control, _server) = (address, tls, control, (IPEndPoint)control.RemoteEndPoint!);
         _stream = new NetworkStream(control, ownsSocket: true);
     }
 
@@ -77,6 +78,9 @@ internal sealed partial class FtpSession : IDisposable
 
     /// <summary>True if the connection was closed or cannot be used any more.</summary>
     public bool IsBroken { get; private set; }
+
+    /// <summary>True if this was used before. Then the server may have closed it since.</summary>
+    public bool WasIdle { get; set; }
 
     /// <summary>Connects and signs in.</summary>
     /// <param name="tls">How to encrypt. Both connections use it, which lets the second one continue the TLS session of the first.</param>
@@ -351,7 +355,7 @@ internal sealed partial class FtpSession : IDisposable
     private Socket ConnectData()
     {
         // Servers behind a router often tell an address that only works in their own network, so the known one is used.
-        var server = (IPEndPoint)_control.RemoteEndPoint!;
+        var server = _server;
         if (!_usesPlainPassive)
         {
             var reply = Send("EPSV");
@@ -389,6 +393,7 @@ internal sealed partial class FtpSession : IDisposable
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             socket.ConnectAsync(server, limit.Token).AsTask().GetAwaiter().GetResult();
+            ConfirmAtOnce(socket);
             return socket;
         }
         catch (Exception e)
@@ -404,6 +409,23 @@ internal sealed partial class FtpSession : IDisposable
         }
 
         static string Capitalize(string text) => text == "the server" ? "The server" : text;
+    }
+
+    /// <summary>
+    /// Windows waits up to 200 ms before it confirms a small answer, and some servers do not send the next one before that.
+    /// </summary>
+    private static void ConfirmAtOnce(Socket socket)
+    {
+        const int setAckFrequency = unchecked((int)0x98000017);
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            socket.IOControl(setAckFrequency, BitConverter.GetBytes(1), null);
+        }
+        catch (SocketException)
+        {
+            // Older versions of Windows do not know this. It only takes longer then.
+        }
     }
 
     private void CloseData()

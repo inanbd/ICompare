@@ -11,7 +11,7 @@ namespace ICompare.Core.Tests.Servers;
 
 /// <summary>The same actions on every kind of server. All of them have to do exactly the same, whatever language they speak.</summary>
 [Collection("Servers")]
-public sealed class RealServerTests(ITestOutputHelper output) : IDisposable
+public sealed class EveryServerTests(ITestOutputHelper output) : IDisposable
 {
     private static readonly DateTime Date = new(2021, 3, 4, 5, 6, 7, DateTimeKind.Utc);
     private static readonly FolderCompareOptions Contents = new() { Mode = FolderCompareMode.Contents };
@@ -21,7 +21,7 @@ public sealed class RealServerTests(ITestOutputHelper output) : IDisposable
 
     public static TheoryData<string> Kinds { get; } =
     [
-        "vsftpd", "vsftpd with TLS", "ProFTPD", "ProFTPD with TLS", "ProFTPD with implicit TLS", "Pure-FTPd", "rclone FTP",
+        "FTP", "FTP with TLS", "FTP on Unix", "FTP on Windows", "vsftpd", "vsftpd with TLS", "ProFTPD", "ProFTPD with TLS", "ProFTPD with implicit TLS", "Pure-FTPd", "rclone FTP",
     ];
 
     public void Dispose()
@@ -114,20 +114,20 @@ public sealed class RealServerTests(ITestOutputHelper output) : IDisposable
         return session;
     }
 
-    private RealServer? Start(string kind)
+    private ServerUnderTest? Start(string kind)
     {
         string? only = Environment.GetEnvironmentVariable("ICOMPARE_TEST_KIND");
         if (only is not null && only != kind) return null;
         _user = TestServer.UseSettings(_folders.Outside);
-        _user.Login = _ => new ServerLogin(RealServer.User, RealServer.Password);
-        var server = RealServer.Start(kind, Directory.CreateDirectory(Path.Combine(_folders.Outside, Guid.NewGuid().ToString("N")[..8])).FullName);
+        _user.Login = _ => new ServerLogin(ServerUnderTest.User, ServerUnderTest.Password);
+        var server = ServerUnderTest.Start(kind, Directory.CreateDirectory(Path.Combine(_folders.Outside, Guid.NewGuid().ToString("N")[..8])).FullName);
         Assert.True(server is not null || only is null, $"{kind} is not installed.");
         if (server is null) output.WriteLine($"{kind} is not installed.");
-        else _user.Login = _ => new ServerLogin(server.Files.Server.User, RealServer.Password);
+        else _user.Login = _ => new ServerLogin(server.Files.Server.User, ServerUnderTest.Password);
         return server;
     }
 
-    private void CheckSignIn(RealServer server)
+    private void CheckSignIn(ServerUnderTest server)
     {
         Assert.Single(_user.Requests);
         Assert.Equal(server.Files.Server.Protocol.IsEncrypted() ? 1 : 0, _user.Identities.Count);
@@ -254,7 +254,7 @@ public sealed class RealServerTests(ITestOutputHelper output) : IDisposable
         connection.DeleteFolder(folder, default);
     }
 
-    private static void CheckReplacing(ServerConnection connection, string root, RealServer server)
+    private static void CheckReplacing(ServerConnection connection, string root, ServerUnderTest server)
     {
         connection = ServerPool.Connect(connection.Address, true, default);
         const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherExecute;
@@ -293,7 +293,7 @@ public sealed class RealServerTests(ITestOutputHelper output) : IDisposable
         Assert.Empty(connection.List(root, null, default));
     }
 
-    private void CheckDates(ServerConnection connection, RealServer server)
+    private void CheckDates(ServerConnection connection, ServerUnderTest server)
     {
         connection = ServerPool.Connect(connection.Address, true, default);
         string path = ServerPath.Join(server.Files.Path, "dated");
@@ -341,7 +341,7 @@ public sealed class RealServerTests(ITestOutputHelper output) : IDisposable
         Assert.Empty(connection.List(root, null, default));
     }
 
-    private static void CheckLinks(ServerConnection connection, RealServer server)
+    private static void CheckLinks(ServerConnection connection, ServerUnderTest server)
     {
         connection = ServerPool.Connect(connection.Address, true, default);
         string root = server.Files.Path, folder = server.OnDisk!;

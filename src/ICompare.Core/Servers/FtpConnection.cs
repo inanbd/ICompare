@@ -331,6 +331,7 @@ internal sealed class FtpConnection(ServerAddress address, ServerLogin login, Ce
             }
             else
             {
+                session.WasIdle = true;
                 _idle.Push(session);
             }
 
@@ -487,7 +488,7 @@ internal sealed class FtpConnection(ServerAddress address, ServerLogin login, Ce
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (e is FtpException || !session.IsBroken || !repeats || e is not IOException) throw Explain(e, path);
-                repeats = false;
+                repeats = session.WasIdle;
             }
             finally
             {

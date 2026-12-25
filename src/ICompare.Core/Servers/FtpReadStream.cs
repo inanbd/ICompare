@@ -198,33 +198,49 @@ internal sealed partial class FtpReadStream(FtpConnection connection, string pat
 
     private void Start()
     {
-        _session = connection.Rent(cancellationToken);
-        _turnStart = _received;
-        LastUsed = Stopwatch.GetTimestamp();
-        connection.Register(this, true);
-        using (cancellationToken.Register(_session.Abort))
+        while (true)
         {
-            string command = $"RETR {path}";
+            _session = connection.Rent(cancellationToken);
+            _turnStart = _received;
+            LastUsed = Stopwatch.GetTimestamp();
+            connection.Register(this, true);
             try
             {
-                _data = _session.StartDownload(command, _received);
+                using (cancellationToken.Register(_session.Abort)) _data = StartAt(_session, _received);
+                break;
             }
-            catch (FtpException e) when (_received > 0 && e.Reply.IsUnknown)
+            catch (IOException e) when (e is not FtpException && _session is { IsBroken: true, WasIdle: true } && !cancellationToken.IsCancellationRequested)
             {
-                // This server can only start from the beginning.
-                _data = _session.StartDownload(command);
-                byte[] buffer = new byte[BufferSize];
-                for (long left = _received; left > 0;)
-                {
-                    int count = _data.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
-                    if (count == 0) throw new IOException("The file became shorter while it was being read.");
-                    left -= count;
-                }
+                // The server has closed the connection since it was used the last time.
+                Release();
             }
         }
 
         // Most servers say: Opening connection for file.txt (1234 bytes).
         if (_received == 0 && Size().Match(_session.LastReply.Text) is { Success: true } match) _ = long.TryParse(match.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out _length);
+    }
+
+    private Stream StartAt(FtpSession session, long offset)
+    {
+        string command = $"RETR {path}";
+        try
+        {
+            return session.StartDownload(command, offset);
+        }
+        catch (FtpException e) when (offset > 0 && e.Reply.IsUnknown)
+        {
+            // This server can only start from the beginning.
+            var data = session.StartDownload(command);
+            byte[] buffer = new byte[BufferSize];
+            while (offset > 0)
+            {
+                int count = data.Read(buffer, 0, (int)Math.Min(buffer.Length, offset));
+                if (count == 0) throw new IOException("The file became shorter while it was being read.");
+                offset -= count;
+            }
+
+            return data;
+        }
     }
 
     private void Release()

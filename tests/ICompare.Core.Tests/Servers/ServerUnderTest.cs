@@ -8,21 +8,22 @@ using ICompare.Core.Servers;
 namespace ICompare.Core.Tests.Servers;
 
 /// <summary>
-/// Servers that other people wrote, if they are installed on this computer. Our own test servers could have the same
-/// misunderstandings as the program. They run only as long as the test, with files in a temporary folder.
+/// A server of any kind for a test. Our own ones run everywhere, but they could have the same misunderstandings as the
+/// program. So there are also some that other people wrote, if they are installed on this computer. All of them run only
+/// as long as the test, with files in a temporary folder.
 /// </summary>
-internal sealed class RealServer : IDisposable
+internal sealed class ServerUnderTest : IDisposable
 {
     public const string User = "me";
     public const string Password = "sesame 9 Kiwi";
 
-    private readonly Process _process;
+    private readonly Process? _process;
+    private readonly IDisposable? _own;
     private readonly List<string> _output = [];
 
-    private RealServer(string folder, Process process, ServerPath files, bool isUnix) => (Folder, _process, Files, IsUnix) = (folder, process, files, isUnix);
+    private ServerUnderTest(Process process, ServerPath files, bool isUnix) => (_process, Files, IsUnix) = (process, files, isUnix);
 
-    /// <summary>Everything that belongs to the server.</summary>
-    public string Folder { get; }
+    private ServerUnderTest(IDisposable own, ServerPath files) => (_own, Files) = (own, files);
 
     /// <summary>An empty folder on the server.</summary>
     public ServerPath Files { get; }
@@ -33,7 +34,7 @@ internal sealed class RealServer : IDisposable
     /// <summary>True if the server knows links and permissions.</summary>
     public bool IsUnix { get; }
 
-    public bool IsProftpd => _process.ProcessName.Contains("proftpd", StringComparison.Ordinal);
+    public bool IsProftpd => _process?.ProcessName.Contains("proftpd", StringComparison.Ordinal) == true;
 
     public string Output
     {
@@ -46,7 +47,7 @@ internal sealed class RealServer : IDisposable
     public static bool IsInstalled(string program) => Find(program) is not null;
 
     /// <summary>Starts a server, or returns null if it is not on this computer.</summary>
-    public static RealServer? Start(string name, string folder)
+    public static ServerUnderTest? Start(string name, string folder)
     {
         string data = Path.Combine(folder, "data");
         Directory.CreateDirectory(data);
@@ -60,6 +61,10 @@ internal sealed class RealServer : IDisposable
 
         return name switch
         {
+            "FTP" => StartOwn(TestFtpServer.Kind.Modern),
+            "FTP with TLS" => StartOwn(TestFtpServer.Kind.Modern, CreateCertificate("localhost")),
+            "FTP on Unix" => StartOwn(TestFtpServer.Kind.Unix),
+            "FTP on Windows" => StartOwn(TestFtpServer.Kind.Windows),
             "vsftpd" => StartVsftpd(folder, port, ServerProtocol.Ftp),
             "vsftpd with TLS" => StartVsftpd(folder, port, ServerProtocol.Ftps),
             "ProFTPD" => StartProftpd(folder, data, port, ServerProtocol.Ftp),
@@ -74,13 +79,22 @@ internal sealed class RealServer : IDisposable
     public void Dispose()
     {
         ServerPool.Disconnect(Files.Server);
+        _own?.Dispose();
+        if (_process is null) return;
         _process.Kill(entireProcessTree: true);
         _process.WaitForExit();
         _process.Dispose();
     }
 
+    private static ServerUnderTest StartOwn(TestFtpServer.Kind kind, X509Certificate2? certificate = null)
+    {
+        var server = new TestFtpServer(kind) { Certificate = certificate, MaxConnections = kind == TestFtpServer.Kind.Unix ? 3 : 10 };
+        server.Files.CreateFolder("/files");
+        return new ServerUnderTest(server, new ServerPath(server.Address, "/files"));
+    }
+
     /// <summary>It uses the users of this computer, so somebody has to create one for the tests.</summary>
-    private static RealServer? StartVsftpd(string folder, int port, ServerProtocol protocol)
+    private static ServerUnderTest? StartVsftpd(string folder, int port, ServerProtocol protocol)
     {
         if (Environment.GetEnvironmentVariable("ICOMPARE_TEST_FTP_USER") is not { } user) return null;
         string configuration = Path.Combine(folder, "vsftpd.conf"), data = Path.Combine($"/home/{user}", Path.GetFileName(folder));
@@ -91,7 +105,7 @@ internal sealed class RealServer : IDisposable
         ];
         if (protocol == ServerProtocol.Ftps)
         {
-            var (certificate, key) = CreateCertificate(folder);
+            var (certificate, key) = CreateFiles(folder);
             lines.AddRange(["ssl_enable=YES", "force_local_data_ssl=YES", "force_local_logins_ssl=YES", "require_ssl_reuse=YES", "ssl_ciphers=HIGH", $"rsa_cert_file={certificate}", $"rsa_private_key_file={key}"]);
         }
 
@@ -101,7 +115,7 @@ internal sealed class RealServer : IDisposable
         return Launch("vsftpd", folder, [configuration], new ServerPath(new ServerAddress(user, GetHost(protocol), port, protocol), "/" + Path.GetFileName(folder)), true, data);
     }
 
-    private static RealServer? StartProftpd(string folder, string data, int port, ServerProtocol protocol, params string[] options)
+    private static ServerUnderTest? StartProftpd(string folder, string data, int port, ServerProtocol protocol, params string[] options)
     {
         if (Find("proftpd") is not { } program) return null;
         string configuration = Path.Combine(folder, "proftpd.conf"), users = Path.Combine(folder, "users"), modules = Path.GetFullPath(Path.Combine(program, "../../lib/proftpd"));
@@ -114,7 +128,7 @@ internal sealed class RealServer : IDisposable
         ];
         if (protocol == ServerProtocol.Ftps)
         {
-            var (certificate, key) = CreateCertificate(folder);
+            var (certificate, key) = CreateFiles(folder);
             lines.InsertRange(0, [$"ModulePath {modules}", "LoadModule mod_tls.c"]);
             lines.AddRange(["TLSEngine on", "TLSRequired on", $"TLSRSACertificateFile {certificate}", $"TLSRSACertificateKeyFile {key}", "TLSVerifyClient off", "TLSProtocol TLSv1.2 TLSv1.3"]);
         }
@@ -124,7 +138,7 @@ internal sealed class RealServer : IDisposable
         return Launch("proftpd", folder, ["-n", "-c", configuration], new ServerPath(new ServerAddress(User, GetHost(protocol), port, protocol), "/"), true, data);
     }
 
-    private static RealServer? StartPureFtpd(string folder, string data, int port)
+    private static ServerUnderTest? StartPureFtpd(string folder, string data, int port)
     {
         if (Find("pure-ftpd") is null || Find("pure-pw") is not { } passwords) return null;
         string users = Path.Combine(folder, "users");
@@ -139,28 +153,29 @@ internal sealed class RealServer : IDisposable
         return Launch("pure-ftpd", folder, ["-S", $"127.0.0.1,{port}", "-l", $"puredb:{users}.db", "-A", "-E", "-H", "-c", "20", "-C", "3"], new ServerPath(new ServerAddress(User, "127.0.0.1", port, ServerProtocol.Ftp), "/"), true, data);
     }
 
-    private static RealServer? StartRclone(string kind, string folder, string data, int port, ServerProtocol protocol)
+    private static ServerUnderTest? StartRclone(string kind, string folder, string data, int port, ServerProtocol protocol)
     {
         List<string> arguments = ["serve", kind, data, "--addr", $"127.0.0.1:{port}", "--config", Path.Combine(folder, "rclone.conf"), "--user", User, "--pass", Password, "--vfs-cache-mode", "writes", "--cache-dir", Path.Combine(folder, "cache")];
         if (kind == "ftp") arguments.AddRange(["--passive-port", "40000-49000"]);
         if (protocol.IsEncrypted())
         {
-            var (certificate, key) = CreateCertificate(folder);
+            var (certificate, key) = CreateFiles(folder);
             arguments.AddRange(["--cert", certificate, "--key", key]);
         }
 
         return Launch("rclone", folder, arguments, new ServerPath(new ServerAddress(User, GetHost(protocol), port, protocol), "/"), false, null);
     }
 
-    private static RealServer? Launch(string program, string folder, List<string> arguments, ServerPath files, bool isUnix, string? onDisk)
+    private static ServerUnderTest? Launch(string program, string folder, List<string> arguments, ServerPath files, bool isUnix, string? onDisk)
     {
         if (Find(program) is not { } path) return null;
         var start = new ProcessStartInfo(path, arguments) { RedirectStandardError = true, RedirectStandardOutput = true, WorkingDirectory = folder };
-        var server = new RealServer(folder, Process.Start(start)!, files, isUnix) { OnDisk = onDisk };
-        server._process.OutputDataReceived += server.Read;
-        server._process.ErrorDataReceived += server.Read;
-        server._process.BeginOutputReadLine();
-        server._process.BeginErrorReadLine();
+        var process = Process.Start(start)!;
+        var server = new ServerUnderTest(process, files, isUnix) { OnDisk = onDisk };
+        process.OutputDataReceived += server.Read;
+        process.ErrorDataReceived += server.Read;
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
         for (int i = 0; ; i++)
         {
             try
@@ -169,7 +184,7 @@ internal sealed class RealServer : IDisposable
                 client.Connect(files.Server.Host, files.Server.Port);
                 return server;
             }
-            catch (SocketException) when (i < 400 && !server._process.HasExited)
+            catch (SocketException) when (i < 400 && !process.HasExited)
             {
                 Thread.Sleep(25);
             }
@@ -214,11 +229,20 @@ internal sealed class RealServer : IDisposable
     }
 
     /// <summary>A certificate that the server made itself, as most of them at home and in companies have.</summary>
-    private static (string Certificate, string Key) CreateCertificate(string folder)
+    public static X509Certificate2 CreateCertificate(string name)
     {
         using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var request = new CertificateRequest("CN=" + name, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+
+        // Windows can use the key only after it was saved once.
+        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pkcs12), null, X509KeyStorageFlags.Exportable);
+    }
+
+    private static (string Certificate, string Key) CreateFiles(string folder)
+    {
+        using var certificate = CreateCertificate("localhost");
+        using var key = certificate.GetRSAPrivateKey()!;
         var paths = (Path.Combine(folder, "certificate.pem"), Path.Combine(folder, "key.pem"));
         File.WriteAllText(paths.Item1, certificate.ExportCertificatePem());
         File.WriteAllText(paths.Item2, key.ExportPkcs8PrivateKeyPem());

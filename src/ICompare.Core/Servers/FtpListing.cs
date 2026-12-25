@@ -130,14 +130,14 @@ internal static partial class FtpListing
     private static long GetWindowsDate(Match line)
     {
         string text = line.Groups["date"].Value + " " + line.Groups["time"].Value;
-        string[] formats = ["MM-dd-yy hh:mmtt", "MM-dd-yyyy hh:mmtt", "MM-dd-yy HH:mm", "MM-dd-yyyy HH:mm"];
+        string[] formats = ["MM-dd-yy hh:mmtt", "MM-dd-yyyy hh:mmtt", "MM-dd-yy HH:mm", "MM-dd-yyyy HH:mm", "yyyy-MM-dd HH:mm"];
         return DateTime.TryParseExact(text, formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date) ? date.Ticks : 0;
     }
 
-    // Some servers leave out the group. Devices have two numbers instead of a size.
-    [GeneratedRegex(@"^[-dlbcpsD](?<mode>[-rwxsStTlL]{9})[.+@]?\s*\d+\s+\S+\s+(\S+\s+)??((?<size>\d+)|\d+,\s*\d+)\s+(?<month>[^\s\d]\S*)\s+(?<day>\d{1,2})\s+(?<time>\d{4}|\d{1,2}:\d{2}) (?<name>.+)$")]
+    // Some servers leave out the group, and in others it has spaces. Devices have two numbers instead of a size.
+    [GeneratedRegex(@"^[-dlbcpsD](?<mode>[-rwxsStTlL]{9})[.+@]?\s*\d+\s+(\S+\s+)+?((?<size>\d+)|\d+,\s*\d+)\s+(?<month>[^\s\d]\S*)\s+(?<day>\d{1,2})\s+(?<time>\d{4}|\d{1,2}:\d{2}) (?<name>.+)$")]
     private static partial Regex UnixLine();
 
-    [GeneratedRegex(@"^(?<date>\d{2}-\d{2}-(\d{4}|\d{2}))\s+(?<time>\d{2}:\d{2}([AP]M)?)\s+(<\w+>|(?<size>\d+))\s+(?<name>.+)$")]
+    [GeneratedRegex(@"^(?<date>\d{2}-\d{2}-(\d{4}|\d{2})|\d{4}-\d{2}-\d{2})\s+(?<time>\d{2}:\d{2}([AP]M)?)\s+(<\w+>|(?<size>\d+))\s+(?<name>.+)$")]
     private static partial Regex WindowsLine();
 }
