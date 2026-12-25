@@ -36,7 +36,8 @@
         </WrapPanel>
 
         <!-- The boxes are above the panes with the same files -->
-        <Grid DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted">
+        <Grid DockPanel.Dock="Top" Margin="8,0,8,6" views:PathBox.Submitted="OnPathSubmitted"
+              IsEnabled="{Binding IsPart, Converter={StaticResource IsEqual}, ConverterParameter={StaticResource False}, Mode=OneWay}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition />
                 <ColumnDefinition Width="12" />
@@ -55,11 +56,22 @@
                            BrowseCommand="{Binding BrowseBaseCommand}" ServerCommand="{Binding BrowseBaseServerCommand}" SubmitCommand="{Binding CompareCommand}" />
             <views:PathBox Grid.Column="4" Caption="Right" Path="{Binding RightPath}" PathName="Right path" BrowseLabel="Choose the right version"
                            BrowseCommand="{Binding BrowseRightCommand}" ServerCommand="{Binding BrowseRightServerCommand}" SubmitCommand="{Binding CompareCommand}" />
+            <TextBlock x:Name="PartText" Grid.Row="2" Grid.ColumnSpan="5" Margin="0,4" Text="Part of a folder merge. The result goes back there when you save it (Ctrl+S)."
+                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="{Binding IsPart, Converter={StaticResource BoolToVisibility}}" />
             <views:PathBox Grid.Row="2" Grid.ColumnSpan="5" Caption="Result" Path="{Binding OutputPath}" PathName="Result path"
                            BrowseLabel="Choose where to save the result" BrowseCommand="{Binding BrowseOutputCommand}" ServerCommand="{Binding BrowseOutputServerCommand}">
                 <views:PathBox.Extras>
                     <TextBlock Text="{Binding OutputFormat}" Style="{StaticResource FormatText}" />
                 </views:PathBox.Extras>
+                <views:PathBox.Style>
+                    <Style TargetType="views:PathBox">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsPart}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </views:PathBox.Style>
             </views:PathBox>
         </Grid>
 

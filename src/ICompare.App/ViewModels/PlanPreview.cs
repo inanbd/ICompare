@@ -117,7 +117,7 @@ public sealed partial class PlanPreview : ObservableObject
     {
         foreach (var side in new[] { CompareSide.Right, CompareSide.Left })
         {
-            string name = side == CompareSide.Left ? "left" : "right", place = folder is null ? $"the {name}" : $"'{folder}'";
+            string name = side == CompareSide.Left ? "left" : "right", place = folder is null ? $"the {name}" : $"'{folder}'", on = $"{(folder is null ? "on" : "in")} {place}";
             var source = side == CompareSide.Left ? CompareSide.Right : CompareSide.Left;
             var actions = plan.Actions.Where(action => action.Target == side).ToLookup(action => action.Kind);
             int copies = actions[FileActionKind.Copy].Count(), folders = actions[FileActionKind.CreateFolder].Count();
@@ -137,7 +137,7 @@ public sealed partial class PlanPreview : ObservableObject
             string what = deletedFiles == 0 ? Count(deletedFolders, "empty folder")
                 : deletedFolders == 0 ? Count(deletedFiles, "file")
                 : $"{Count(deletedFiles, "file")} and {Count(deletedFolders, "folder")}";
-            yield return hasRecycleBin(side) ? $"Move {what} on the {name} to the Recycle Bin." : $"Delete {what} on the {name}.";
+            yield return hasRecycleBin(side) ? $"Move {what} {on} to the Recycle Bin." : $"Delete {what} {on}.";
         }
     }
 

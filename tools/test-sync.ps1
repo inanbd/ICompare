@@ -60,28 +60,6 @@ function Save-Screenshot([string] $Name) {
     $picture.Save((Join-Path (Resolve-Path $Screenshots) "$Name.png"))
 }
 
-# Windows Server does not like to be disturbed, and then the message is not in the picture.
-function Enable-Messages {
-    try {
-        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
-        Start-Process 'ms-actioncenter:'
-        Start-Sleep -Seconds 4
-        $isButton = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-        $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)
-        $buttons = @($windows | Where-Object { $_.Current.ClassName -notlike 'Cascadia*' } | ForEach-Object { $_.FindAll('Descendants', $isButton) })
-        $buttons | ForEach-Object { Write-Host "Button: $($_.Current.Name) [$($_.Current.AutomationId)]" }
-        $quiet = $buttons | Where-Object { $_.Current.Name -like '*disturb*' } | Select-Object -First 1
-        $pattern = $null
-        if ($quiet.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref] $pattern)) { if ($pattern.Current.ToggleState -eq 'On') { $pattern.Toggle() } }
-        else { $quiet.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-        Start-Sleep -Seconds 1
-        Save-Screenshot 'notification-centre'
-        [Windows.Forms.SendKeys]::SendWait('{ESC}')
-        Start-Sleep -Seconds 1
-    }
-    catch { Write-Host "The message will not be in the picture: $_" }
-}
-
 $folder = (New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "icompare test & $(New-Guid)")).FullName
 $left = "$folder\Documents"
 $right = "$folder\Backup"
@@ -126,7 +104,6 @@ try {
     Assert (-not (Get-Notices)) 'there is no message'
 
     Write-Host "`n--- With a problem"
-    if ($Screenshots) { Enable-Messages }
     Rename-Item $left "$left away"
     Start-ScheduledTask $task
     Wait-Until { (Get-Notices).Count -eq 1 } 'there is a message'

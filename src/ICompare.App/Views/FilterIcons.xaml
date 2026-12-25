@@ -51,6 +51,16 @@
         </DrawingImage.Drawing>
     </DrawingImage>
 
+    <!-- Two changes that run into each other -->
+    <DrawingImage x:Key="ConflictsIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H16 V16 H0 Z" />
+                <GeometryDrawing Pen="{StaticResource DiffsLine}" Geometry="M1.5,8 H6 M3.6,5 L6.4,8 L3.6,11 M14.5,8 H10 M12.4,5 L9.6,8 L12.4,11" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
     <!-- The other ones show the two sides -->
     <DrawingImage x:Key="OneSidedIcon">
         <DrawingImage.Drawing>

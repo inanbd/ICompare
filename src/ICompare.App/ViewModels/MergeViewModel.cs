@@ -11,7 +11,7 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that merges two versions of a file.</summary>
-public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, SettingsFile settings) : TextTabViewModel(dialogs, tabs, settings)
+public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, SettingsFile settings) : TextTabViewModel(dialogs, tabs, settings), IMergeTab
 {
     private readonly HashSet<string> _mergedFiles = new(StringComparer.OrdinalIgnoreCase);
     private bool _wasSaved;
@@ -25,6 +25,14 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, Setting
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(Title), nameof(HasUnsavedChanges))]
     public partial string OutputPath { get; set; } = "";
+
+    /// <summary>The folder merge that the result goes back to. Null if this file is merged on its own.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPart), nameof(HasUnsavedChanges), nameof(Title))]
+    [NotifyCanExecuteChangedFor(nameof(SaveComparisonCommand))]
+    public partial FolderMergePart? Part { get; set; }
+
+    public bool IsPart => Part is not null;
 
     public MergeSession? Session => (MergeSession?)Editor?.Session;
 
@@ -42,7 +50,7 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, Setting
 
     /// <summary>A finished merge that nobody has saved counts too, unless nobody said where to save it.</summary>
     public override bool HasUnsavedChanges => Session is not null
-        && (Session.IsModified || (!_wasSaved && Session.OutputPath is not null && Session.OpenCount == 0));
+        && (Session.IsModified || (!_wasSaved && Part is null && Session.OutputPath is not null && Session.OpenCount == 0));
 
     /// <summary>The encoding and line ending of the result.</summary>
     public string OutputFormat => Session is null ? "" : DescribeFormat(Session.Format, Session.Result);
@@ -131,6 +139,9 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, Setting
         (LeftPath, RightPath) = (paths[0], paths[^1]);
         if (paths.Count > 2) BasePath = paths[1];
     }
+
+    /// <summary>The result of a part is only a temporary file.</summary>
+    protected override bool CanSaveComparison() => Part is null && base.CanSaveComparison();
 
     protected override string GetTitle() => IsEmpty ? "New merge" : Describe(Kind, LeftPath, RightPath, OutputPath);
 
@@ -272,9 +283,16 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, Setting
     private async Task<bool> SaveAsync()
     {
         var session = Session!;
+        if (Part is { IsWanted: false }) (Part, OutputPath) = (null, "");
         if (session.OpenCount > 0)
         {
             string message = session.OpenCount == 1 ? "One conflict is not decided yet." : $"{session.OpenCount:N0} conflicts are not decided yet.";
+            if (Part is not null)
+            {
+                Dialogs.ShowError($"{message} The file goes back to the folder merge once nothing is left to decide.");
+                return false;
+            }
+
             if (!Dialogs.Confirm(message, "Save anyway, with all versions of these lines between conflict markers?")) return false;
         }
 
@@ -296,6 +314,13 @@ public sealed partial class MergeViewModel(IDialogs dialogs, ITabs tabs, Setting
         if (session.IsMerged) _mergedFiles.Add(path);
         else _mergedFiles.Remove(path);
         OnSessionChanged();
+        if (Part is not null)
+        {
+            if (Part.Return()) ShowNotice("The folder merge uses this file now. It is written together with the others.");
+            else Dialogs.ShowError("The versions of this file have been changed since the folders were compared, so the folder merge does not use this result. Open the file from the folder merge again.");
+            return true;
+        }
+
         ShowNotice(session.IsMerged ? "The merged file is saved" : "Saved with conflict markers");
         return true;
     }

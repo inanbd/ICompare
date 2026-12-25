@@ -139,6 +139,9 @@
                 <DataTemplate DataType="{x:Type viewModels:MergeViewModel}">
                     <views:MergeView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>
+                <DataTemplate DataType="{x:Type viewModels:FolderMergeViewModel}">
+                    <views:FolderMergeView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
+                </DataTemplate>
                 <DataTemplate DataType="{x:Type viewModels:FolderCompareViewModel}">
                     <views:FolderCompareView Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
                 </DataTemplate>

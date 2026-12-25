@@ -81,7 +81,13 @@ public sealed class FolderMergeItem
     /// <summary>How many files in this folder were changed on any side, or 1 for a changed file.</summary>
     public int ChangeCount { get; private set; }
 
-    /// <summary>How many files in this folder have conflicts, whether they are decided or not.</summary>
+    /// <summary>How many of them the left version has changed.</summary>
+    public int LeftCount { get; private set; }
+
+    /// <summary>How many of them the right version has changed.</summary>
+    public int RightCount { get; private set; }
+
+    /// <summary>How many files in this folder the user has to decide about, or already has. Files that were merged without asking do not count.</summary>
     public int ConflictCount { get; private set; }
 
     /// <summary>How many files in this folder still have to be decided.</summary>
@@ -164,16 +170,20 @@ public sealed class FolderMergeItem
         if (!IsFolder)
         {
             ChangeCount = Kind == MergeKind.Unchanged || Problem is not null ? 0 : 1;
-            ConflictCount = Kind == MergeKind.Conflict && Problem is null ? 1 : 0;
+            LeftCount = LeftChange == VersionChange.None ? 0 : ChangeCount;
+            RightCount = RightChange == VersionChange.None ? 0 : ChangeCount;
+            ConflictCount = Kind == MergeKind.Conflict && Suggestion == FolderMergeChoice.Open && Problem is null ? 1 : 0;
             OpenCount = IsOpen ? 1 : 0;
             ProblemCount = Problem is null ? 0 : 1;
             return;
         }
 
-        (ChangeCount, ConflictCount, OpenCount, ProblemCount) = (0, 0, 0, Problem is null ? 0 : 1);
+        (ChangeCount, LeftCount, RightCount, ConflictCount, OpenCount, ProblemCount) = (0, 0, 0, 0, 0, Problem is null ? 0 : 1);
         foreach (var child in Children)
         {
             ChangeCount += child.ChangeCount;
+            LeftCount += child.LeftCount;
+            RightCount += child.RightCount;
             ConflictCount += child.ConflictCount;
             OpenCount += child.OpenCount;
             ProblemCount += child.ProblemCount;

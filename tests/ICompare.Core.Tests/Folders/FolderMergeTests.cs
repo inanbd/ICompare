@@ -459,6 +459,80 @@ public sealed class FolderMergeTests : IDisposable
     }
 
     [Fact]
+    public async Task Keeps_decisions_when_the_folders_are_read_again()
+    {
+        Write("a.txt", "left", "base", "right");
+        Write("b.txt", "left", "base", "right");
+        Write("c.txt", "left", "base", "right");
+        Write("d.txt", "left", "base", "base");
+        var old = await Open();
+        Assert.False(old.HasDecisions);
+        old.Take([Find(old, "a.txt"), Find(old, "b.txt")], FolderMergeChoice.Right);
+        old.Take([Find(old, "d.txt")], FolderMergeChoice.Base);
+        string merged = old.GetMergePath(Find(old, "c.txt"));
+        File.WriteAllText(merged, "both");
+        old.TakeMerged(Find(old, "c.txt"), merged);
+        Assert.True(old.HasDecisions);
+        Write("right", "b.txt", "changed", 60);
+
+        var session = await Open();
+        Assert.Same(Find(session, "a.txt"), session.FindSame(Find(old, "a.txt")));
+        Assert.Null(session.FindSame(Find(old, "b.txt")));
+        session.Restore(old);
+        old.Dispose();
+        Assert.Equal(
+            [FolderMergeChoice.Right, FolderMergeChoice.Open, FolderMergeChoice.Merged, FolderMergeChoice.Base], session.Root.Children.Select(file => file.Choice));
+        Assert.Equal(1, session.Root.OpenCount);
+        Assert.True(session.CanReset(session.Root));
+        Assert.False(session.CanReset(Find(session, "b.txt")));
+        session.TakeForOpen(FolderMergeChoice.Left);
+        await WriteResult(session);
+        Assert.Equal("a.txt=right|b.txt=left|c.txt=both|d.txt=base", Read("result"));
+        session.Dispose();
+        Assert.False(File.Exists(merged));
+    }
+
+    [Fact]
+    public async Task Shows_only_what_the_user_wants_to_see()
+    {
+        Write("changed/deep/file.txt", "left", "base", "base");
+        Write("conflict/file.txt", "left", "base", "right");
+        Write("same/file.txt", "same", "same", "same");
+        Directory.CreateDirectory(Path.Combine(GetFolder("left"), "new"));
+        Write("mine.txt", "left", null, null);
+        using var session = await Open();
+        var browser = new FolderMergeBrowser(session);
+
+        Assert.Equal("changed conflict new mine.txt", Rows());
+        browser.SetExpanded(Find(session, "changed"), true);
+        Assert.Equal("changed -deep conflict new mine.txt", Rows());
+        Assert.True(browser.Reveal(Find(session, "conflict/file.txt")));
+        Assert.False(browser.Reveal(Find(session, "conflict/file.txt")) || browser.Reveal(Find(session, "mine.txt")));
+        browser.ExpandAll();
+        Assert.Equal("changed -deep --file.txt conflict -file.txt new mine.txt", Rows());
+        Assert.False(browser.CanExpand(Find(session, "new")) || browser.CanExpand(Find(session, "same")));
+
+        browser.Filter = FolderMergeFilter.Conflicts;
+        Assert.Equal("conflict -file.txt", Rows());
+        session.Take([session.Root], FolderMergeChoice.Left);
+        Assert.Equal("conflict -file.txt", Rows());
+        browser.Filter = FolderMergeFilter.All;
+        Assert.Equal("changed -deep --file.txt conflict -file.txt new same mine.txt", Rows());
+
+        // The first folder with its row fits, and the others do not.
+        browser.ExpandAll(1);
+        Assert.Equal("changed -deep conflict new same mine.txt", Rows());
+        var again = new FolderMergeBrowser(session) { Filter = FolderMergeFilter.All };
+        again.Restore(browser);
+        Assert.Equal(browser.GetRows(session.Root), again.GetRows(session.Root));
+        browser.CollapseAll();
+        Assert.Equal("changed conflict new same mine.txt", Rows());
+        Assert.Equal((3, 3, 1), (session.Root.ChangeCount, session.Root.LeftCount, session.Root.RightCount));
+
+        string Rows() => string.Join(" ", browser.GetRows(session.Root).Select(row => new string('-', row.Depth) + row.Item.Name));
+    }
+
+    [Fact]
     public async Task Reports_how_far_it_is()
     {
         for (int i = 0; i < 30; i++) Write($"{i}.txt", Lines.Replace("two", "TWO"), Lines, Lines.Replace("six", "SIX"));

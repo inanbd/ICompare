@@ -33,6 +33,9 @@ public enum TabKind
     /// <summary>Two versions of a file and the base they started from.</summary>
     Merge,
 
+    /// <summary>Two versions of a folder and the base they started from.</summary>
+    FolderMerge,
+
     /// <summary>The page of a new tab, where the user chooses one of the others.</summary>
     Home,
 }
@@ -47,6 +50,9 @@ public interface ITabs
 
     /// <summary>Shows two files as text in a new tab, with the cursor at a place in one of them.</summary>
     void Open(string left, string right, CompareSide side, TextPosition place);
+
+    /// <summary>Merges a file that belongs to a folder merge in a tab of its own, or shows that tab again.</summary>
+    void Merge(FolderMergePart part);
 
     /// <summary>Lists a comparison on the start page.</summary>
     void Remember(HistoryEntry comparison);
@@ -142,7 +148,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     ];
 
     /// <summary>The kind of tab, without the difference between ways to show files.</summary>
-    public TabKind StartKind => Kind is TabKind.Folders or TabKind.Merge or TabKind.Home ? Kind : TabKind.Text;
+    public TabKind StartKind => Kind is TabKind.Folders or TabKind.Merge or TabKind.FolderMerge or TabKind.Home ? Kind : TabKind.Text;
 
     /// <summary>True if the user wants this kind of tab, whatever the files contain.</summary>
     public bool IsKindChosen { get; init; }
@@ -167,6 +173,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     {
         TabKind.Folders => "Compare two folders",
         TabKind.Merge => "Merge two versions of a file",
+        TabKind.FolderMerge => "Merge two versions of a folder",
         TabKind.Table => "Compare two tables",
         TabKind.Image => "Compare two pictures",
         TabKind.Document => "Compare two documents",
@@ -250,7 +257,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     internal static string Describe(TabKind kind, string leftPath, string rightPath, string output)
     {
         string left = GetFileName(leftPath), right = GetFileName(rightPath);
-        if (kind == TabKind.Merge) return $"Merge: {(output.Length > 0 ? GetFileName(output) : leftPath.Length > 0 ? left : right)}";
+        if (kind is TabKind.Merge or TabKind.FolderMerge) return $"Merge: {(output.Length > 0 ? GetFileName(output) : leftPath.Length > 0 ? left : right)}";
         return left == right ? left : $"{left} ↔ {right}";
     }
 
@@ -298,7 +305,7 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         ShowNotice($"Saved as “{saved.Name}”");
     }
 
-    protected bool CanSaveComparison() => LeftPath.Length > 0 && RightPath.Length > 0 && !NoFile.Is(LeftPath) && !NoFile.Is(RightPath);
+    protected virtual bool CanSaveComparison() => LeftPath.Length > 0 && RightPath.Length > 0 && !NoFile.Is(LeftPath) && !NoFile.Is(RightPath);
 
     /// <summary>Checks again which commands are possible.</summary>
     protected virtual void UpdateCommands()
@@ -348,13 +355,13 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     }
 
     private string? Pick(string current, string other) =>
-        Kind == TabKind.Folders || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(GetPathOnDisk(current));
+        Kind is TabKind.Folders or TabKind.FolderMerge || (StartKind == TabKind.Text && Directory.Exists(CleanPath(other))) ? dialogs.PickFolder(current) : dialogs.PickFile(GetPathOnDisk(current));
 
     // Comparing again must be possible while files are still being read in the background.
     [RelayCommand(CanExecute = nameof(CanCompare), AllowConcurrentExecutions = true)]
     private async Task CompareAsync()
     {
-        if (!await ConfirmCloseAsync()) return;
+        if (!await ConfirmReplaceAsync()) return;
         string left = CleanPath(LeftPath), right = CleanPath(RightPath);
 
         // Asking a network drive that is gone can take seconds, and so can unpacking files from an archive to look at them.
@@ -364,6 +371,9 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
         else if (tabs.Replace(this, kind) is { } other) await other.CompareCommand.ExecuteAsync(null);
     }
 
+    /// <summary>Offers to save changes before something else is shown. Returns false if it should stay.</summary>
+    protected virtual Task<bool> ConfirmReplaceAsync() => ConfirmCloseAsync();
+
     /// <summary>True if there is a file, or if it is known that there is none.</summary>
     protected static bool IsFile(string path, CancellationToken cancellationToken = default) => NoFile.Is(path) || AnyPath.IsFile(path, cancellationToken);
 
@@ -372,17 +382,20 @@ public abstract partial class ComparisonViewModel(IDialogs dialogs, ITabs tabs) 
     private TabKind FindKind(string left, string right, CancellationToken cancellationToken)
     {
         bool leftIsFolder = AnyPath.IsFolder(left, cancellationToken), rightIsFolder = AnyPath.IsFolder(right, cancellationToken);
-        if (Kind == TabKind.Merge) return leftIsFolder || rightIsFolder ? throw new NotSupportedException("Only files can be merged.") : Kind;
-        if (leftIsFolder && rightIsFolder) return TabKind.Folders;
+        bool isMerge = this is IMergeTab;
+        var folders = isMerge ? TabKind.FolderMerge : TabKind.Folders;
+        if (leftIsFolder && rightIsFolder) return folders;
         if (leftIsFolder || rightIsFolder)
         {
             string file = leftIsFolder ? right : left;
-            if (!AnyPath.IsFile(file, cancellationToken) || AnyPath.IsArchive(file, cancellationToken)) return TabKind.Folders;
+            if (!AnyPath.IsFile(file, cancellationToken) || AnyPath.IsArchive(file, cancellationToken)) return folders;
             throw new NotSupportedException("Choose two files or two folders, not one of each. Only archives and snapshots can be compared with a folder.");
         }
 
         // Without a file, trying to open it tells what is wrong.
-        if (IsKindChosen || !IsFile(left, cancellationToken) || !IsFile(right, cancellationToken)) return Kind;
+        if (isMerge && IsFile(left, cancellationToken) && IsFile(right, cancellationToken))
+            return AnyPath.IsArchive(left, cancellationToken) && AnyPath.IsArchive(right, cancellationToken) ? TabKind.FolderMerge : TabKind.Merge;
+        if (isMerge || IsKindChosen || !IsFile(left, cancellationToken) || !IsFile(right, cancellationToken)) return Kind;
         return FileKinds.Detect(left, right, cancellationToken) switch
         {
             FileKind.Image => TabKind.Image,

@@ -193,6 +193,21 @@ either; ICompare then remembers the date of everything that it has uploaded itse
 - Undo and redo, find and replace, and all file sizes and encodings as in text comparisons
 - A result with open conflicts can be saved too, with the same conflict markers that Git uses
 
+### Folder merge
+
+- Two versions of a whole folder and the one they started from in one list, with what each side has added, changed or
+  deleted, and what will be in the result. Folders, ZIP and 7z archives and folders on servers work together
+- What only one side has changed is taken, and texts that both sides have changed in different places are merged line by
+  line. Only the rest is left for you
+- Take the left, base or right version of a file or of a whole folder. A double click merges a file line by line in a tab
+  of its own, or shows what was changed. The colours mean the same as in a merge of one file
+- Nothing is written before you have seen what will be copied and deleted. The result can go to a new folder or replace
+  one of the versions, files in it that none of the versions knows stay there, and it can be undone for seven days
+- Reading the folders again keeps what you have decided, except for files that have been changed meanwhile
+
+Without the base, you decide about every file that differs. The base can also be a snapshot; files are not merged line by
+line then, because their old contents are not known. `ICompare.exe --merge left base right result` opens folders too.
+
 ### Automatic synchronising
 
 - *Synchronise automatically…* in the *Synchronise* menu of two folders: a nightly backup, an upload every hour, or on

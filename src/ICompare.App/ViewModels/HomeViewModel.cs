@@ -74,6 +74,7 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
     public static IReadOnlyList<StartChoice> MainChoices { get; } =
     [
         new("Folder compare", "What differs in two folders", "\uE8B7", TabKind.Folders),
+        new("Folder merge", "Two versions and their base", "\uE81E", TabKind.FolderMerge),
         new("Folder sync", "Make two folders the same", "\uE895", TabKind.Folders, StartStep.Synchronize),
         new("Text compare", "Two files side by side", "\uE8A5", TabKind.Text),
         new("Text merge", "Two versions and their base", "\uEA3C", TabKind.Merge),
@@ -193,7 +194,7 @@ public sealed partial class HomeViewModel(IDialogs dialogs, ITabs tabs, History 
     {
         if (Tabs.Replace(this, item.Kind, item.Entry.IsKindChosen) is not { } tab) return null;
         (tab.LeftPath, tab.RightPath) = (item.Entry.Left, item.Entry.Right);
-        if (tab is MergeViewModel merge) (merge.BasePath, merge.OutputPath) = (item.Entry.Base, item.Entry.Output);
+        if (tab is IMergeTab merge) (merge.BasePath, merge.OutputPath) = (item.Entry.Base, item.Entry.Output);
         if (item.Saved is not null) tab.Use(item.Saved);
         return tab;
     }

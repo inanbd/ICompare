@@ -5,9 +5,11 @@ using ICompare.Core.Folders;
 
 namespace ICompare.App.ViewModels;
 
-/// <summary>Taking back what was done with files, and doing it again.</summary>
-public sealed partial class FolderCompareViewModel
+/// <summary>What tabs with folders have in common: taking back what was done with files, and doing it again.</summary>
+public abstract partial class FolderTabViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin, UndoStore undoStore) : ComparisonViewModel(dialogs, tabs)
 {
+    private const int MaxListedProblems = 10;
+
     /// <summary>What Ctrl+Z takes back, or null if there is nothing.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UndoText))]
@@ -24,7 +26,14 @@ public sealed partial class FolderCompareViewModel
 
     public string RedoText => Describe("Redo", LastUndone, "Ctrl+Y");
 
-    private bool CanChangeFiles => !IsBusy && !IsComparing && HasSession;
+    protected IRecycleBin RecycleBin => recycleBin;
+
+    protected UndoStore UndoStore => undoStore;
+
+    /// <summary>The two folders that actions are remembered for, or null as long as there are none.</summary>
+    protected abstract (string Left, string Right)? Folders { get; }
+
+    protected virtual bool CanChangeFiles => !IsBusy && HasSession;
 
     private bool CanUndo => CanChangeFiles && LastAction is not null;
 
@@ -63,14 +72,13 @@ public sealed partial class FolderCompareViewModel
 
     private async Task UndoAsync(UndoEntry entry, bool isRedo)
     {
-        var session = Browser!.Session;
         UndoResult? result = null;
         await RunAsync(async (progress, cancellationToken) =>
         {
             result = isRedo
                 ? await undoStore.RedoAsync(entry, recycleBin, progress, cancellationToken)
                 : await undoStore.UndoAsync(entry, recycleBin, progress, cancellationToken);
-            await session.RescanPathsAsync(result.Paths, CancellationToken.None);
+            await RescanAsync(result.Paths);
         });
         FindLastAction();
         if (result is null) return;
@@ -79,19 +87,25 @@ public sealed partial class FolderCompareViewModel
             : result.Problems.Count > 0 ? $"{done} as far as possible"
             : $"{done}: {entry.Title}";
         Report(summary, result.Problems);
-        await CompareAgainAsync();
+        await UpdateAsync();
     }
+
+    /// <summary>Looks again at files and folders that were changed from here.</summary>
+    protected virtual Task RescanAsync(IReadOnlyList<string> paths) => Task.CompletedTask;
+
+    /// <summary>Compares what has been read again.</summary>
+    protected virtual Task UpdateAsync() => Task.CompletedTask;
 
     /// <summary>Does something that can be undone later.</summary>
     /// <param name="folder">Where files go if it is not one of the two sides.</param>
     /// <exception cref="IOException">It cannot be written down, so nothing was done.</exception>
-    private async Task<T> RecordAsync<T>(string title, Func<UndoRecorder, Task<T>> action, string? folder = null)
+    protected async Task<T> RecordAsync<T>(string title, Func<UndoRecorder, Task<T>> action, string? folder = null)
     {
-        var root = Browser!.Session.Root;
+        var (left, right) = Folders!.Value;
         await Task.Run(undoStore.RemoveOld);
         try
         {
-            using var undo = undoStore.Begin(title, root.LeftName!, root.RightName!, folder);
+            using var undo = undoStore.Begin(title, left, right, folder);
             return await action(undo);
         }
         finally
@@ -100,7 +114,32 @@ public sealed partial class FolderCompareViewModel
         }
     }
 
-    private void FindLastAction() => (LastAction, LastUndone) = Browser is { Session.Root: var root }
-        ? (undoStore.FindLast(root.LeftName!, root.RightName!), undoStore.FindRedo(root.LeftName!, root.RightName!))
-        : (null, null);
+    protected void FindLastAction() =>
+        (LastAction, LastUndone) = Folders is var (left, right) ? (undoStore.FindLast(left, right), undoStore.FindRedo(left, right)) : (null, null);
+
+    protected void Report(PlanResult result)
+    {
+        var done = new List<string>();
+        if (result.Moved > 0) done.Add($"{FolderTexts.Count(result.Moved, "file")} moved");
+        if (result.Copied > 0) done.Add($"{FolderTexts.Count(result.Copied, "file")} copied");
+        if (result.Deleted > 0) done.Add($"{FolderTexts.Count(result.Deleted, "file")} deleted");
+        Report((result.WasCancelled ? "Stopped. " : "") + (done.Count == 0 ? "Done" : string.Join(", ", done)), result.Problems);
+    }
+
+    /// <summary>Tells what was done, and shows the first problems.</summary>
+    protected void Report(string summary, IReadOnlyList<PlanProblem> problems)
+    {
+        ShowNotice(summary);
+        if (problems.Count == 0) return;
+
+        var lines = problems.Take(MaxListedProblems).Select(problem => problem.Path.Length == 0 ? problem.Message : $"{problem.Path}\n{problem.Message}");
+        string more = problems.Count > MaxListedProblems ? $"\n\n…and {problems.Count - MaxListedProblems:N0} more." : "";
+        Dialogs.ShowError($"{summary}. {FolderTexts.Count(problems.Count, "problem")}:\n\n{string.Join("\n\n", lines)}{more}");
+    }
+
+    protected override void UpdateCommands()
+    {
+        base.UpdateCommands();
+        foreach (var command in new IRelayCommand[] { UndoCommand, RedoCommand, ShowUndoHistoryCommand }) command.NotifyCanExecuteChanged();
+    }
 }

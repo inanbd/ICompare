@@ -19,20 +19,24 @@ public sealed class FolderMergeSession : IDisposable
 
     private readonly MergeSources _sources;
     private readonly FolderCompareOptions _options;
-    private readonly DirectoryInfo _merged;
+
+    // Where merged files are until the result is written. Files that were merged before the folders were read again stay where they are.
+    private readonly List<DirectoryInfo> _merged = [Directory.CreateTempSubdirectory("icompare-merge-")];
     private int _mergedCount;
 
-    private FolderMergeSession(FolderMergeItem root, MergeSources sources, FolderCompareOptions options)
-    {
-        (Root, _sources, _options) = (root, sources, options);
-        _merged = Directory.CreateTempSubdirectory("icompare-merge-");
-    }
+    private FolderMergeSession(FolderMergeItem root, MergeSources sources, FolderCompareOptions options) => (Root, _sources, _options) = (root, sources, options);
 
     /// <summary>Raised after a decision.</summary>
     public event EventHandler? Changed;
 
     /// <summary>The merged folders themselves.</summary>
     public FolderMergeItem Root { get; }
+
+    /// <summary>True if <see cref="Reset"/> would change something.</summary>
+    public bool CanReset(FolderMergeItem item) => GetFiles([item]).Any(IsDecided);
+
+    /// <summary>True if the user has decided anything that was not clear, or in another way than it was found.</summary>
+    public bool HasDecisions => Root.Enumerate().Any(IsDecided);
 
     /// <summary>True if there is a base, and it is more than a snapshot. Only then it can be chosen, and texts can be merged.</summary>
     public bool HasBase => _sources.BaseAsRight is not NoFolder && _sources.BaseAsRight.CanOpen;
@@ -42,7 +46,7 @@ public sealed class FolderMergeSession : IDisposable
     /// sides changed in different places are merged. The rest are conflicts.
     /// </summary>
     /// <param name="left">A folder or an archive, or a folder in an archive or on a server.</param>
-    /// <param name="basis">Where both versions started from, which can also be a snapshot. Without one (<see cref="NoFile"/>), every difference is a conflict.</param>
+    /// <param name="basis">Where both versions started from, which can also be a snapshot. Without one (<see cref="NoFile"/>), every file with two versions is a conflict.</param>
     /// <param name="found">Receives the number of items found so far.</param>
     /// <param name="progress">Receives the finished part, once everything has been found.</param>
     /// <exception cref="NotSupportedException">One of the versions is a snapshot, which has no contents.</exception>
@@ -84,6 +88,9 @@ public sealed class FolderMergeSession : IDisposable
         OnChanged();
     }
 
+    /// <summary>Decides about all conflicts that are still open.</summary>
+    public void TakeForOpen(FolderMergeChoice choice) => Take([.. Root.Enumerate().Where(item => item.IsOpen)], choice);
+
     /// <summary>Takes back what the user decided.</summary>
     public void Reset(IEnumerable<FolderMergeItem> items)
     {
@@ -96,6 +103,32 @@ public sealed class FolderMergeSession : IDisposable
         OnChanged();
     }
 
+    /// <summary>
+    /// Takes over what the user decided before the same folders were read again. Files that have been changed since then
+    /// have to be decided anew. The old session cannot be used any more.
+    /// </summary>
+    public void Restore(FolderMergeSession old)
+    {
+        _merged.AddRange(old._merged);
+        old._merged.Clear();
+        var decided = old.Root.Enumerate().Where(IsDecided).ToDictionary(item => item.GetRelativePath());
+        foreach (var file in GetFiles([Root]))
+        {
+            if (!decided.TryGetValue(file.GetRelativePath(), out var before) || !AreSame(file, before)) continue;
+            if (before.MergedPath is not null) (file.MergedPath, file.IsMergedByUser) = (before.MergedPath, before.IsMergedByUser);
+            if (IsPossible(file, before.Choice)) file.Choice = before.Choice;
+        }
+
+        OnChanged();
+    }
+
+    /// <summary>The same file as in an earlier session, or null if it is gone or one of its versions has been changed since then.</summary>
+    public FolderMergeItem? FindSame(FolderMergeItem old)
+    {
+        string path = old.GetRelativePath();
+        return Root.Enumerate().FirstOrDefault(item => ReferenceEquals(item, old) || (item.GetRelativePath() == path && AreSame(item, old)));
+    }
+
     /// <summary>True if the lines of a file can be merged: it is in both versions, and each has another one.</summary>
     public bool CanMerge(FolderMergeItem item) =>
         !item.IsFolder && !item.IsLink && item.Problem is null && item.Kind == MergeKind.Conflict && item.Exists(CompareSide.Left) && item.Exists(CompareSide.Right)
@@ -104,7 +137,7 @@ public sealed class FolderMergeSession : IDisposable
     /// <summary>A place for the result if the user merges a file. It has the name of the file, but is not in the merged folder yet.</summary>
     public string GetMergePath(FolderMergeItem item)
     {
-        string folder = Path.Combine(_merged.FullName, (++_mergedCount).ToString(CultureInfo.InvariantCulture));
+        string folder = Path.Combine(_merged[0].FullName, (++_mergedCount).ToString(CultureInfo.InvariantCulture));
         Directory.CreateDirectory(folder);
 
         // A server may allow names that Windows does not.
@@ -167,18 +200,28 @@ public sealed class FolderMergeSession : IDisposable
 
     public void Dispose()
     {
-        try
+        foreach (var folder in _merged)
         {
-            _merged.Delete(recursive: true);
+            try
+            {
+                folder.Delete(recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Windows tidies up the folder for temporary files too.
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // Windows tidies up the folder for temporary files too.
-        }
+
+        _merged.Clear();
     }
 
     private static IEnumerable<FolderMergeItem> GetFiles(IEnumerable<FolderMergeItem> items) =>
         items.SelectMany(item => item.IsFolder ? item.Enumerate() : [item]).Where(item => !item.IsFolder && item.Kind != MergeKind.Unchanged && item.Problem is null);
+
+    private static bool AreSame(FolderMergeItem one, FolderMergeItem other) => new[] { CompareSide.Left, CompareSide.Base, CompareSide.Right }
+        .All(side => one.GetName(side) == other.GetName(side) && one.GetDetails(side).GetStamp() == other.GetDetails(side).GetStamp());
+
+    private static bool IsDecided(FolderMergeItem item) => !item.IsFolder && item.Problem is null && (item.Choice != item.Suggestion || item.IsMergedByUser);
 
     private bool IsPossible(FolderMergeItem file, FolderMergeChoice choice) => choice switch
     {

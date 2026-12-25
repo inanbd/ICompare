@@ -13,10 +13,10 @@ using ICompare.Core.Text;
 namespace ICompare.App.ViewModels;
 
 /// <summary>One tab that compares two folders or archives.</summary>
-public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin, UndoStore undoStore, SettingsFile settings) : ComparisonViewModel(dialogs, tabs)
+public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs, IRecycleBin recycleBin, UndoStore undoStore, SettingsFile settings)
+    : FolderTabViewModel(dialogs, tabs, recycleBin, undoStore)
 {
     private const int MaxRowsToOpen = 2000;
-    private const int MaxListedProblems = 10;
 
     // What was opened from here may have been changed since.
     private readonly HashSet<FolderItem> _opened = [];
@@ -150,6 +150,10 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         _ => "",
     };
 
+    protected override (string Left, string Right)? Folders => Browser is { Session.Root: var root } ? (root.LeftName!, root.RightName!) : null;
+
+    protected override bool CanChangeFiles => base.CanChangeFiles && !IsComparing;
+
     private bool HasSelection => !IsBusy && !IsComparing && Browser is { SelectedCount: > 0 };
 
     /// <summary>True if the selected items can be copied to a side, which must not be the one that they are on. Archives can only be read.</summary>
@@ -177,6 +181,8 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         if (Browser is not { } browser || IsBusy || IsComparing || _opened.Count == 0) return;
         await RunAsync((_, cancellationToken) => browser.Session.RefreshAsync([.. _opened], cancellationToken));
     }
+
+    protected override Task RescanAsync(IReadOnlyList<string> paths) => Browser!.Session.RescanPathsAsync(paths, CancellationToken.None);
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
@@ -225,7 +231,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
 
         await CompareContentsAsync(opened);
         if (isFirst && opened == Browser && opened is { SelectedCount: 0, CurrentRow: 0 }) opened.ExpandDifferences(MaxRowsToOpen);
-        if (opened == Browser && !IsComparing) await CompareAgainAsync();
+        if (opened == Browser && !IsComparing) await UpdateAsync();
         if (!OffersSynchronizing || opened != Browser || IsComparing || IsBusy) return;
         OffersSynchronizing = false;
         SynchronizingOffered?.Invoke(this, EventArgs.Empty);
@@ -332,7 +338,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private void Stop() => _comparing?.Cancel();
 
     [RelayCommand]
-    private Task ApplyFilterAsync() => CompareAgainAsync();
+    private Task ApplyFilterAsync() => UpdateAsync();
 
     /// <summary>Lets the user choose files by name, size and date.</summary>
     [RelayCommand]
@@ -341,7 +347,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         var question = new FilterViewModel(Filter, Details);
         if (!Dialogs.Ask(question)) return Task.CompletedTask;
         (Filter, Details) = (question.Names.Trim(), question.GetDetails());
-        return CompareAgainAsync();
+        return UpdateAsync();
     }
 
     /// <summary>Compares files of all sizes and dates again.</summary>
@@ -349,10 +355,10 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
     private Task ClearDetailsAsync()
     {
         Details = DetailFilter.None;
-        return CompareAgainAsync();
+        return UpdateAsync();
     }
 
-    partial void OnModeChanged(FolderCompareMode value) => _ = CompareAgainAsync();
+    partial void OnModeChanged(FolderCompareMode value) => _ = UpdateAsync();
 
     /// <summary>Shows only some of the items.</summary>
     [RelayCommand]
@@ -364,7 +370,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         if (Browser is not null) Browser.Filter = value;
     }
 
-    private async Task CompareAgainAsync()
+    protected override async Task UpdateAsync()
     {
         // While something is running, the end of it picks up the latest options.
         if (IsBusy || Browser is not { Session: var session }) return;
@@ -508,7 +514,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             if (session.IsOverlapping) throw new InvalidOperationException("One of these folders is inside the other one, so files cannot be copied or deleted here.");
             var plan = create();
             int hidden = plan.Actions.Where(step => step.Kind != FileActionKind.CreateFolder).Sum(step => CountHidden([step.Item], step.Kind == FileActionKind.Delete ? step.Target : null));
-            return Task.FromResult(new PlanJob(plan, (progress, token, undo) => session.RunAsync(plan, recycleBin, progress, token, undo), hidden));
+            return Task.FromResult(new PlanJob(plan, (progress, token, undo) => session.RunAsync(plan, RecycleBin, progress, token, undo), hidden));
         });
     }
 
@@ -533,7 +539,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
             }
 
             progress.IsWaitingForUser = true;
-            var preview = new PlanPreview(title, action, plan, side => recycleBin.IsAvailable(session.Root.GetPath(side)), job.Hidden, job.Folder, undoStore);
+            var preview = new PlanPreview(title, action, plan, side => RecycleBin.IsAvailable(session.Root.GetPath(side)), job.Hidden, job.Folder, UndoStore);
             bool isConfirmed = Dialogs.ConfirmPlan(preview);
             progress.IsWaitingForUser = false;
             if (!isConfirmed) return;
@@ -543,27 +549,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         });
 
         if (result is not null) Report(result);
-        await CompareAgainAsync();
-    }
-
-    private void Report(PlanResult result)
-    {
-        var done = new List<string>();
-        if (result.Moved > 0) done.Add($"{FolderTexts.Count(result.Moved, "file")} moved");
-        if (result.Copied > 0) done.Add($"{FolderTexts.Count(result.Copied, "file")} copied");
-        if (result.Deleted > 0) done.Add($"{FolderTexts.Count(result.Deleted, "file")} deleted");
-        Report((result.WasCancelled ? "Stopped. " : "") + (done.Count == 0 ? "Done" : string.Join(", ", done)), result.Problems);
-    }
-
-    /// <summary>Tells what was done, and shows the first problems.</summary>
-    private void Report(string summary, IReadOnlyList<PlanProblem> problems)
-    {
-        ShowNotice(summary);
-        if (problems.Count == 0) return;
-
-        var lines = problems.Take(MaxListedProblems).Select(problem => problem.Path.Length == 0 ? problem.Message : $"{problem.Path}\n{problem.Message}");
-        string more = problems.Count > MaxListedProblems ? $"\n\n…and {problems.Count - MaxListedProblems:N0} more." : "";
-        Dialogs.ShowError($"{summary}. {FolderTexts.Count(problems.Count, "problem")}:\n\n{string.Join("\n\n", lines)}{more}");
+        await UpdateAsync();
     }
 
     protected override void UpdateCommands()
@@ -572,7 +558,7 @@ public sealed partial class FolderCompareViewModel(IDialogs dialogs, ITabs tabs,
         foreach (var command in new IRelayCommand[]
         {
             NextCommand, PreviousCommand, CopyToLeftCommand, CopyToRightCommand, DeleteCommand, SynchronizeCommand, AutomateCommand, TakeSnapshotCommand,
-            ShowInExplorerCommand, UndoCommand, RedoCommand, ShowUndoHistoryCommand,
+            ShowInExplorerCommand,
         })
         {
             command.NotifyCanExecuteChanged();

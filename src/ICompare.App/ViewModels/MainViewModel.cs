@@ -33,7 +33,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
     private readonly ConditionalWeakTable<ComparisonViewModel, ComparisonViewModel> _openers = [];
 
     // The merge that the program was started for, and where its result belongs.
-    private (MergeViewModel Tab, string Output)? _requestedMerge;
+    private (IMergeTab Tab, string Output)? _requestedMerge;
 
     // The tab that waits for a second item, and since when.
     private (ComparisonViewModel Tab, string Path, long Time)? _added;
@@ -130,12 +130,27 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         if (tab.CompareCommand.CanExecute(null)) tab.CompareCommand.Execute(null);
     }
 
+    public void Merge(FolderMergePart part)
+    {
+        if (Tabs.OfType<MergeViewModel>().FirstOrDefault(other => other.Part?.IsSame(part) == true) is { } open)
+        {
+            SelectedTab = open;
+            return;
+        }
+
+        var tab = (MergeViewModel)CreateTab(TabKind.Merge);
+        (tab.LeftPath, tab.BasePath, tab.RightPath) = (part.GetPath(CompareSide.Left), part.GetPath(CompareSide.Base), part.GetPath(CompareSide.Right));
+        (tab.OutputPath, tab.Part, tab.IsRemembered) = (part.Output, part, false);
+        Insert(tab);
+        tab.CompareCommand.Execute(null);
+    }
+
     /// <summary>Starts a comparison in the current tab if it is empty, or else in a new one.</summary>
     public void Open(string left, string right, bool isRemembered = true, TabKind? kind = null)
     {
         if (kind is { } chosen) Insert(CreateTab(chosen, isChosen: true));
         else if (SelectedTab is HomeViewModel home) Replace(home, TabKind.Text);
-        else if (SelectedTab is not { IsEmpty: true, Kind: not TabKind.Merge }) Insert(CreateTab(TabKind.Text));
+        else if (SelectedTab is not { IsEmpty: true } or IMergeTab) Insert(CreateTab(TabKind.Text));
         SelectedTab!.IsRemembered = isRemembered;
         SelectedTab.LeftPath = left;
         SelectedTab.RightPath = right;
@@ -206,6 +221,13 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         var other = CreateTab(kind, isChosen);
         other.IsRemembered = tab.IsRemembered;
         if (kind != TabKind.Home) (other.LeftPath, other.RightPath, other.Saved) = (tab.LeftPath, tab.RightPath, tab.Saved);
+        if (tab is IMergeTab merge && other is IMergeTab otherMerge)
+        {
+            // Whether files or folders are merged is found out later than what the user or Git wants.
+            (otherMerge.BasePath, otherMerge.OutputPath) = (merge.BasePath, merge.OutputPath);
+            if (_requestedMerge is { } requested && requested.Tab == merge) _requestedMerge = (otherMerge, requested.Output);
+        }
+
         bool wasSelected = SelectedTab == tab;
         if (_openers.TryGetValue(tab, out var opener)) _openers.Add(other, opener);
         Tabs[index] = other;
@@ -223,6 +245,7 @@ public sealed partial class MainViewModel : ObservableObject, ITabs
         TabKind.Home => new HomeViewModel(_dialogs, this, _history, _saved),
         TabKind.Folders => new FolderCompareViewModel(_dialogs, this, _recycleBin, _undo, _settings) { IsKindChosen = isChosen },
         TabKind.Merge => new MergeViewModel(_dialogs, this, _settings),
+        TabKind.FolderMerge => new FolderMergeViewModel(_dialogs, this, _recycleBin, _undo),
         TabKind.Hex => new HexCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         TabKind.Image => new ImageCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
         TabKind.Table => new TableCompareViewModel(_dialogs, this) { IsKindChosen = isChosen },
