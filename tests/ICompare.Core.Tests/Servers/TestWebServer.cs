@@ -19,7 +19,7 @@ internal abstract class TestWebServer : IDisposable
     protected TestWebServer(X509Certificate2? certificate, int port = 0)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.Logging.ClearProviders();
+        builder.Logging.ClearProviders().AddProvider(Log).SetMinimumLevel(LogLevel.Debug);
         builder.WebHost.UseKestrelHttpsConfiguration().ConfigureKestrel(options =>
         {
             options.Limits.MaxRequestBodySize = null;
@@ -38,6 +38,9 @@ internal abstract class TestWebServer : IDisposable
     public int Port { get; }
 
     protected bool IsEncrypted { get; }
+
+    /// <summary>What the server itself says, for example why it has closed a connection.</summary>
+    public TestLog Log { get; } = new();
 
     /// <summary>Gets every request first. Returns true if it has answered.</summary>
     public Func<HttpContext, bool>? Intercept { get; set; }
@@ -81,6 +84,38 @@ internal abstract class TestWebServer : IDisposable
     }
 
     protected abstract void Answer(HttpContext context, string path);
+
+    /// <summary>Keeps the last lines, with the time and how busy this computer was.</summary>
+    public sealed class TestLog : ILoggerProvider, ILogger
+    {
+        private readonly Queue<string> _lines = [];
+
+        public override string ToString()
+        {
+            lock (_lines) return string.Join('\n', _lines);
+        }
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Debug;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            string line = $"{DateTime.UtcNow:mm:ss.fff} {formatter(state, exception)}{(exception is null ? "" : $" ({exception.GetType().Name}: {exception.Message})")}"
+                + $" [{ThreadPool.ThreadCount} threads, {ThreadPool.PendingWorkItemCount} waiting]";
+            lock (_lines)
+            {
+                _lines.Enqueue(line);
+                if (_lines.Count > 150) _lines.Dequeue();
+            }
+        }
+
+        public void Dispose()
+        {
+        }
+    }
 
     private Task Serve(HttpContext context) => Task.Run(() =>
     {

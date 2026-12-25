@@ -1,0 +1,37 @@
+name: Repeat a test
+
+# Finds out why a test fails only sometimes: runs it on several computers at the same time.
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: Which tests, for example DisplayName~WebDAV. Empty for all.
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Test the engine
+        run: dotnet test tests/ICompare.Core.Tests -c Release --blame-hang-timeout 90s --blame-hang-dump-type none --logger "console;verbosity=normal" --filter "$env:FILTER"
+        env:
+          FILTER: ${{ inputs.filter }}
+          ICOMPARE_TEST_SHARES: "1"

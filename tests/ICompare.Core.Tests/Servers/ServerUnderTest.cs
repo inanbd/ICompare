@@ -46,6 +46,7 @@ internal sealed class ServerUnderTest : IDisposable
     {
         get
         {
+            if (_own is TestWebServer server) return server.Log.ToString();
             lock (_output) return string.Join('\n', _output.TakeLast(40));
         }
     }
