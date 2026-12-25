@@ -14,6 +14,9 @@ namespace ICompare.Core.Tests.Servers;
 /// <summary>A web server on this computer that runs as long as a test.</summary>
 internal abstract class TestWebServer : IDisposable
 {
+    /// <summary>Not "localhost": Windows would try the IPv6 address first, and wait two seconds each time because nobody listens there.</summary>
+    public const string Host = "127.0.0.1";
+
     private readonly WebApplication _application;
 
     protected TestWebServer(X509Certificate2? certificate, int port = 0)
@@ -50,8 +53,6 @@ internal abstract class TestWebServer : IDisposable
 
     /// <summary>All requests that arrived, like "GET /a b?c=d".</summary>
     public List<string> Requests { get; } = [];
-
-    protected string Host => IsEncrypted ? "localhost" : "127.0.0.1";
 
     public abstract ServerAddress Address { get; }
 

@@ -241,6 +241,29 @@ public sealed class WebDavTests : IDisposable
     }
 
     [Fact]
+    public void Works_with_a_server_that_hangs_up_after_every_answer()
+    {
+        using var server = new TestDavServer();
+        var connection = ServerPool.Connect(server.Address, true, default);
+        for (int i = 0; i < 60; i++) server.Files.Write($"/{i}.txt", "text");
+
+        // It does not tell this before, so the next request comes too late. With many threads, that can happen to one of them every time.
+        var used = new HashSet<string>();
+        server.Intercept = context =>
+        {
+            lock (used)
+            {
+                if (used.Add(context.Connection.Id)) return false;
+            }
+
+            context.Abort();
+            return true;
+        };
+        WorkQueue.ForEach(Enumerable.Range(0, 60), 12, i => connection.DeleteFile($"/{i}.txt", default), default);
+        Assert.Empty(server.Files.Read());
+    }
+
+    [Fact]
     public void A_busy_server_gets_some_time()
     {
         using var server = new TestDavServer();

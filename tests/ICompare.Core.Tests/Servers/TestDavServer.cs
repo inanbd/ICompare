@@ -67,7 +67,8 @@ internal sealed class TestDavServer(TestDavServer.Kind style = TestDavServer.Kin
         lock (Files) answer = Handle(context, method, path, body); // Nobody else should have to wait while the answer is on its way.
         context.Response.StatusCode = answer.Status;
         if (answer.Status == 207) context.Response.ContentType = "application/xml; charset=utf-8";
-        if (answer.Contents.Length > 0) context.Response.ContentLength = answer.Contents.Length;
+        if (answer.Contents.Length == 0) return; // Many answers must not have contents, not even empty ones.
+        context.Response.ContentLength = answer.Contents.Length;
         context.Response.Body.Write(answer.Contents);
     }
 

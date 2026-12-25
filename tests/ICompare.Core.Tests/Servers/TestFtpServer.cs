@@ -63,7 +63,7 @@ internal sealed class TestFtpServer : IDisposable
     /// <summary>The most connections that were open at the same time.</summary>
     public int MostOpen { get; private set; }
 
-    public ServerAddress Address => new(TestServer.User, Certificate is null ? "127.0.0.1" : "localhost", Port, Certificate is null ? ServerProtocol.Ftp : ServerProtocol.Ftps);
+    public ServerAddress Address => new(TestServer.User, TestWebServer.Host, Port, Certificate is null ? ServerProtocol.Ftp : ServerProtocol.Ftps);
 
     /// <summary>Cuts all connections without a word, as when a cable is unplugged.</summary>
     public void Drop()

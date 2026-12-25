@@ -35,6 +35,12 @@ internal sealed partial class WebSender : IDisposable
     /// <summary>All that were used, because others can still be busy with an old one.</summary>
     private readonly ConcurrentBag<HttpClient> _clients = [];
     private volatile HttpClient _client;
+
+    /// <summary>
+    /// For the last try. It opens a connection for every request. A few servers hang up after each answer without telling
+    /// so before, and with many threads another one can always be the first to get a new connection.
+    /// </summary>
+    private readonly Lazy<HttpClient> _lastClient;
     private readonly string _root;
     private volatile Tuple<long, string>? _failure;
 
@@ -45,6 +51,7 @@ internal sealed partial class WebSender : IDisposable
         string host = address.Host.Contains(':') ? $"[{address.Host}]" : address.Host;
         _root = string.Create(CultureInfo.InvariantCulture, $"{(address.Protocol.IsEncrypted() ? "https" : "http")}://{host}:{address.Port}");
         _client = CreateClient();
+        _lastClient = new Lazy<HttpClient>(() => CreateClient(keepsConnections: false));
     }
 
     /// <summary>True if errors of the server are nothing unusual, and gone the next time.</summary>
@@ -55,7 +62,7 @@ internal sealed partial class WebSender : IDisposable
         foreach (var client in _clients) client.Dispose();
     }
 
-    private HttpClient CreateClient()
+    private HttpClient CreateClient(bool keepsConnections = true)
     {
         var client = new HttpClient(new SocketsHttpHandler
         {
@@ -64,6 +71,7 @@ internal sealed partial class WebSender : IDisposable
             Credentials = _credentials,
             PreAuthenticate = _credentials is not null,
             PooledConnectionIdleTimeout = TimeSpan.FromSeconds(50), // Many servers give up after a minute.
+            PooledConnectionLifetime = keepsConnections ? Timeout.InfiniteTimeSpan : TimeSpan.Zero,
             UseProxy = !IsThisComputer(_address.Host),
             SslOptions = new SslClientAuthenticationOptions { TargetHost = _address.Host, RemoteCertificateValidationCallback = _certificates.Accept },
         }) { Timeout = Timeout.InfiniteTimeSpan };
@@ -94,7 +102,7 @@ internal sealed partial class WebSender : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (_failure is { } failure && Stopwatch.GetElapsedTime(failure.Item1) < Pause) throw new IOException(failure.Item2);
             var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var client = _client;
+            var client = attempt == MaxTries ? _lastClient.Value : _client;
             try
             {
                 limit.CancelAfter(MaxSilence);
